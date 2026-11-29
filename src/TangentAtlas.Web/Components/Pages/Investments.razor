@@ -38,8 +38,8 @@
                                 <a href="@($"accounts/{account.AccountId}")">@account.Name</a>
                                 <span class="ta-account-where">@account.Institution@(account.Number is { } number ? $" · {number}" : "")</span>
                             </td>
-                            <td>@Money(account.MarketValue)</td>
-                            <td class="ta-optional">@Money(account.Gain)</td>
+                            <td>@Money(account.MarketValue, account.Currency)</td>
+                            <td class="ta-optional">@Money(account.Gain, account.Currency)</td>
                             <td>@Percent(account.Performance?.TotalReturn)</td>
                             <td class="ta-optional">@Percent(account.Performance?.Volatility)</td>
                             <td>@Number(account.Performance?.SharpeRatio)</td>

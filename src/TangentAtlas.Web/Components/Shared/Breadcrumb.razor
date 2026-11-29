@@ -1,0 +1,33 @@
+@* Where the page is (founder, November 27; as the Azure portal and Fluent do): Dashboard, then each portfolio above it,
+   each a link, then the page itself.  On a narrow screen the trail folds into "‹ Parent", a back arrow to the page above,
+   as phones do.  The browser's own Back is left to the browser. *@
+<nav class="ta-breadcrumb" aria-label="Breadcrumb">
+    <ol>
+        @if (Current is null)
+        {
+            <li aria-current="page">Dashboard</li>
+        }
+        else
+        {
+            <li><a href="dashboard">Dashboard</a></li>
+            @foreach (var crumb in Trail)
+            {
+                <li><a href="@crumb.Href">@crumb.Label</a></li>
+            }
+            <li aria-current="page">@Current</li>
+        }
+    </ol>
+    @if (Current is not null)
+    {
+        var up = Trail.Count > 0 ? Trail[^1] : new Crumb("Dashboard", "dashboard");
+        <a class="ta-breadcrumb-back" href="@up.Href" aria-label="@($"Back to {up.Label}")">‹ @up.Label</a>
+    }
+</nav>
+
+@code {
+    /// <summary>The pages between the dashboard and this one, from the top down.</summary>
+    [Parameter] public IReadOnlyList<Crumb> Trail { get; set; } = [];
+
+    /// <summary>This page's name; null on the dashboard itself.</summary>
+    [Parameter] public string? Current { get; set; }
+}

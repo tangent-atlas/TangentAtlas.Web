@@ -1,0 +1,168 @@
+@page "/accounts/new"
+@attribute [Authorize]
+@layout TangentAtlas.Web.Components.Layout.AppLayout
+@inherits LedgerPage
+@* A new Play Money account (Members' "+ New"), in a portfolio or at the top level, in no portfolio: a brokerage account,
+   which trades under its portfolio's model (at the top level, none: tracked, not managed), or a read-only checking,
+   savings, card or loan account whose balance is entered by hand. *@
+<PageTitle>New account · Tangent Atlas</PageTitle>
+<SectionContent SectionName="app-title"><Breadcrumb Trail="@(Parent is { } parent ? [.. LedgerProjection.TrailTo(Ledger, parent.PortfolioId), new Crumb(parent.Name, $"portfolios/{parent.PortfolioId}")] : [])" Current="New account" /></SectionContent>
+
+<div class="ta-dashboard-main ta-new-portfolio">
+    @if (LedgerProblem is not null)
+    {
+        <div class="ta-status" role="status"><span class="ta-chip ta-chip-warning">Ledger</span><span>@LedgerProblem</span></div>
+    }
+
+    @if (context is null || (PortfolioQuery is not null && Parent is null))
+    {
+        if (LedgerProblem is null)
+        {
+            <section class="ta-card">
+                <h1 class="ta-card-title">New account</h1>
+                <p class="ta-card-sub">That portfolio isn't among the portfolios you can see.</p>
+            </section>
+        }
+    }
+    else
+    {
+        <form class="ta-card ta-form" @onsubmit="CreateAsync" @onsubmit:preventDefault>
+            <h1 class="ta-card-title">@(Parent is { } inside ? $"New account in {inside.Name}" : "New account at the top level")</h1>
+            <fieldset class="ta-step" disabled="@IsDisabled">
+                <legend>Where is it</legend>
+                <label class="ta-radio">
+                    <input type="radio" name="account-institution" checked />
+                    <span>Play Money<span class="ta-hint-inline">At @NewPortfolios.PlayMoneyBroker: $1,000,000 or whatever you choose, to try things with</span></span>
+                </label>
+                @foreach (var institution in Linkable)
+                {
+                    <label class="ta-radio ta-radio-disabled">
+                        <input type="radio" name="account-institution" disabled />
+                        <span>@institution<span class="ta-hint-inline">Linking comes later</span></span>
+                    </label>
+                }
+            </fieldset>
+
+            <fieldset class="ta-step" disabled="@IsDisabled">
+                <legend>What kind</legend>
+                @foreach (var choice in Enum.GetValues<NewAccountKind>())
+                {
+                    <label class="ta-radio">
+                        <input type="radio" name="account-kind" checked="@(kind == choice)" @onchange="() => Choose(choice)" />
+                        <span>@NewAccounts.Label(choice)<span class="ta-hint-inline">@Explain(choice)</span></span>
+                    </label>
+                }
+            </fieldset>
+
+            <fieldset class="ta-step" disabled="@IsDisabled">
+                <legend>Name and balance</legend>
+                <label class="ta-field">
+                    <span>Name</span>
+                    <input class="ta-input" maxlength="@NewPortfolios.MaximumNameLength" @bind="name" />
+                </label>
+                <label class="ta-field">
+                    <span>Description <span class="ta-hint">(optional)</span></span>
+                    <textarea class="ta-input ta-input-description" rows="2" maxlength="@NewPortfolios.MaximumDescriptionLength" @bind="description"></textarea>
+                </label>
+                <label class="ta-field">
+                    <span>@NewAccounts.AmountLabel(kind)</span>
+                    <span class="ta-input-prefix">$<input class="ta-input ta-input-money" type="number" min="0" step="0.01" @bind="amount" /></span>
+                </label>
+            </fieldset>
+
+            @if (problems.Count > 0)
+            {
+                <ul class="ta-problems" role="alert">
+                    @foreach (var problem in problems)
+                    {
+                        <li>@problem</li>
+                    }
+                </ul>
+            }
+
+            <div class="ta-form-actions">
+                <button type="submit" class="ta-btn ta-btn-primary" disabled="@IsDisabled">@(saving ? "Adding…" : "Add account")</button>
+                <a class="ta-btn ta-btn-outline" href="@(Parent is { } back ? $"portfolios/{back.PortfolioId}" : "dashboard")">Cancel</a>
+                @if (kind == NewAccountKind.Brokerage && Parent?.ModelName is { } model)
+                {
+                    <span class="ta-hint">The @model model trades it at the next rebalance.</span>
+                }
+            </div>
+        </form>
+    }
+</div>
+
+@code {
+    /// <summary>Where else an account can be, once linking opens (Schwab first; banks and cards through Plaid).</summary>
+    private static readonly string[] Linkable = ["Charles Schwab", "Interactive Brokers", "Fidelity", "A bank or card account"];
+
+    [SupplyParameterFromQuery(Name = "portfolio")] private Guid? PortfolioQuery { get; set; }
+
+    private NewPortfolioContext? context;
+    private NewAccountKind kind = NewAccountKind.Brokerage;
+    private string name = NewAccounts.Label(NewAccountKind.Brokerage);
+    private string? description;
+    private decimal amount;
+    private bool saving;
+    private List<string> problems = [];
+
+    /// <summary>The portfolio it goes in.</summary>
+    private PortfolioView? Parent => PortfolioQuery is { } portfolioId ? LedgerProjection.FindPortfolio(Ledger, portfolioId) : null;
+
+    /// <summary>Disabled until the page is live (a form can't be sent from the first, static rendering) and while saving.</summary>
+    private bool IsDisabled => saving || !RendererInfo.IsInteractive;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        context = PortfolioQuery is { } portfolioId ? Lease?.NewPortfolioContextOf(portfolioId) : Lease?.NewPortfolioContexts().FirstOrDefault();
+    }
+
+    private static string Explain(NewAccountKind choice) => choice switch
+    {
+        NewAccountKind.Brokerage => "It trades, under its portfolio's model.",
+        NewAccountKind.CreditCard or NewAccountKind.Loan => "Read-only: what is owed, entered by hand.",
+        _ => "Read-only: its balance, entered by hand.",
+    };
+
+    /// <summary>A new kind; the name follows it until the person types their own.</summary>
+    private void Choose(NewAccountKind choice)
+    {
+        if (name.Trim().Length == 0 || name == NewAccounts.Label(kind))
+        {
+            name = NewAccounts.Label(choice);
+        }
+
+        kind = choice;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (Lease is null || context is null || (PortfolioQuery is not null && Parent is null) || saving)
+        {
+            return;
+        }
+
+        var plan = new NewAccountPlan(context.TenantId, Parent?.PortfolioId ?? context.HouseholdId, kind, name, description, amount);
+        problems = [.. NewAccounts.Problems(plan, context)];
+        if (problems.Count > 0)
+        {
+            return;
+        }
+
+        saving = true;
+        try
+        {
+            var accountId = await Lease.CreateAccountAsync(plan, CancellationToken.None);
+            Navigation.NavigateTo($"accounts/{accountId}");
+        }
+        catch (LedgerWriteException exception)
+        {
+            problems = [exception.Message];
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

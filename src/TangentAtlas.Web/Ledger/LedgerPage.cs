@@ -121,7 +121,8 @@ public abstract class LedgerPage : ComponentBase, IDisposable
         }
     });
 
-    protected static string Money(decimal? value, int places = 0) => value is { } number ? number.ToString(places == 0 ? "C0" : "C2", English) : "—";
+    /// <summary>An amount in a currency: "$1,006,500" in dollars or Play Money, "1,006,500 EUR" in any other; a dash for none.</summary>
+    protected static string Money(decimal? value, string currency, int places = 0) => Currencies.Format(value, currency, places);
 
     protected static string Percent(decimal? value) => value is { } number ? number.ToString("P2", English) : "—";
 

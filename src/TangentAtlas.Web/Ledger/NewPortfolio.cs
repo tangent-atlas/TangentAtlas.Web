@@ -20,8 +20,9 @@ public sealed record NewHolding(string Ticker, decimal Percent, AssetType Kind =
 /// </summary>
 /// <param name="VolatilityTarget">The volatility to hold, a year (0.15 for 15%); null to stay fully invested.</param>
 /// <param name="ParentId">The household (a portfolio at the first level) or a portfolio to put it in.</param>
-/// <param name="StartingCash">The Play Money deposited into its account, in dollars.</param>
+/// <param name="StartingCash">The Play Money (PMD) deposited into its account.</param>
 /// <param name="Star">Whether to star it, so it shows on the person's dashboard.</param>
+/// <param name="Description">An optional note shown under its name.</param>
 public sealed record NewPortfolioPlan(
     Guid TenantId,
     string Name,
@@ -29,7 +30,8 @@ public sealed record NewPortfolioPlan(
     IReadOnlyList<NewHolding> Holdings,
     decimal? VolatilityTarget,
     decimal StartingCash,
-    bool Star);
+    bool Star,
+    string? Description = null);
 
 /// <summary>A place a new portfolio can go: the household (the first level), or a portfolio, with its depth in the tree.</summary>
 public sealed record PortfolioPlace(Guid NodeId, string Name, int Depth);
@@ -39,8 +41,11 @@ public sealed record MeasuredVolatility(Guid PortfolioId, string Name, decimal V
 
 /// <summary>
 /// What a new portfolio needs from the person's tenant: where it can go, what is already there (tickers, account numbers,
-/// positions in the tree, the person's stars), and the Play Money broker and the dollar its account uses.
+/// positions in the tree, the person's stars), and the Play Money broker and the Play Money its account holds.
 /// </summary>
+/// <param name="Tickers">The tickers the household knows, and what each is (a fund or a stock).</param>
+/// <param name="PlayMoneyListings">The household's Play Money listings (PMD|SPY), by ticker: what a Play Money account holds.</param>
+/// <param name="PlayMoneyId">The Play Money cash asset, if the household has one yet.</param>
 public sealed record NewPortfolioContext(
     Guid TenantId,
     Guid HouseholdId,
@@ -49,16 +54,23 @@ public sealed record NewPortfolioContext(
     IReadOnlyDictionary<string, (Guid AssetId, AssetType Kind)> Tickers,
     IReadOnlySet<string> AccountNumbers,
     Guid? PlayMoneyBrokerId,
-    Guid? DollarId,
+    Guid? PlayMoneyId,
     Guid? MyUserId,
     int NextFavoritePosition,
-    IReadOnlyList<MeasuredVolatility> Volatilities);
+    IReadOnlyList<MeasuredVolatility> Volatilities,
+    IReadOnlyDictionary<string, Guid>? PlayMoneyListings = null);
 
 /// <summary>A script of rows for the ledger's batch endpoint: applied in one transaction, all or nothing.</summary>
 public sealed record LedgerScript(IReadOnlyList<LedgerScriptOperation> Operations);
 
-/// <summary>One row to insert; its key supplied here, as every key is.</summary>
-public sealed record LedgerScriptOperation(string Action, string Table, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Row);
+/// <summary>One operation: a row to insert (its key supplied here, as every key is), an update by key, or a delete by key
+/// with the version the row was read at.</summary>
+public sealed record LedgerScriptOperation(
+    string Action,
+    string Table,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Row,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Key = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? RowVersion = null);
 
 /// <summary>What the website writes for a new portfolio: the rows in one batch, then the Play Money deposit as one transaction.</summary>
 public sealed record NewPortfolioWrite(Guid PortfolioId, Guid AccountId, LedgerScript Rows, TransactionMessage Deposit);
@@ -71,8 +83,11 @@ public sealed record NewPortfolioWrite(Guid PortfolioId, Guid AccountId, LedgerS
 /// </summary>
 public static partial class NewPortfolios
 {
-    /// <summary>The longest name a portfolio can have (the ledger's display name).</summary>
-    public const int MaximumNameLength = 16;
+    /// <summary>The longest name a portfolio or an account can have (the ledger's display name).</summary>
+    public const int MaximumNameLength = 32;
+
+    /// <summary>The longest description a portfolio or an account can have.</summary>
+    public const int MaximumDescriptionLength = 255;
 
     /// <summary>The most Play Money a portfolio starts with.</summary>
     public const decimal MaximumStartingCash = 100_000_000m;
@@ -114,7 +129,8 @@ public static partial class NewPortfolios
                     }
 
                     places.Add(new PortfolioPlace(child.NodeId, child.DisplayName, depth));
-                    if (child.Portfolio?.PortfolioStatistic is { From: not null, Volatility: { } volatility })
+                    var measuredIn = child.Portfolio?.BaseCurrency ?? Currencies.Dollar;
+                    if (child.Portfolio?.PortfolioStatistics.FirstOrDefault(statistic => statistic.Currency == measuredIn) is { From: not null, Volatility: { } volatility })
                     {
                         volatilities.Add(new MeasuredVolatility(child.NodeId, child.DisplayName, volatility));
                     }
@@ -127,22 +143,29 @@ public static partial class NewPortfolios
             var nextPosition = partition.Nodes
                 .Where(node => node.NodeType is NodeType.Household or NodeType.Portfolio)
                 .ToDictionary(node => node.NodeId, node => node.EdgesByParent.Select(edge => edge.Position).DefaultIfEmpty(-1).Max() + 1);
+            // A model's weights name the dollar listing where there is one (the market's own); a Play Money account holds the
+            // Play Money listing of the same ticker.
             var tickers = new Dictionary<string, (Guid, AssetType)>(StringComparer.OrdinalIgnoreCase);
-            foreach (var symbol in partition.Symbols.Where(symbol => symbol.Scheme == SymbolScheme.Ticker))
+            var playMoneyListings = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+            foreach (var symbol in partition.Symbols.Where(symbol => symbol.Scheme == SymbolScheme.Ticker).OrderBy(symbol => symbol.Currency != Currencies.Dollar))
             {
                 if (partition.FindAsset(symbol.NodeId) is { } asset)
                 {
-                    tickers[symbol.Code] = (asset.AssetId, asset.AssetType);
+                    tickers.TryAdd(symbol.Code, (asset.AssetId, asset.AssetType));
+                    if (symbol.Currency == Currencies.PlayMoney)
+                    {
+                        playMoneyListings[symbol.Code] = asset.AssetId;
+                    }
                 }
             }
 
-            var dollar = partition.FindSymbol(SymbolScheme.Currency, CurrencyCode.UnitedStatesDollar)?.NodeId;
+            var playMoney = partition.FindSymbol(SymbolScheme.Currency, Currencies.PlayMoney, Currencies.PlayMoney)?.NodeId;
             var broker = partition.Institutions.Where(institution => institution.Source == EventSource.Simulator).OrderBy(institution => institution.InstitutionId).FirstOrDefault()?.InstitutionId;
             var numbers = partition.Symbols.Where(symbol => symbol.Scheme == SymbolScheme.Custodian).Select(symbol => symbol.Code)
                 .Concat(partition.Accounts.Select(account => account.ExternalAccountId).OfType<string>())
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var nextFavorite = myUserId is { } me ? partition.Favorites.Where(favorite => favorite.UserId == me).Select(favorite => favorite.Position).DefaultIfEmpty(-1).Max() + 1 : 0;
-            return new NewPortfolioContext(tenantId, household.NodeId, places, nextPosition, tickers, numbers, broker, dollar, myUserId, nextFavorite, volatilities);
+            return new NewPortfolioContext(tenantId, household.NodeId, places, nextPosition, tickers, numbers, broker, playMoney, myUserId, nextFavorite, volatilities, playMoneyListings);
         }
     }
 
@@ -152,15 +175,7 @@ public static partial class NewPortfolios
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(context);
         var problems = new List<string>();
-        var name = plan.Name?.Trim() ?? "";
-        if (name.Length == 0)
-        {
-            problems.Add("Give it a name.");
-        }
-        else if (name.Length > MaximumNameLength)
-        {
-            problems.Add($"Keep the name to {MaximumNameLength} characters.");
-        }
+        NameProblems(plan.Name, plan.Description, problems);
 
         if (plan.Holdings.Count == 0)
         {
@@ -203,17 +218,12 @@ public static partial class NewPortfolios
 
         if (plan.StartingCash <= 0m || plan.StartingCash > MaximumStartingCash)
         {
-            problems.Add($"Start it with between $1 and {MaximumStartingCash.ToString("C0", CultureInfo.GetCultureInfo("en-US"))} of Play Money.");
+            problems.Add($"Start it with between {Currencies.Format(1m, Currencies.PlayMoney)} and {Currencies.Format(MaximumStartingCash, Currencies.PlayMoney)} of Play Money.");
         }
 
         if (!context.Places.Any(place => place.NodeId == plan.ParentId))
         {
             problems.Add("Choose where it goes.");
-        }
-
-        if (context.DollarId is null)
-        {
-            problems.Add("Your household has no US dollar to hold its cash in. Ask us to set it up.");
         }
 
         return problems;
@@ -237,7 +247,7 @@ public static partial class NewPortfolios
         }
 
         var rows = new List<LedgerScriptOperation>();
-        void Insert<T>(string table, T row) => rows.Add(new LedgerScriptOperation("Insert", table, JsonSerializer.SerializeToElement(row, Json)));
+        void Insert<T>(string table, T row) => rows.Add(InsertRow(table, row));
 
         var name = plan.Name.Trim();
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, LedgerPageTime.NewYork).DateTime);
@@ -258,30 +268,18 @@ public static partial class NewPortfolios
 
         foreach (var holding in holdings)
         {
-            if (!context.Tickers.TryGetValue(holding.Ticker, out var asset))
-            {
-                // A ticker the household doesn't know yet: the market feed and the market history price it by its ticker.
-                asset = (newKey(), holding.Kind == AssetType.Fund ? AssetType.Fund : AssetType.Equity);
-                Insert("Node", new NodeDto { NodeId = asset.AssetId, DisplayName = Clip(holding.Ticker, 16), FullName = holding.Ticker, NodeStatus = NodeStatus.Active, NodeType = NodeType.Asset });
-                Insert("Asset", new AssetDto { AssetId = asset.AssetId, AssetType = asset.Kind, QuoteCurrency = CurrencyCode.UnitedStatesDollar, QuantityFactor = 1m, PriceFactor = 1m });
-                if (asset.Kind == AssetType.Fund)
-                {
-                    Insert("Fund", new FundDto { AssetId = asset.AssetId, FundType = FundType.ExchangeTradedFund });
-                }
-                else
-                {
-                    Insert("Equity", new EquityDto { AssetId = asset.AssetId, EquityType = EquityType.CommonStock });
-                }
-
-                Insert("Symbol", new SymbolDto { Scheme = SymbolScheme.Ticker, Code = holding.Ticker, NodeId = asset.AssetId });
-            }
-
-            Insert("Weight", new WeightDto { ModelId = modelId, AssetId = asset.AssetId, Fraction = Math.Round(holding.Percent / 100m, 6, MidpointRounding.ToZero) });
+            // A weight names a security (model-rules.md): the Play Money listing the account buys, PMD|SPY, quoted at the
+            // market's price one for one.  Added if the household hasn't one yet, as a fund or a stock as the household
+            // already knows the ticker.
+            var assetId = context.PlayMoneyListings?.TryGetValue(holding.Ticker, out var listed) == true
+                ? listed
+                : AddAsset(rows, holding.Ticker, context.Tickers.TryGetValue(holding.Ticker, out var known) ? known.Kind : holding.Kind, newKey, Currencies.PlayMoney).AssetId;
+            Insert("Weight", new WeightDto { ModelId = modelId, AssetId = assetId, Fraction = Math.Round(holding.Percent / 100m, 6, MidpointRounding.ToZero) });
         }
 
         // The portfolio, last among its siblings.
-        Insert("Node", new NodeDto { NodeId = portfolioId, DisplayName = name, FullName = name, NodeStatus = NodeStatus.Active, NodeType = NodeType.Portfolio });
-        Insert("Portfolio", new PortfolioDto { PortfolioId = portfolioId, ModelId = modelId });
+        Insert("Node", new NodeDto { NodeId = portfolioId, DisplayName = name, FullName = name, Description = DescriptionOf(plan.Description), NodeStatus = NodeStatus.Active, NodeType = NodeType.Portfolio });
+        Insert("Portfolio", new PortfolioDto { PortfolioId = portfolioId, ModelId = modelId, BaseCurrency = Currencies.PlayMoney });
         Insert("Edge", new EdgeDto { ChildNodeId = portfolioId, ParentNodeId = plan.ParentId, Position = context.NextPosition.GetValueOrDefault(plan.ParentId), Since = today });
 
         // Its Play Money account, at the Play Money broker (added if the household has none yet).
@@ -293,23 +291,24 @@ public static partial class NewPortfolios
 
         var number = NextAccountNumber(context.AccountNumbers);
         Insert("Node", new NodeDto { NodeId = accountId, DisplayName = "Play Money", FullName = Clip($"{name}'s Play Money account", 64), NodeStatus = NodeStatus.Active, NodeType = NodeType.Account });
-        Insert("Account", new AccountDto { AccountId = accountId, AccountType = AccountType.Brokerage, Currency = CurrencyCode.UnitedStatesDollar, InstitutionId = brokerId, ExternalAccountId = number });
+        Insert("Account", new AccountDto { AccountId = accountId, AccountType = AccountType.Brokerage, InstitutionId = brokerId, ExternalAccountId = number });
         Insert("Brokerage", new BrokerageDto { AccountId = accountId, BrokerageType = BrokerageType.Taxable });
         Insert("Symbol", new SymbolDto { Scheme = SymbolScheme.Custodian, Code = number, NodeId = accountId });
         Insert("Edge", new EdgeDto { ChildNodeId = accountId, ParentNodeId = portfolioId, Position = 0, Since = today });
 
         if (plan.Star && context.MyUserId is { } me)
         {
-            Insert("Favorite", new FavoriteDto { UserId = me, PortfolioId = portfolioId, Position = context.NextFavoritePosition });
+            Insert("Favorite", new FavoriteDto { UserId = me, NodeId = portfolioId, Position = context.NextFavoritePosition });
         }
 
-        // The Play Money, deposited now.
+        // The Play Money, deposited now (the household's Play Money cash added if it has none yet).
+        var playMoneyId = PlayMoneyCash(rows, context, newKey);
         var deposit = new CashMovementEvent
         {
             AccountId = accountId,
             TradeDate = today,
             Method = CashMethod.Ach,
-            Items = [new ActivityItem(context.DollarId!.Value, plan.StartingCash, plan.StartingCash)],
+            Items = [new ActivityItem(playMoneyId, plan.StartingCash, plan.StartingCash)],
         };
         var transaction = new TransactionMessage
         {
@@ -319,6 +318,76 @@ public static partial class NewPortfolios
 
         return new NewPortfolioWrite(portfolioId, accountId, new LedgerScript(rows), transaction);
     }
+
+    /// <summary>What is wrong with a name and a description: a name is required, and both have a limit.</summary>
+    internal static void NameProblems(string? name, string? description, List<string> problems)
+    {
+        var trimmed = name?.Trim() ?? "";
+        if (trimmed.Length == 0)
+        {
+            problems.Add("Give it a name.");
+        }
+        else if (trimmed.Length > MaximumNameLength)
+        {
+            problems.Add($"Keep the name to {MaximumNameLength} characters.");
+        }
+
+        if ((description?.Trim().Length ?? 0) > MaximumDescriptionLength)
+        {
+            problems.Add($"Keep the description to {MaximumDescriptionLength} characters.");
+        }
+    }
+
+    /// <summary>A description as the ledger keeps it: trimmed, or none.</summary>
+    internal static string? DescriptionOf(string? description) => string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+
+    /// <summary>The script row for an insert, serialized as the ledger reads it.</summary>
+    internal static LedgerScriptOperation InsertRow<T>(string table, T row) => new("Insert", table, JsonSerializer.SerializeToElement(row, Json));
+
+    /// <summary>An update: the row's key, and its new values with the version it was read at.</summary>
+    internal static LedgerScriptOperation UpdateRow<TKey, T>(string table, TKey key, T row) => new("Update", table, JsonSerializer.SerializeToElement(row, Json), JsonSerializer.SerializeToElement(key, Json));
+
+    /// <summary>A delete: the row's key, and the version it was read at.</summary>
+    internal static LedgerScriptOperation DeleteRow<TKey>(string table, TKey key, long rowVersion) => new("Delete", table, null, JsonSerializer.SerializeToElement(key, Json), rowVersion);
+
+    /// <summary>
+    /// The rows for a listing the household doesn't have yet: its node, asset (in its currency), its fund or equity row, and
+    /// its ticker in that currency, which the market feed and the market history price it by (a Play Money listing at its
+    /// dollar listing's price).
+    /// </summary>
+    internal static (Guid AssetId, AssetType Kind) AddAsset(List<LedgerScriptOperation> rows, string ticker, AssetType kind, Func<Guid> newKey, string currency = Currencies.Dollar)
+    {
+        var asset = (AssetId: newKey(), Kind: kind == AssetType.Fund ? AssetType.Fund : AssetType.Equity);
+        rows.Add(InsertRow("Node", new NodeDto { NodeId = asset.AssetId, DisplayName = Clip(ticker, MaximumNameLength), FullName = ticker, NodeStatus = NodeStatus.Active, NodeType = NodeType.Asset }));
+        rows.Add(InsertRow("Asset", new AssetDto { AssetId = asset.AssetId, AssetType = asset.Kind, QuoteCurrency = currency, QuantityFactor = 1m, PriceFactor = 1m }));
+        rows.Add(asset.Kind == AssetType.Fund
+            ? InsertRow("Fund", new FundDto { AssetId = asset.AssetId, FundType = FundType.ExchangeTradedFund })
+            : InsertRow("Equity", new EquityDto { AssetId = asset.AssetId, EquityType = EquityType.CommonStock }));
+        rows.Add(InsertRow("Symbol", new SymbolDto { Scheme = SymbolScheme.Ticker, Code = ticker, Currency = currency, NodeId = asset.AssetId }));
+        return asset;
+    }
+
+    /// <summary>
+    /// The household's Play Money cash: the one it has, or the rows for it (its node, asset, cash row and currency symbol).
+    /// Play Money is a currency like any other: worth nothing in dollars, at the published rate of zero.
+    /// </summary>
+    internal static Guid PlayMoneyCash(List<LedgerScriptOperation> rows, NewPortfolioContext context, Func<Guid> newKey)
+    {
+        if (context.PlayMoneyId is { } existing)
+        {
+            return existing;
+        }
+
+        var cashId = newKey();
+        rows.Add(InsertRow("Node", new NodeDto { NodeId = cashId, DisplayName = Currencies.PlayMoney, FullName = "Play Money Dollar", NodeStatus = NodeStatus.Active, NodeType = NodeType.Asset }));
+        rows.Add(InsertRow("Asset", new AssetDto { AssetId = cashId, AssetType = AssetType.Cash, QuoteCurrency = Currencies.PlayMoney, QuantityFactor = 1m, PriceFactor = 1m }));
+        rows.Add(InsertRow("Cash", new CashDto { AssetId = cashId, CashType = CashType.Currency, CurrencyCode = Currencies.PlayMoney }));
+        rows.Add(InsertRow("Symbol", new SymbolDto { Scheme = SymbolScheme.Currency, Code = Currencies.PlayMoney, Currency = Currencies.PlayMoney, NodeId = cashId }));
+        return cashId;
+    }
+
+    /// <summary>Whether a ticker is written as the ledger takes one.</summary>
+    internal static bool IsTicker(string ticker) => TickerPattern().IsMatch(ticker);
 
     /// <summary>A ticker as the ledger keeps it: trimmed, in capitals.</summary>
     public static string Normalize(string? ticker) => (ticker ?? "").Trim().ToUpperInvariant();
@@ -336,7 +405,7 @@ public static partial class NewPortfolios
     }
 
     /// <summary>The next Play Money account number: PAPER- and six digits, after the highest the household has.</summary>
-    private static string NextAccountNumber(IReadOnlySet<string> taken)
+    internal static string NextAccountNumber(IReadOnlySet<string> taken)
     {
         var highest = taken
             .Select(code => PaperNumber().Match(code))
@@ -353,7 +422,7 @@ public static partial class NewPortfolios
         return $"PAPER-{next}";
     }
 
-    private static string Clip(string text, int length) => text.Length <= length ? text : text[..length];
+    internal static string Clip(string text, int length) => text.Length <= length ? text : text[..length];
 
     [GeneratedRegex("^[A-Z0-9][A-Z0-9.\\-]{0,9}$")]
     private static partial Regex TickerPattern();
@@ -366,4 +435,7 @@ public static partial class NewPortfolios
 internal static class LedgerPageTime
 {
     public static readonly TimeZoneInfo NewYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+
+    /// <summary>Today's date in New York, where the market's days are counted.</summary>
+    public static DateOnly Today() => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, NewYork).DateTime);
 }

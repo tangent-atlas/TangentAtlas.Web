@@ -1,0 +1,35 @@
+@* A delete asked about in place of the row (founder, November 28: "all we need is 'Delete <Name>'"): a "Delete Joe 10"
+   button and Cancel.  Deleting closes the member: its
+   history stays in the books, and the pages no longer show it.  When it can't be deleted yet (a portfolio with something
+   in it), the row says why and offers to open it instead. *@
+<div class="ta-member-confirm" role="group" aria-label="@($"Delete {Name}?")">
+    @if (Problem is { } problem)
+    {
+        <span>@problem</span>
+        @if (OpenHref is { } href)
+        {
+            <a class="ta-btn ta-btn-small ta-btn-outline" href="@href">Open</a>
+        }
+    }
+    else
+    {
+        <button type="button" class="ta-btn ta-btn-small ta-btn-danger" disabled="@Busy" @onclick="OnDelete">Delete @Name</button>
+    }
+    <button type="button" class="ta-btn ta-btn-small ta-btn-outline" @onclick="OnCancel">Cancel</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>Why it can't be deleted yet; null when it can.</summary>
+    [Parameter] public string? Problem { get; set; }
+
+    /// <summary>Where to go to fix the problem.</summary>
+    [Parameter] public string? OpenHref { get; set; }
+
+    [Parameter] public EventCallback OnDelete { get; set; }
+
+    [Parameter] public EventCallback OnCancel { get; set; }
+}

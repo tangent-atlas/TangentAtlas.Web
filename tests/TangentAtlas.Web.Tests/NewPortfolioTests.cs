@@ -14,6 +14,8 @@ public class NewPortfolioPlanTests
     private static readonly Guid Joe10 = Guid.NewGuid();
     private static readonly Guid Aapl = Guid.NewGuid();
     private static readonly Guid Dollar = Guid.NewGuid();
+    private static readonly Guid PlayMoney = Guid.NewGuid();
+    private static readonly Guid PlayAapl = Guid.NewGuid();
     private static readonly Guid Broker = Guid.NewGuid();
     private static readonly Guid Me = Guid.NewGuid();
     private static readonly DateTimeOffset Sunday = new(2026, 11, 22, 16, 50, 0, TimeSpan.Zero);
@@ -26,10 +28,11 @@ public class NewPortfolioPlanTests
         new Dictionary<string, (Guid, AssetType)>(StringComparer.OrdinalIgnoreCase) { ["AAPL"] = (Aapl, AssetType.Equity), ["USD"] = (Dollar, AssetType.Cash) },
         new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "PAPER-100010", "PAPER-100020", "BOFA-CHK-4821" },
         broker ?? Broker,
-        Dollar,
+        PlayMoney,
         Me,
         2,
-        [new MeasuredVolatility(Joe10, "Joe 10", 0.1843m)]);
+        [new MeasuredVolatility(Joe10, "Joe 10", 0.1843m)],
+        new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase) { ["AAPL"] = PlayAapl });
 
     private static NewPortfolioPlan Benchmark(params NewHolding[] holdings) =>
         new(Tenant, "SPY Benchmark 2", Household, holdings.Length == 0 ? [new NewHolding("spy", 100m, AssetType.Fund)] : holdings, 0.18m, 1_000_000m, true);
@@ -50,27 +53,30 @@ public class NewPortfolioPlanTests
         Assert.Equal((ModelKind.FixedWeights, CashRule.VolatilityTarget, (decimal?)0.18m, (int?)21, 0.005m), (model.ModelKind, model.CashRule, model.VolatilityTarget, model.VolatilityWindow, model.Band));
         Assert.Equal("SPY Benchmark 2: SPY at 18% volatility", model.Name);
 
-        // SPY is new to the household: a fund, priced by its ticker.  Its weight is the whole mix; the thermostat sets the cash.
-        var spy = Row<SymbolDto>(operations, "Symbol");
-        Assert.Equal((SymbolScheme.Ticker, "SPY"), (spy.Scheme, spy.Code));
-        Assert.Equal(1m, Row<WeightDto>(operations, "Weight").Fraction);
+        // SPY is new to the household: a fund, listed in Play Money (PMD|SPY, quoted at the market's price), which the weight
+        // names (model-rules.md: a weight names a security).  Its weight is the whole mix; the thermostat sets the cash.
+        var symbol = Row<SymbolDto>(operations, "Symbol");
+        Assert.Equal((SymbolScheme.Ticker, "SPY", "PMD"), (symbol.Scheme, symbol.Code, symbol.Currency));
+        Assert.Equal(["PMD"], Rows<AssetDto>(operations, "Asset").Select(asset => asset.QuoteCurrency));
+        Assert.Equal((1m, symbol.NodeId), (Row<WeightDto>(operations, "Weight").Fraction, Row<WeightDto>(operations, "Weight").AssetId));
 
         // The portfolio goes last in the household, from today (New York's), with its model.
         var edges = Rows<EdgeDto>(operations, "Edge");
         Assert.Equal((Household, 2, new DateOnly(2026, 11, 22)), (edges[0].ParentNodeId, edges[0].Position, edges[0].Since));
         Assert.Equal((write.PortfolioId, write.AccountId), (edges[0].ChildNodeId, edges[1].ChildNodeId));
-        Assert.Equal(model.ModelId, Row<PortfolioDto>(operations, "Portfolio").ModelId);
+        Assert.Equal((model.ModelId, "PMD"), (Row<PortfolioDto>(operations, "Portfolio").ModelId, Row<PortfolioDto>(operations, "Portfolio").BaseCurrency));
 
         // Its Play Money account, at the household's Play Money broker, numbered after the others.
         var account = Row<AccountDto>(operations, "Account");
         Assert.Equal((AccountType.Brokerage, Broker, "PAPER-100030", false), (account.AccountType, account.InstitutionId, account.ExternalAccountId, account.IsReadOnly));
-        Assert.Equal(new FavoriteDto { UserId = Me, PortfolioId = write.PortfolioId, Position = 2 }.PortfolioId, Row<FavoriteDto>(operations, "Favorite").PortfolioId);
+        Assert.Equal(new FavoriteDto { UserId = Me, NodeId = write.PortfolioId, Position = 2 }.NodeId, Row<FavoriteDto>(operations, "Favorite").NodeId);
         Assert.Equal(2, Row<FavoriteDto>(operations, "Favorite").Position);
 
-        // The deposit: Play Money, in dollars, into the new account.
+        // The deposit: Play Money, the household's PMD cash, into the new account.
         var deposit = Assert.Single(write.Deposit.Events);
         Assert.Equal((EventType.CashMovement, EventSource.Simulator), (deposit.EventType, deposit.Source));
-        Assert.Contains(write.AccountId.ToString(), deposit.Payload.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        var cash = NewAccountPlanTests.Payload<CashMovementEvent>(deposit);
+        Assert.Equal((write.AccountId, PlayMoney, 1_000_000m), (cash.AccountId, Assert.Single(cash.Items).AssetId, cash.Items[0].Quantity));
     }
 
     [Fact]
@@ -84,9 +90,9 @@ public class NewPortfolioPlanTests
         Assert.Equal((CashRule.None, (decimal?)null), (model.CashRule, model.VolatilityTarget));
         Assert.Equal("SPY Benchmark 2: AAPL 60%, QQQ 40%, fully invested", model.Name);
         var weights = Rows<WeightDto>(operations, "Weight");
-        Assert.Equal((Aapl, 0.6m), (weights[0].AssetId, weights[0].Fraction));
+        Assert.Equal((PlayAapl, 0.6m), (weights[0].AssetId, weights[0].Fraction));   // the household's PMD|AAPL
         Assert.Equal(0.4m, weights[1].Fraction);
-        Assert.Single(Rows<AssetDto>(operations, "Asset"));   // QQQ only
+        Assert.Equal(["PMD"], Rows<AssetDto>(operations, "Asset").Select(asset => asset.QuoteCurrency));   // PMD|QQQ only: PMD|AAPL is already listed
         Assert.Equal((Joe10, 3), (Rows<EdgeDto>(operations, "Edge")[0].ParentNodeId, Rows<EdgeDto>(operations, "Edge")[0].Position));
         Assert.Empty(Rows<FavoriteDto>(operations, "Favorite"));
     }
@@ -102,9 +108,19 @@ public class NewPortfolioPlanTests
         Assert.Equal(broker.InstitutionId, Row<AccountDto>(operations, "Account").InstitutionId);
     }
 
+    [Fact]
+    public void AHouseholdWithoutPlayMoneyGetsIt()
+    {
+        var write = NewPortfolios.Build(Benchmark(), Context() with { PlayMoneyId = null }, Sunday, Guid.NewGuid);
+        var cash = Row<CashDto>(write.Rows.Operations, "Cash");
+        Assert.Equal((CashType.Currency, "PMD"), (cash.CashType, cash.CurrencyCode));
+        Assert.Contains(Rows<SymbolDto>(write.Rows.Operations, "Symbol"), symbol => (symbol.Scheme, symbol.Code, symbol.Currency, symbol.NodeId) == (SymbolScheme.Currency, "PMD", "PMD", cash.AssetId));
+        Assert.Equal(cash.AssetId, NewAccountPlanTests.Payload<CashMovementEvent>(write.Deposit.Events[0]).Items[0].AssetId);
+    }
+
     [Theory]
     [InlineData("", "Give it a name.")]
-    [InlineData("A very long portfolio name", "Keep the name to 16 characters.")]
+    [InlineData("A very long portfolio name, over 32", "Keep the name to 32 characters.")]
     public void TheNameIsNeededAndShort(string name, string problem) =>
         Assert.Contains(problem, NewPortfolios.Problems(Benchmark() with { Name = name }, Context()));
 

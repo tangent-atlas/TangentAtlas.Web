@@ -1,0 +1,9 @@
+@* The icon for a kind of member (founder, November 28: "an Icon here would do more than a word"): a briefcase for a
+   portfolio, a wallet for an account, a line chart for a chart (Icon.razor, from Lucide).  The word stays for screen
+   readers and in the tooltip. *@
+<Icon Name="@Kind.ToLowerInvariant()" Label="@Kind" Class="ta-node-icon" />
+
+@code {
+    /// <summary>The kind: Portfolio, Account or Chart.</summary>
+    [Parameter, EditorRequired] public string Kind { get; set; } = "";
+}

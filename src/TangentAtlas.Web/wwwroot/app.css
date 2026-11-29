@@ -898,7 +898,7 @@ h1:focus {
     height: 64px;
     border-radius: 8px;
     overflow: hidden;
-    font-size: 15px;
+    font-size: 14px;
 }
 
 .ta-holdings-seg {
@@ -918,8 +918,9 @@ h1:focus {
         border-right: 0;
     }
 
+    /* Labels in regular weight, like the amounts under them: quieter, of a piece with the figures (founder, November 26). */
     .ta-holdings-seg b {
-        font-weight: 600;
+        font-weight: 400;
     }
 
 .ta-holdings-c1 { background: #0F6E56; }
@@ -928,10 +929,82 @@ h1:focus {
 .ta-holdings-c4 { background: #5b86ad; }
 .ta-holdings-cash { background: #d8d2c4; color: var(--ta-text); }
 
+/* The asset classes (AssetClasses.CssClass): the dashboard's bar and the portfolio page's tiles. */
+.ta-class-stocks { background: #0F6E56; color: #fff; }
+.ta-class-funds { background: #2f5f8a; color: #fff; }
+.ta-class-bonds { background: #7a5a24; color: #fff; }
+.ta-class-crypto { background: #5f4b8b; color: #fff; }
+.ta-class-options { background: #8a3b3b; color: #fff; }
+.ta-class-futures { background: #4b5563; color: #fff; }
+.ta-class-cash { background: #d8d2c4; color: var(--ta-text); }
+
 .ta-holdings-rest {
     background: #4473a0 linear-gradient(90deg, transparent calc(100% - 1px), rgba(255, 255, 255, 0.22) 0) repeat-x;
     background-size: calc(100% / 22) 100%;
     text-shadow: 0 0 6px #4473a0, 0 0 2px #4473a0;
+}
+
+/* The dashboard's "N more": one division for each holding in it, sized to its value. */
+.ta-holdings-group {
+    position: relative;
+    background: #4473a0;
+    text-shadow: 0 0 6px #4473a0, 0 0 2px #4473a0;
+}
+
+.ta-holdings-parts {
+    position: absolute;
+    inset: 0;
+    display: flex;
+}
+
+    .ta-holdings-parts span {
+        box-sizing: border-box;
+        height: 100%;
+        border-right: 1px solid rgba(255, 255, 255, 0.28);
+    }
+
+        .ta-holdings-parts span:last-child {
+            border-right: 0;
+        }
+
+/* A line of a segment's label that shows only when it fits.  The box is one line tall and wraps; a zero-width item a
+   line tall holds the first line (it must be a line tall, or the first line has no height and the second shows), so a
+   label wider than the segment wraps to the second line, out of sight, rather than being cut off.  No script: it
+   follows the segment's width as the page resizes and as prices move. */
+.ta-holdings-fit {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    width: 100%;
+    height: 1.25em;
+    overflow: hidden;
+}
+
+    .ta-holdings-fit::before {
+        content: "";
+        width: 0;
+        height: 100%;
+    }
+
+.ta-holdings-fit-item {
+    flex: none;
+    padding: 0 4px;
+}
+
+/* The amount is laid over a hidden copy of the label, so it is never narrower than the label: when the label doesn't
+   fit, neither does the amount. */
+.ta-holdings-amount {
+    display: inline-grid;
+    justify-items: center;
+}
+
+    .ta-holdings-amount > * {
+        grid-area: 1 / 1;
+    }
+
+.ta-holdings-ghost {
+    visibility: hidden;
 }
 
 /* =====================
@@ -1428,7 +1501,7 @@ h1:focus {
 
 .ta-dashboard {
     display: grid;
-    grid-template-columns: minmax(340px, 440px) 1fr;   /* the tree: names, numbers and values side by side */
+    grid-template-columns: minmax(300px, 390px) 1fr;   /* Members: icon, name ("My Other Benchmark"), value, star and ⋯ side by side (founder, November 28: 150px narrower, now that kinds are icons) */
     gap: 20px;
     align-items: start;
 }
@@ -1550,6 +1623,41 @@ h1:focus {
     justify-content: space-between;
     align-items: baseline;
     gap: 12px;
+}
+
+/* A currency drop-down: a portfolio's base currency, or the currency an account is shown in. */
+.ta-currency-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--ta-text-muted);
+}
+
+.ta-currency-choice select {
+    width: auto;
+    padding: 4px 8px;
+    font-size: 13px;
+}
+
+/* A column the pages anticipate but keep hidden for now: a holding's currency and the rate its value was converted at. */
+.ta-hidden-column {
+    display: none;
+}
+
+.ta-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+/* A portfolio's description, under its name. */
+.ta-portfolio-card-description {
+    margin: -6px 0 0;
+    font-size: 14px;
+    color: var(--ta-text-muted);
+    overflow-wrap: anywhere;
 }
 
 .ta-portfolio-card-worth {
@@ -2120,6 +2228,63 @@ a.ta-icon-btn {
         border-color: var(--ta-green-dark);
     }
 
+/* The portfolio pane's +: a small menu of what can be added. */
+.ta-add-menu {
+    position: relative;
+}
+
+    .ta-add-menu > summary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        cursor: pointer;
+        list-style: none;
+    }
+
+        .ta-add-menu > summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .ta-add-menu > summary:hover, .ta-add-menu[open] > summary {
+            color: var(--ta-green-dark);
+            border-color: var(--ta-green-dark);
+        }
+
+.ta-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 20;
+    min-width: 230px;
+    padding: 6px;
+    border: 1px solid var(--ta-border);
+    border-radius: 10px;
+    background: var(--ta-bg);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+
+    .ta-menu a {
+        display: block;
+        padding: 8px 10px;
+        border-radius: 6px;
+        color: var(--ta-text);
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 500;
+    }
+
+        .ta-menu a span {
+            display: block;
+            font-size: 12.5px;
+            font-weight: 400;
+            color: var(--ta-text-muted);
+        }
+
+        .ta-menu a:hover, .ta-menu a:focus-visible {
+            background: var(--ta-green-light);
+        }
+
 /* New portfolio: a form in three numbered steps. */
 .ta-new-portfolio { max-width: 760px; }
 
@@ -2177,6 +2342,11 @@ a.ta-icon-btn {
 .ta-input-ticker { width: 100%; text-transform: uppercase; }
 .ta-input-number { width: 90px; text-align: right; }
 .ta-input-money { width: 160px; text-align: right; }
+.ta-input-description { width: 100%; resize: vertical; }
+.ta-input-shares { width: 100%; }
+.ta-holdings-edit-ticker { font-weight: 600; }
+.ta-hint-inline { margin-left: 8px; color: var(--ta-text-muted); font-size: 13px; }
+.ta-contents-actions { display: inline-flex; align-items: center; gap: 10px; }
 .ta-input-suffix, .ta-input-prefix { display: inline-flex; align-items: center; gap: 4px; }
 
 .ta-holdings-edit-head, .ta-holdings-edit-row {
@@ -2266,3 +2436,871 @@ a.ta-icon-btn {
 /* The five-year preview, drawn by the browser below the New portfolio form. */
 .ta-preview { max-width: 760px; }
 .ta-preview .ta-plan-stats { margin: 8px 0 12px; }
+
+/* Members (MembersPane): the same pane on the dashboard (the top level) and on a portfolio's page (what is in it). */
+.ta-members-list {
+    list-style: none;
+    margin: 12px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.ta-member {
+    display: flex;
+    align-items: stretch;
+    min-height: 52px;
+    padding: 0 0 0 14px;
+    border: 1px solid var(--ta-border);
+    border-radius: 10px;
+}
+
+    .ta-member:hover {
+        border-color: var(--ta-border-strong);
+    }
+
+.ta-member-link {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 50px;
+    color: var(--ta-text);
+    text-decoration: none;
+    font-variant-numeric: tabular-nums;
+}
+
+.ta-member-kind {
+    flex: 0 0 22px;
+    display: inline-flex;
+    align-items: center;
+    color: var(--ta-green-dark);
+}
+
+.ta-member-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ta-member-value {
+    white-space: nowrap;
+}
+
+.ta-member-star {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    background: transparent;
+    font-size: 18px;
+    color: var(--ta-text-muted);
+    cursor: pointer;
+}
+
+    .ta-member-star[aria-pressed="true"] {
+        color: #b8860b;
+    }
+
+    .ta-member-star:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
+    }
+
+.ta-member-spacer {
+    flex: none;
+    width: 10px;
+}
+
+.ta-add-menu > summary.ta-btn {
+    list-style: none;
+}
+
+.ta-menu .ta-menu-disabled {
+    display: block;
+    padding: 8px 10px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--ta-text-muted);
+    cursor: not-allowed;
+}
+
+    .ta-menu .ta-menu-disabled span {
+        display: block;
+        font-size: 12.5px;
+        font-weight: 400;
+    }
+
+/* The portfolio workspace (PortfolioDetail): Members and "Managed as" on the left; the search and a tile per asset class,
+   cash first, on the right. */
+.ta-workspace-side {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+}
+
+.ta-crumb-value {
+    margin-left: 14px;
+    font-variant-numeric: tabular-nums;
+}
+
+.ta-managed {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+    .ta-managed .ta-card-title {
+        margin: 0;
+    }
+
+.ta-managed-settings {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+    .ta-managed-settings div {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+    }
+
+    .ta-managed-settings dt {
+        color: var(--ta-text-muted);
+    }
+
+    .ta-managed-settings dd {
+        margin: 0;
+        text-align: right;
+    }
+
+.ta-commit:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.ta-link-btn {
+    border: 0;
+    padding: 0;
+    background: none;
+    font: inherit;
+    color: var(--ta-green-dark);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.ta-search .ta-input {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    padding: 11px 14px;
+    font-size: 15px;
+}
+
+.ta-search-results {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    border: 1px solid var(--ta-border);
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.ta-search-result {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    border-top: 1px solid rgba(0, 0, 0, 0.06);
+    cursor: grab;
+}
+
+    .ta-search-result:first-child {
+        border-top: 0;
+    }
+
+    .ta-search-result[draggable="false"] {
+        cursor: default;
+    }
+
+.ta-search-active {
+    background: #f3f7f5;
+}
+
+.ta-search-ticker {
+    flex: 0 0 64px;
+    font-weight: 500;
+}
+
+.ta-search-name {
+    flex: 1;
+    min-width: 0;
+}
+
+    .ta-search-name span {
+        display: block;
+        font-size: 12px;
+        color: var(--ta-text-muted);
+    }
+
+.ta-search-added {
+    width: 64px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--ta-text-muted);
+}
+
+.ta-new-class {
+    border: 2px dashed #2f5f8a;
+    border-radius: 14px;
+    padding: 22px;
+    text-align: center;
+    color: #2f5f8a;
+    background: #f3f7fb;
+}
+
+.ta-class-tile {
+    border: 2px solid transparent;
+}
+
+.ta-class-accepts {
+    border-color: #9fd8c4;
+}
+
+.ta-class-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+    .ta-class-head .ta-card-title {
+        margin: 0;
+        font-size: 17px;
+    }
+
+.ta-class-swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+}
+
+.ta-class-controls {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.ta-input-small {
+    padding: 5px 8px;
+    font-size: 13px;
+}
+
+.ta-class-controls .ta-icon-btn {
+    width: 32px;
+    height: 32px;
+    cursor: pointer;
+}
+
+.ta-class-icons {
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 10px;
+}
+
+    .ta-class-icons .ta-holding-tile {
+        position: relative;
+        align-items: center;
+        text-align: center;
+        gap: 0;
+        padding: 12px 10px 10px;
+        line-height: 1.25;
+    }
+
+        .ta-class-icons .ta-holding-tile .ta-picture {
+            width: 44px;
+            height: 44px;
+            margin-bottom: 6px;
+        }
+
+.ta-holding-tile[draggable="true"],
+.ta-class-list li[draggable="true"],
+.ta-class-details tr[draggable="true"] {
+    cursor: grab;
+}
+
+.ta-line-added {
+    background: var(--ta-bg-secondary);
+    border-style: dashed;
+}
+
+.ta-line-remove {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    background: transparent;
+    color: #9ca3af;
+    font-size: 16px;
+    cursor: pointer;
+}
+
+    .ta-line-remove:hover {
+        color: var(--ta-text);
+    }
+
+.ta-class-list .ta-line-remove,
+.ta-line-remove-inline {
+    position: static;
+}
+
+/* List: compact entries (logo, ticker, percent, ⋯ on hover), side by side in narrow columns, as File Explorer's List view. */
+.ta-class-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 168px);
+    gap: 2px 12px;
+}
+
+    .ta-class-list li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 36px;
+        padding: 0 4px;
+        border-radius: 6px;
+    }
+
+        .ta-class-list li .ta-picture {
+            width: 24px;
+            height: 24px;
+        }
+
+.ta-class-list-symbol {
+    font-weight: 500;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ta-class-list li .ta-muted {
+    white-space: nowrap;
+}
+
+.ta-sort-btn {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+
+.ta-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 12px 10px 18px;
+    background: #1a1a1a;
+    color: #fff;
+    border-radius: 10px;
+    font-size: 14px;
+}
+
+/* A card that opens a page: its title's link is stretched over the whole card. */
+.ta-portfolio-card {
+    position: relative;
+}
+
+    .ta-portfolio-card:has(.ta-card-link):hover {
+        border-color: var(--ta-border-strong);
+        cursor: pointer;
+    }
+
+.ta-card-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+
+.ta-card-link:focus-visible::after {
+    outline: 2px solid var(--ta-green-dark);
+    outline-offset: 2px;
+}
+
+/* Members: a row's delete, and its confirmation. */
+.ta-member-delete {
+    flex: none;
+    width: 40px;
+    height: 44px;
+    border: 0;
+    background: transparent;
+    color: var(--ta-text-muted);
+    cursor: pointer;
+}
+
+    .ta-member-delete:hover:not(:disabled) {
+        color: #a32d2d;
+    }
+
+    .ta-member-delete:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
+    }
+
+    .ta-member-delete svg {
+        width: 18px;
+        height: 18px;
+    }
+
+.ta-member-confirm {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 50px;
+    font-size: 14px;
+}
+
+    .ta-member-confirm span {
+        flex: 1;
+    }
+
+.ta-btn-danger {
+    background: #a32d2d;
+    border-color: #a32d2d;
+    color: #fff;
+}
+
+.ta-radio-disabled {
+    opacity: 0.55;
+}
+
+/* A line's buttons (PortfolioDetail.LineActions): restrict (⊘) and remove (×); allow (a restore arrow, ↺) on a dead tile; who set
+   an inherited restriction.  On an icon they sit in its top corner; in a list or table, at the end of the line. */
+.ta-line-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.ta-class-icons .ta-line-actions {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+}
+
+.ta-line-action {
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #9ca3af;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+    .ta-line-action:hover:not(:disabled) {
+        color: var(--ta-text);
+        background: rgba(0, 0, 0, 0.05);
+    }
+
+    .ta-line-action:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+    }
+
+.ta-line-restrict:hover:not(:disabled) {
+    color: #a32d2d;
+}
+
+.ta-line-allow {
+    color: #0F6E56;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+    .ta-line-allow:hover:not(:disabled) {
+        color: #0b5543;
+        background: #e1f5ee;
+    }
+
+.ta-line-by {
+    font-size: 11px;
+    color: var(--ta-text-muted);
+    padding: 0 6px;
+}
+
+/* A restricted security: a dead tile, grey and faded, at the end of its class (like a deleted file, restorable). */
+.ta-line-restricted {
+    background: #eceae4;
+    color: var(--ta-text-muted);
+}
+
+    .ta-line-restricted .ta-picture {
+        filter: grayscale(1);
+        opacity: 0.45;
+    }
+
+tr.ta-line-restricted th,
+tr.ta-line-restricted td {
+    background: #f1efea;
+    color: var(--ta-text-muted);
+}
+
+/* A member's tools at the row's right: its star (on the dashboard), then its ⋯ menu. */
+.ta-member-tools {
+    flex: none;
+    display: flex;
+    align-items: center;
+    margin-left: 10px;
+    padding-right: 4px;
+}
+
+    .ta-member-tools .ta-member-star {
+        width: 38px;
+    }
+
+.ta-member-confirm {
+    padding-right: 4px;
+}
+
+/* The ⋯ menu (ItemMenu): a button that opens a short menu below it, at its right. */
+.ta-item-menu {
+    position: relative;
+    display: inline-block;
+}
+
+.ta-item-menu-button {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    color: var(--ta-text-muted);
+    font-size: 18px;
+    line-height: 1;
+    letter-spacing: 1px;
+    cursor: pointer;
+    user-select: none;
+}
+
+    .ta-item-menu-button::-webkit-details-marker {
+        display: none;
+    }
+
+    .ta-item-menu-button:hover,
+    .ta-item-menu[open] > .ta-item-menu-button {
+        color: var(--ta-text);
+        background: rgba(0, 0, 0, 0.06);
+    }
+
+    .ta-item-menu-button:focus-visible {
+        outline: 2px solid var(--ta-green-dark);
+        outline-offset: 1px;
+    }
+
+.ta-item-menu-list {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 20;
+    min-width: 230px;
+    text-align: left;
+}
+
+    .ta-item-menu-list [role="menuitem"] {
+        display: block;
+        width: 100%;
+        padding: 8px 10px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        font: 500 14px 'DM Sans', sans-serif;
+        color: var(--ta-text);
+        text-align: left;
+        text-decoration: none;
+        cursor: pointer;
+    }
+
+        .ta-item-menu-list [role="menuitem"]:hover,
+        .ta-item-menu-list [role="menuitem"]:focus-visible {
+            background: var(--ta-bg-secondary);
+            outline: none;
+        }
+
+        .ta-item-menu-list [role="menuitem"] span {
+            display: block;
+            font-size: 12.5px;
+            font-weight: 400;
+            color: var(--ta-text-muted);
+        }
+
+        .ta-item-menu-list [role="menuitem"]:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+    .ta-item-menu-list .ta-menu-danger {
+        color: #a32d2d;
+    }
+
+/* On a tile: in its upper right corner.  On a tile or a list line, shown on hover or focus (always on a touch screen). */
+.ta-class-icons .ta-line-actions {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+}
+
+.ta-item-menu-corner > .ta-item-menu-button,
+.ta-item-menu-hover > .ta-item-menu-button {
+    opacity: 0;
+}
+
+.ta-holding-tile:hover .ta-item-menu-corner > .ta-item-menu-button,
+.ta-holding-tile:focus-within .ta-item-menu-corner > .ta-item-menu-button,
+.ta-item-menu-corner[open] > .ta-item-menu-button,
+.ta-class-list li:hover .ta-item-menu-hover > .ta-item-menu-button,
+.ta-class-list li:focus-within .ta-item-menu-hover > .ta-item-menu-button,
+.ta-item-menu-hover[open] > .ta-item-menu-button {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .ta-item-menu-corner > .ta-item-menu-button,
+    .ta-item-menu-hover > .ta-item-menu-button {
+        opacity: 1;
+    }
+}
+
+/* In a list: at the line's end.  In Details: in the right margin, always shown. */
+.ta-class-list li .ta-line-actions {
+    margin-left: auto;
+}
+
+.ta-details-actions {
+    width: 44px;
+    text-align: right;
+}
+
+/* A tile's menu sits over the tile next to it when open. */
+.ta-class-icons .ta-holding-tile:has(.ta-item-menu[open]) {
+    z-index: 5;
+}
+
+/* The breadcrumb trail in the header (Breadcrumb): Dashboard › Retirement › Joe 10, each a link but the page itself; on a
+   narrow screen, "‹ Joe 10", a back arrow to the page above. */
+.ta-breadcrumb ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+}
+
+.ta-breadcrumb li {
+    display: inline-flex;
+    align-items: baseline;
+}
+
+    .ta-breadcrumb li + li::before {
+        content: "›";
+        margin: 0 10px;
+        color: var(--ta-text-muted);
+    }
+
+    .ta-breadcrumb li a {
+        color: var(--ta-text-muted);
+        text-decoration: none;
+    }
+
+        .ta-breadcrumb li a:hover {
+            color: var(--ta-text);
+            text-decoration: underline;
+        }
+
+.ta-breadcrumb-back {
+    display: none;
+    color: var(--ta-text-muted);
+    text-decoration: none;
+}
+
+@media (max-width: 720px) {
+    .ta-breadcrumb:has(.ta-breadcrumb-back) ol {
+        display: none;
+    }
+
+    .ta-breadcrumb-back {
+        display: inline;
+    }
+}
+
+/* A chart (founder, November 28): the growth of $1,000,000 for each member, a period to choose, figures underneath.  Eight
+   line colors, each dark enough to read as a line on white; a key beside each name in the table says which is which. */
+.ta-growth { display: flex; flex-direction: column; gap: 12px; }
+.ta-growth .ta-portfolio-card-head { flex-wrap: wrap; gap: 8px 16px; }
+.ta-growth-periods { display: inline-flex; gap: 2px; position: relative; z-index: 2; }
+.ta-growth-period {
+    border: 1px solid transparent;
+    background: none;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--ta-text-muted);
+    cursor: pointer;
+}
+.ta-growth-period:hover:not(:disabled) { border-color: var(--ta-border); }
+.ta-growth-period[aria-pressed="true"] { background: var(--ta-green-light); color: var(--ta-green-darker); font-weight: 600; }
+.ta-growth-period:focus-visible { outline: 2px solid var(--ta-green-dark); outline-offset: 1px; }
+.ta-growth-chart .ta-growth-line { fill: none; stroke-width: 2; }
+.ta-series-0 { --ta-series: #0F6E56; }
+.ta-series-1 { --ta-series: #2563EB; }
+.ta-series-2 { --ta-series: #B45309; }
+.ta-series-3 { --ta-series: #7C3AED; }
+.ta-series-4 { --ta-series: #BE123C; }
+.ta-series-5 { --ta-series: #0E7490; }
+.ta-series-6 { --ta-series: #4D7C0F; }
+.ta-series-7 { --ta-series: #374151; }
+.ta-growth-line { stroke: var(--ta-series); }
+.ta-growth-key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; background: var(--ta-series); margin-right: 8px; vertical-align: middle; }
+.ta-growth-table { width: 100%; border-collapse: collapse; font-size: 13px; position: relative; z-index: 2; }
+.ta-growth-table th, .ta-growth-table td { padding: 6px 8px; border-top: 1px solid var(--ta-border); text-align: left; white-space: nowrap; }
+.ta-growth-table thead th { border-top: none; color: var(--ta-text-muted); font-weight: 500; }
+.ta-growth-table tbody th { font-weight: 500; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.ta-growth-table .ta-num { text-align: right; font-variant-numeric: tabular-nums; }
+.ta-portfolio-card:has(.ta-growth) { overflow-x: auto; }
+.ta-chart-picker { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ta-chart-picker .ta-check { font-size: 15px; }
+.ta-problem { color: var(--ta-moved-down); }
+
+/* The site's icons (Icon.razor, Lucide's outline set, as the sidebar's).  A member's kind: a briefcase, a wallet, a line
+   chart; every menu item has its icon beside its short name (founder, November 28: no descriptions in menus). */
+.ta-icon {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.ta-node-icon {
+    width: 20px;
+    height: 20px;
+}
+
+.ta-menu .ta-menu-with-icon {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+    .ta-menu .ta-menu-with-icon .ta-icon {
+        color: var(--ta-green-dark);
+    }
+
+    .ta-menu .ta-menu-danger.ta-menu-with-icon .ta-icon {
+        color: inherit;
+    }
+
+.ta-line-allow .ta-icon {
+    width: 16px;
+    height: 16px;
+}
+
+/* A chart on the dashboard: only the window it shows, its lines, and a key with each one's return (founder, November 28). */
+.ta-growth-window { font-size: 13px; color: var(--ta-text-muted); }
+.ta-growth-key-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 24px; font-size: 14px; }
+.ta-growth-key-list li { display: inline-flex; align-items: center; gap: 0; }
+.ta-growth-key-value { margin-left: 8px; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+/* Errors and warnings on the dashboard (founder, November 28): the first three, a large icon and one plain sentence each;
+   the card opens the compliance page.  Icons filled: errors bold red, warnings yellow, information blue; the text black. */
+.ta-alerts { position: relative; }
+.ta-alert-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.ta-alert { display: flex; align-items: center; gap: 14px; }
+.ta-alert .ta-severity { width: 30px; height: 30px; }
+.ta-alert-message { font-size: 16px; color: #000; }
+
+.ta-severity { flex: none; stroke-linecap: round; stroke-linejoin: round; }
+.ta-severity-shape { stroke: none; }
+.ta-severity-mark { fill: none; stroke-width: 2.6; }
+.ta-severity-error .ta-severity-shape { fill: #d92d20; }
+.ta-severity-error .ta-severity-mark { stroke: #fff; }
+.ta-severity-warning .ta-severity-shape { fill: #fac515; }
+.ta-severity-warning .ta-severity-mark { stroke: #1f1f1f; }
+.ta-severity-information .ta-severity-shape { fill: #2563eb; }
+.ta-severity-information .ta-severity-mark { stroke: #fff; }
+
+/* The compliance page: everything, with its particulars and what it's about. */
+.ta-compliance-clear { margin: 0; font-size: 16px; color: #000; }
+.ta-compliance-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; }
+.ta-compliance-item { display: flex; align-items: flex-start; gap: 14px; padding: 14px 0; border-top: 1px solid var(--ta-border); }
+.ta-compliance-item:first-child { border-top: none; padding-top: 4px; }
+.ta-compliance-item .ta-severity { width: 26px; height: 26px; margin-top: 1px; }
+.ta-compliance-text { display: flex; flex-direction: column; gap: 4px; }
+.ta-compliance-message { font-size: 16px; font-weight: 500; color: #000; }
+.ta-compliance-detail { font-size: 14px; color: var(--ta-text-body); line-height: 1.45; }
+.ta-compliance-subject { font-size: 13px; color: var(--ta-green-dark); text-decoration: none; }
+a.ta-compliance-subject:hover { text-decoration: underline; }
+
+/* Dragging a dashboard card to move it among the others (founder, November 28). */
+
+/* A portfolio's status, in a sentence or two under its name (founder, November 28): plain, black, unhurried. */
+.ta-portfolio-status { margin: 6px 0 14px; font-size: 15px; line-height: 1.5; color: #000; max-width: 62ch; }
+
+/* The dashboard's cards, dragged into order by their grips (founder, November 28; Atlassian's and Chrome's guidance): the
+   grip at the card's top left, shown when the pointer is over the card (always on a touch screen); a grab cursor on the
+   grip only, so the rest of the card stays a link and its text selectable.  While dragging: the card follows the pointer,
+   lifted; where it will land is a dashed gap; the others slide aside. */
+.ta-dashboard-cards { display: flex; flex-direction: column; gap: 20px; }
+.ta-card-grip-menu { position: absolute; top: 16px; left: 0; z-index: 3; }
+.ta-card-grip {
+    width: 22px;
+    height: 32px;
+    color: var(--ta-text-muted);
+    cursor: grab;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    opacity: 0;
+    transition: opacity 120ms ease;
+}
+    .ta-card-grip .ta-icon { width: 18px; height: 18px; }
+    .ta-card-draggable:hover .ta-card-grip,
+    .ta-card-draggable:focus-within .ta-card-grip,
+    .ta-card-grip-menu[open] > .ta-card-grip { opacity: 1; }
+@media (hover: none) { .ta-card-grip { opacity: 1; } }
+.ta-card-grip-menu > .ta-item-menu-list { left: 0; right: auto; min-width: 180px; }
+.ta-dragging, .ta-dragging * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
+.ta-card-ghost { opacity: 1; background: transparent; border: 2px dashed var(--ta-green-dark); }
+    .ta-card-ghost > * { visibility: hidden; }
+.ta-card-lifted { opacity: 0.95 !important; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18); }
+    .ta-card-lifted .ta-card-grip { opacity: 1; }

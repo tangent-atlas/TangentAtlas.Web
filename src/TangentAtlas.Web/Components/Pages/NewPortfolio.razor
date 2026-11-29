@@ -12,10 +12,7 @@
    the last five years, worked out in the browser on every change (wwwroot/js/preview.js) from daily returns our server
    works out once and shares. *@
 <PageTitle>New portfolio · Tangent Atlas</PageTitle>
-<SectionContent SectionName="app-title">
-    <a class="ta-back" href="dashboard">Dashboard</a>
-    <span class="ta-crumb">›</span> New portfolio
-</SectionContent>
+<SectionContent SectionName="app-title"><Breadcrumb Trail="@(Parent is { } parentId && LedgerProjection.FindPortfolio(Ledger, parentId) is { } above ? [.. LedgerProjection.TrailTo(Ledger, parentId), new Crumb(above.Name, $"portfolios/{parentId}")] : [])" Current="New portfolio" /></SectionContent>
 
 <div class="ta-dashboard-main ta-new-portfolio">
     @if (LedgerProblem is not null)
@@ -99,19 +96,13 @@
                     <input class="ta-input" maxlength="@NewPortfolios.MaximumNameLength" placeholder="SPY Benchmark" @bind="name" />
                 </label>
                 <label class="ta-field">
-                    <span>Where it goes</span>
-                    <select class="ta-input" @bind="parentId">
-                        @foreach (var place in context.Places)
-                        {
-                            <option value="@place.NodeId">@(place.Depth == 0 ? "Top level, beside your other portfolios" : string.Concat(Enumerable.Repeat("— ", place.Depth)) + "In " + place.Name)</option>
-                        }
-                    </select>
+                    <span>Description <span class="ta-hint">(optional)</span></span>
+                    <textarea class="ta-input ta-input-description" rows="2" maxlength="@NewPortfolios.MaximumDescriptionLength" placeholder="SPY at the Joe 10's risk, to compare with" @bind="description"></textarea>
                 </label>
                 <label class="ta-field">
                     <span>Play Money to start with</span>
                     <span class="ta-input-prefix">$<input class="ta-input ta-input-money" type="number" min="1" step="1" @bind="startingCash" data-preview-start /></span>
                 </label>
-                <label class="ta-check"><input type="checkbox" @bind="star" /> Star it: show it on my dashboard</label>
             </fieldset>
 
             @if (problems.Count > 0)
@@ -151,9 +142,10 @@
     private bool useTarget = true;
     private decimal target = 0.15m;
     private string name = "";
+    private string? description;
     private Guid parentId;
     private decimal startingCash = 1_000_000m;
-    private bool star = true;
+    private const bool Star = false;   // unstarred until the person stars it (founder, November 28: no "Star it" box)
     private bool saving;
     private List<string> problems = [];
     private ElementReference form;
@@ -249,7 +241,8 @@
             rows.Select(row => new NewHolding(row.Ticker ?? "", row.Percent, IsKnown(row.Ticker) ? context.Tickers[NewPortfolios.Normalize(row.Ticker)].Kind : row.Kind)).ToArray(),
             useTarget ? target : null,
             startingCash,
-            star);
+            Star,
+            description);
         problems = [.. NewPortfolios.Problems(plan, context)];
         if (problems.Count > 0)
         {

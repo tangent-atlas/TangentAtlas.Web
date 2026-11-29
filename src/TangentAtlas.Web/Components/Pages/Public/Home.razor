@@ -1,4 +1,5 @@
 @page "/"
+@inject NavigationManager Navigation
 <PageTitle>Tangent Atlas</PageTitle>
 
 @* The home page is the first section only; the menu leads to a page for each of the others. *@
@@ -37,3 +38,16 @@
         </div>
     </div>
 </section>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? Authentication { get; set; }
+
+    /// <summary>Someone already signed in goes straight to their dashboard: the landing page is for visitors.</summary>
+    protected override async Task OnInitializedAsync()
+    {
+        if (Authentication is not null && (await Authentication).User.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo("/dashboard");
+        }
+    }
+}

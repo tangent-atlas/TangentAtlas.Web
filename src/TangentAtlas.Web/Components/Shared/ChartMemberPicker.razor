@@ -1,0 +1,44 @@
+@* What a chart compares: a box for each portfolio at the chart's own level (founder, November 28); the order they are
+   ticked in is the order of the chart's lines and table.  At most Charts.MostMembers. *@
+@if (Choices.Count == 0)
+{
+    <p class="ta-card-sub">There are no portfolios at this level to compare.</p>
+}
+else
+{
+    <ul class="ta-chart-picker">
+        @foreach (var portfolio in Choices)
+        {
+            var position = Chosen.IndexOf(portfolio.PortfolioId);
+            <li @key="portfolio.PortfolioId">
+                <label class="ta-check">
+                    <input type="checkbox" checked="@(position >= 0)" disabled="@(Disabled || (position < 0 && Chosen.Count >= Charts.MostMembers))" @onchange="() => ToggleAsync(portfolio.PortfolioId)" />
+                    <span>@portfolio.Name</span>
+                </label>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    /// <summary>The portfolios at the chart's level.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<PortfolioView> Choices { get; set; } = [];
+
+    /// <summary>What is ticked, in order; changed in place.</summary>
+    [Parameter, EditorRequired] public List<Guid> Chosen { get; set; } = [];
+
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>After each change.</summary>
+    [Parameter] public EventCallback OnChange { get; set; }
+
+    private async Task ToggleAsync(Guid nodeId)
+    {
+        if (!Chosen.Remove(nodeId) && Chosen.Count < Charts.MostMembers)
+        {
+            Chosen.Add(nodeId);
+        }
+
+        await OnChange.InvokeAsync();
+    }
+}

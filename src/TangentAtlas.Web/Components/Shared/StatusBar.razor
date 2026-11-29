@@ -11,9 +11,9 @@
     <dl class="ta-status-figures">
         <div><dt>Return</dt><dd>@Percent(Performance?.TotalReturn)</dd></div>
         <div><dt>Volatility</dt><dd>@Percent(Performance?.Volatility)</dd></div>
-        <div><dt>Worth</dt><dd>@Money(Worth)</dd></div>
-        <div><dt>Put in</dt><dd>@Money(PutIn)</dd></div>
-        <div><dt>Gain</dt><dd>@Money(Gain)</dd></div>
+        <div><dt>Worth</dt><dd>@Currencies.Format(Worth, Currency)</dd></div>
+        <div><dt>Put in</dt><dd>@Currencies.Format(PutIn, Currency)</dd></div>
+        <div><dt>Gain</dt><dd>@Currencies.Format(Gain, Currency)</dd></div>
     </dl>
 </section>
 
@@ -32,7 +32,8 @@
 
     [Parameter] public decimal? Gain { get; set; }
 
-    private static string Money(decimal? value) => value is { } number ? number.ToString("C0", English) : "—";
+    /// <summary>The currency the figures are in.</summary>
+    [Parameter] public string Currency { get; set; } = Currencies.Dollar;
 
     private static string Percent(decimal? value) => value is { } number ? number.ToString("P2", English) : "—";
 

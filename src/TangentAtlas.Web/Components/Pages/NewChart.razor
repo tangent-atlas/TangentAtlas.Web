@@ -1,0 +1,118 @@
+@page "/charts/new"
+@attribute [Authorize]
+@layout TangentAtlas.Web.Components.Layout.AppLayout
+@inherits LedgerPage
+@* A new chart (Members' "+ New", founder, November 28): a node of its own, made where "+ New" was chosen (the top level,
+   or the portfolio whose page it was), comparing only what the person ticks here: the portfolios at that level, each the
+   growth of $1,000,000 from the same start.  Unstarred until the person stars it. *@
+<PageTitle>New chart · Tangent Atlas</PageTitle>
+<SectionContent SectionName="app-title"><Breadcrumb Trail="@(Parent is { } parentId && LedgerProjection.FindPortfolio(Ledger, parentId) is { } above ? [.. LedgerProjection.TrailTo(Ledger, parentId), new Crumb(above.Name, $"portfolios/{parentId}")] : [])" Current="New chart" /></SectionContent>
+
+<div class="ta-dashboard-main ta-new-portfolio">
+    @if (LedgerProblem is not null)
+    {
+        <div class="ta-status" role="status"><span class="ta-chip ta-chip-warning">Ledger</span><span>@LedgerProblem</span></div>
+    }
+
+    @if (context is null)
+    {
+        if (LedgerProblem is null)
+        {
+            <section class="ta-card">
+                <h1 class="ta-card-title">New chart</h1>
+                <p class="ta-card-sub">There is no household to put it in.</p>
+            </section>
+        }
+    }
+    else
+    {
+        <form class="ta-card ta-form" @onsubmit="CreateAsync" @onsubmit:preventDefault>
+            <h1 class="ta-card-title">New chart</h1>
+            <fieldset class="ta-step" disabled="@IsDisabled">
+                <legend>Name</legend>
+                <label class="ta-field">
+                    <span>Name</span>
+                    <input class="ta-input" maxlength="@NewPortfolios.MaximumNameLength" placeholder="Joe 10 and my other benchmark" @bind="name" />
+                </label>
+                <label class="ta-field">
+                    <span>Description <span class="ta-hint">(optional)</span></span>
+                    <textarea class="ta-input ta-input-description" rows="2" maxlength="@NewPortfolios.MaximumDescriptionLength" @bind="description"></textarea>
+                </label>
+            </fieldset>
+
+            <fieldset class="ta-step" disabled="@IsDisabled">
+                <legend>What it compares</legend>
+                <ChartMemberPicker Choices="Charts.ChoicesOf(Ledger, parentId)" Chosen="chosen" />
+            </fieldset>
+
+            @if (problems.Count > 0)
+            {
+                <ul class="ta-problems" role="alert">
+                    @foreach (var problem in problems)
+                    {
+                        <li>@problem</li>
+                    }
+                </ul>
+            }
+
+            <div class="ta-form-actions">
+                <button type="submit" class="ta-btn ta-btn-primary" disabled="@IsDisabled">@(saving ? "Adding…" : "Add chart")</button>
+                <a class="ta-btn ta-btn-outline" href="@(Parent is { } back && LedgerProjection.FindPortfolio(Ledger, back) is not null ? $"portfolios/{back}" : "dashboard")">Cancel</a>
+            </div>
+        </form>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "parent")] private Guid? Parent { get; set; }
+
+    private NewPortfolioContext? context;
+    private Guid parentId;
+    private string name = "";
+    private string? description;
+    private bool saving;
+    private List<string> problems = [];
+    private readonly List<Guid> chosen = [];
+
+    private bool IsDisabled => saving || !RendererInfo.IsInteractive;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        context = Parent is { } parent ? Lease?.NewPortfolioContextOf(parent) ?? Lease?.NewPortfolioContexts().FirstOrDefault() : Lease?.NewPortfolioContexts().FirstOrDefault();
+        if (context is not null)
+        {
+            parentId = Parent is { } inside && context.Places.Any(place => place.NodeId == inside) ? inside : context.HouseholdId;
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (Lease is null || context is null || saving)
+        {
+            return;
+        }
+
+        var plan = new NewChartPlan(context.TenantId, name, description, parentId, [.. chosen]);
+        problems = [.. Charts.Problems(plan, context)];
+        if (problems.Count > 0)
+        {
+            return;
+        }
+
+        saving = true;
+        try
+        {
+            var chartId = await Lease.CreateChartAsync(plan, CancellationToken.None);
+            Navigation.NavigateTo($"charts/{chartId}");
+        }
+        catch (LedgerWriteException exception)
+        {
+            problems = [exception.Message];
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

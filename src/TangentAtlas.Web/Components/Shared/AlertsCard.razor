@@ -1,0 +1,23 @@
+@* The household's errors and warnings on the dashboard (founder, November 28: "extremely simple and to the point"): the
+   first three, each a large icon and one plain sentence; nothing else.  The whole card opens the compliance page, which
+   has them all with their particulars. *@
+<section class="ta-card ta-alerts" aria-label="Errors and warnings">
+    <a class="ta-card-link ta-alerts-link" href="compliance" aria-label="Open compliance"></a>
+    <ul class="ta-alert-list">
+        @foreach (var alert in Alerts.Take(Shown))
+        {
+            <li @key="alert.AlertId" class="ta-alert">
+                <SeverityIcon Severity="alert.Severity" />
+                <span class="ta-alert-message">@alert.Message</span>
+            </li>
+        }
+    </ul>
+</section>
+
+@code {
+    /// <summary>How many the dashboard shows.</summary>
+    public const int Shown = 3;
+
+    /// <summary>The errors, warnings and information, in that order.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<AlertView> Alerts { get; set; } = [];
+}

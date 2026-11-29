@@ -78,6 +78,11 @@ public sealed partial class PictureLibrary
         }
 
         var upper = code.Trim().ToUpperInvariant();
+        if (kind == PictureKind.Currency && CurrencyPictures.TryGetValue(upper, out var shown))
+        {
+            upper = shown;
+        }
+
         foreach (var name in new[] { upper, Punctuation().Replace(upper, "") }.Distinct())
         {
             if (!SafeName().IsMatch(name))
@@ -98,8 +103,14 @@ public sealed partial class PictureLibrary
     /// <summary>A picture's bytes, made ready for the site's light pages (see <see cref="LightLogos"/>), and kept.</summary>
     public byte[] Bytes(string path) => prepared.GetOrAdd(path, file => LightLogos.ForLightPage(System.IO.File.ReadAllBytes(file)));
 
-    /// <summary>The letters that stand in for a picture: up to four of the code's.</summary>
-    public static string Letters(string code) => Punctuation().Replace(code.ToUpperInvariant(), "") is { Length: > 0 } letters ? letters[..Math.Min(4, letters.Length)] : "?";
+    /// <summary>
+    /// Currencies shown with another's picture: the Play Money Dollar with the US flag, as it is written with "$" (founder,
+    /// November 27).
+    /// </summary>
+    private static readonly Dictionary<string, string> CurrencyPictures = new(StringComparer.Ordinal) { ["PMD"] = "USD" };
+
+    /// <summary>The letters that stand in for a picture: up to four of the code's, or "$" for a dollar.</summary>
+    public static string Letters(string code) => code.Trim().ToUpperInvariant() is "USD" or "PMD" ? "$" : Punctuation().Replace(code.ToUpperInvariant(), "") is { Length: > 0 } letters ? letters[..Math.Min(4, letters.Length)] : "?";
 
     [GeneratedRegex("[^A-Z0-9]")]
     private static partial Regex Punctuation();

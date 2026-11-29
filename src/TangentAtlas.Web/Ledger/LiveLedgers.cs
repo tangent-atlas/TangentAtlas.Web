@@ -27,9 +27,12 @@ public sealed class LiveLedgers(
     /// <summary>The name of the HTTP client that reaches the ledger.</summary>
     public const string HttpClientName = "ledger";
 
-    /// <summary>The tables the signed-in pages read; the sync client adds their parents (accounts, assets, nodes, models).</summary>
+    /// <summary>
+    /// The tables the signed-in pages read; the sync client adds their parents (accounts, assets, nodes, models).  Every
+    /// table the site writes must be here too: a write waits until it comes back by the sync.
+    /// </summary>
     public static readonly IReadOnlyList<string> Tables =
-        ["Position", "EffectivePrice", "CurrencyRate", "AccountFlow", "AccountDay", "AccountStatistic", "Weight", "Symbol", "Institution", "Edge", "Portfolio", "PortfolioDay", "PortfolioStatistic", "Favorite", "Restriction"];
+        ["Position", "EffectivePrice", "CurrencyRate", "AccountFlow", "AccountDay", "AccountStatistic", "Weight", "Symbol", "Institution", "Edge", "Portfolio", "PortfolioDay", "PortfolioStatistic", "Favorite", "Restriction", "Chart", "ChartMember", "Alert", "ModelThermostat"];
 
     /// <summary>The ledger's JSON: web names, enums as their names.</summary>
     internal static readonly JsonSerializerOptions Json = CreateJson();
@@ -468,6 +471,698 @@ public sealed class LiveLedgers(
         }
 
         /// <summary>
+        /// What a new account or a sub-portfolio needs from the tenant that holds a node (a portfolio or an account); null if
+        /// none of the person's tenants holds it.
+        /// </summary>
+        public NewPortfolioContext? NewPortfolioContextOf(Guid nodeId) =>
+            TenantOf(nodeId) is { } tenantId ? NewPortfolioContexts().FirstOrDefault(context => context.TenantId == tenantId) : null;
+
+        /// <summary>
+        /// Writes a new Play Money account to the ledger as the person: its rows in one batch, then its starting balance;
+        /// returns once the person's Replica has it.
+        /// </summary>
+        /// <returns>The new account's key.</returns>
+        /// <exception cref="LedgerWriteException">The plan has problems, or the ledger refused it.</exception>
+        public async Task<Guid> CreateAccountAsync(NewAccountPlan plan, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(plan);
+            if (NewPortfolioContexts().FirstOrDefault(context => context.TenantId == plan.TenantId) is not { } context)
+            {
+                throw new LedgerWriteException("That household isn't one of yours.");
+            }
+
+            if (NewAccounts.Problems(plan, context) is { Count: > 0 } problems)
+            {
+                throw new LedgerWriteException(string.Join(" ", problems));
+            }
+
+            var write = NewAccounts.Build(plan, context, DateTimeOffset.UtcNow, () => Guid.CreateVersion7());
+            await PostAsync($"v1/tenants/{plan.TenantId}/batch", write.Rows, Json, "The ledger didn't take the new account", cancellationToken);
+            if (write.Balance is { } balance)
+            {
+                await PostAsync($"v1/tenants/{plan.TenantId}/events", balance, EventMessages.Options, "The account is there, but its balance wasn't taken", cancellationToken);
+            }
+
+            // Until the Replica has the account, and its balance if it was given one, so the page that follows shows both.
+            await WaitUntilAsync(() => HasArrived(plan.TenantId, write.AccountId, write.Balance is not null), cancellationToken);
+            return write.AccountId;
+        }
+
+        /// <summary>What editing an account's holdings needs; null if none of the person's tenants holds the account.</summary>
+        public HoldingsEditContext? HoldingsEditContextOf(Guid accountId) =>
+            TenantOf(accountId) is { } tenantId && replica.FindPartition(tenantId) is { } partition ? HoldingEdits.ContextOf(partition, tenantId, accountId) : null;
+
+        /// <summary>
+        /// Writes a Play Money account's holdings as the person wants them: rows for any new ticker, then the changes as one
+        /// transaction; returns once the person's Replica has seen the change.
+        /// </summary>
+        /// <exception cref="LedgerWriteException">The plan has problems, or the ledger refused it.</exception>
+        public async Task EditHoldingsAsync(HoldingsEditPlan plan, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(plan);
+            if (HoldingsEditContextOf(plan.AccountId) is not { } context || context.TenantId != plan.TenantId)
+            {
+                throw new LedgerWriteException("That account isn't one of yours.");
+            }
+
+            if (HoldingEdits.Problems(plan, context) is { Count: > 0 } problems)
+            {
+                throw new LedgerWriteException(string.Join(" ", problems));
+            }
+
+            var write = HoldingEdits.Build(plan, context, DateTimeOffset.UtcNow, () => Guid.CreateVersion7());
+            if (write.Rows.Operations.Count > 0)
+            {
+                await PostAsync($"v1/tenants/{plan.TenantId}/batch", write.Rows, Json, "The ledger didn't take the new tickers", cancellationToken);
+            }
+
+            if (write.Changes is { } changes)
+            {
+                await PostAsync($"v1/tenants/{plan.TenantId}/events", changes, EventMessages.Options, "The ledger didn't take the changes", cancellationToken);
+                var before = context.Holdings.Select(holding => (holding.AssetId, holding.Quantity)).Append((Guid.Empty, context.Cash)).ToArray();
+                await WaitUntilAsync(
+                    () => HoldingsEditContextOf(plan.AccountId) is { } now && !now.Holdings.Select(holding => (holding.AssetId, holding.Quantity)).Append((Guid.Empty, now.Cash)).SequenceEqual(before),
+                    cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// Sets a portfolio's base currency as the person: the currency its values are shown in (<c>currency-design.md</c>).
+        /// Dollars are stored as none (the default).  Returns once the person's Replica has the change.
+        /// </summary>
+        /// <exception cref="LedgerWriteException">Not one of their portfolios, a currency the household doesn't have, or the
+        /// ledger refused it.</exception>
+        public async Task SetBaseCurrencyAsync(Guid portfolioId, string currency, CancellationToken cancellationToken)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(currency);
+            if (TenantOf(portfolioId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            {
+                throw new LedgerWriteException("That portfolio isn't one of yours.");
+            }
+
+            PortfolioDto row;
+            lock (partition.SyncRoot)
+            {
+                if (partition.FindPortfolio(portfolioId) is not { } portfolio)
+                {
+                    throw new LedgerWriteException("That portfolio isn't one of yours.");
+                }
+
+                if (currency != Currencies.Dollar && !partition.Assets.Any(asset => asset.AssetType == AtlasLedger.Model.AssetType.Cash && asset.QuoteCurrency == currency))
+                {
+                    throw new LedgerWriteException($"{currency} isn't a currency this household holds.");
+                }
+
+                row = new PortfolioDto { PortfolioId = portfolio.PortfolioId, ModelId = portfolio.ModelId, BaseCurrency = currency == Currencies.Dollar ? null : currency, PrimaryAccountId = portfolio.PrimaryAccountId, RowVersion = portfolio.RowVersion };
+            }
+
+            var script = new LedgerScript([NewPortfolios.UpdateRow("Portfolio", new { row.PortfolioId }, row)]);
+            await PostAsync($"v1/tenants/{tenantId}/batch", script, Json, "The ledger didn't take the base currency", cancellationToken);
+            await WaitUntilAsync(
+                () =>
+                {
+                    lock (partition.SyncRoot)
+                    {
+                        return (partition.FindPortfolio(portfolioId)?.BaseCurrency ?? Currencies.Dollar) == currency;
+                    }
+                },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Sets a portfolio's primary brokerage account as the person (<c>model-rules.md</c> rule 4): when more than one of
+        /// its tradable accounts holds a currency, the primary trades it and the others are counted.  None clears it.
+        /// Returns once the person's Replica has the change.
+        /// </summary>
+        /// <exception cref="LedgerWriteException">Not one of their portfolios, not a brokerage account they can trade, or the
+        /// ledger refused it.</exception>
+        public async Task SetPrimaryAccountAsync(Guid portfolioId, Guid? accountId, CancellationToken cancellationToken)
+        {
+            if (TenantOf(portfolioId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            {
+                throw new LedgerWriteException("That portfolio isn't one of yours.");
+            }
+
+            PortfolioDto row;
+            lock (partition.SyncRoot)
+            {
+                if (partition.FindPortfolio(portfolioId) is not { } portfolio)
+                {
+                    throw new LedgerWriteException("That portfolio isn't one of yours.");
+                }
+
+                if (accountId is { } chosen && partition.FindAccount(chosen) is not { AccountType: AtlasLedger.Model.AccountType.Brokerage, IsReadOnly: false })
+                {
+                    throw new LedgerWriteException("Only a brokerage account that can be traded can be the primary.");
+                }
+
+                row = new PortfolioDto { PortfolioId = portfolio.PortfolioId, ModelId = portfolio.ModelId, BaseCurrency = portfolio.BaseCurrency, PrimaryAccountId = accountId, RowVersion = portfolio.RowVersion };
+            }
+
+            var script = new LedgerScript([NewPortfolios.UpdateRow("Portfolio", new { row.PortfolioId }, row)]);
+            await PostAsync($"v1/tenants/{tenantId}/batch", script, Json, "The ledger didn't take the primary brokerage account", cancellationToken);
+            await WaitUntilAsync(
+                () =>
+                {
+                    lock (partition.SyncRoot)
+                    {
+                        return partition.FindPortfolio(portfolioId)?.PrimaryAccountId == accountId;
+                    }
+                },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Stars or unstars a member for the person (a portfolio, an account or a chart): a star puts it on their dashboard as
+        /// a card, after the ones already there.  Favorites are the person's own, not the household's.  Returns once the
+        /// person's Replica has the change.
+        /// </summary>
+        /// <exception cref="LedgerWriteException">Not one of their members, the ledger hasn't said who they are in its
+        /// household, or the ledger refused it.</exception>
+        public async Task SetFavoriteAsync(Guid nodeId, bool starred, CancellationToken cancellationToken)
+        {
+            if (TenantOf(nodeId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            {
+                throw new LedgerWriteException("That isn't one of yours.");
+            }
+
+            Guid me;
+            lock (viewGate)
+            {
+                if (!myUserIds.TryGetValue(tenantId, out me))
+                {
+                    throw new LedgerWriteException("Your star can't be saved just now: the ledger hasn't said who you are in this household yet.");
+                }
+            }
+
+            LedgerScriptOperation? operation = null;
+            lock (partition.SyncRoot)
+            {
+                if (partition.FindNode(nodeId) is not { NodeType: NodeType.Portfolio or NodeType.Account or NodeType.Chart, NodeStatus: NodeStatus.Active })
+                {
+                    throw new LedgerWriteException("That isn't one of your portfolios, accounts or charts.");
+                }
+
+                var mine = partition.Favorites.Where(favorite => favorite.UserId == me).ToArray();
+                var existing = mine.FirstOrDefault(favorite => favorite.NodeId == nodeId);
+                if (starred && existing is null)
+                {
+                    var position = mine.Select(favorite => favorite.Position).DefaultIfEmpty(-1).Max() + 1;
+                    operation = NewPortfolios.InsertRow("Favorite", new FavoriteDto { UserId = me, NodeId = nodeId, Position = position });
+                }
+                else if (!starred && existing is not null)
+                {
+                    operation = NewPortfolios.DeleteRow("Favorite", new { existing.UserId, existing.NodeId }, existing.RowVersion);
+                }
+            }
+
+            if (operation is null)
+            {
+                return;   // already as asked
+            }
+
+            await PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript([operation]), Json, starred ? "The ledger didn't take the star" : "The ledger didn't take the star off", cancellationToken);
+            await WaitUntilAsync(
+                () =>
+                {
+                    lock (partition.SyncRoot)
+                    {
+                        return partition.Favorites.Any(favorite => favorite.UserId == me && favorite.NodeId == nodeId) == starred;
+                    }
+                },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Puts the person's stars in the order given (founder, November 28: the dashboard's cards dragged into place): each
+        /// favorite whose place changed is written with its new one.  Returns once the person's Replica has them.
+        /// </summary>
+        /// <param name="nodeIds">The starred members, in the order wanted.</param>
+        /// <exception cref="LedgerWriteException">The ledger hasn't said who they are, or it refused the change.</exception>
+        public async Task SetFavoriteOrderAsync(IReadOnlyList<Guid> nodeIds, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(nodeIds);
+            if (nodeIds.Count == 0 || TenantOf(nodeIds[0]) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            {
+                return;
+            }
+
+            Guid me;
+            lock (viewGate)
+            {
+                if (!myUserIds.TryGetValue(tenantId, out me))
+                {
+                    throw new LedgerWriteException("The order can't be saved just now: the ledger hasn't said who you are in this household yet.");
+                }
+            }
+
+            var operations = new List<LedgerScriptOperation>();
+            lock (partition.SyncRoot)
+            {
+                var mine = partition.Favorites.Where(favorite => favorite.UserId == me).ToDictionary(favorite => favorite.NodeId);
+                var position = 0;
+                foreach (var nodeId in nodeIds.Where(mine.ContainsKey))
+                {
+                    var favorite = mine[nodeId];
+                    if (favorite.Position != position)
+                    {
+                        operations.Add(NewPortfolios.UpdateRow("Favorite", new { favorite.UserId, favorite.NodeId }, new FavoriteDto { UserId = me, NodeId = nodeId, Position = position, RowVersion = favorite.RowVersion }));
+                    }
+
+                    position++;
+                }
+            }
+
+            if (operations.Count == 0)
+            {
+                return;
+            }
+
+            var wanted = nodeIds.ToArray();
+            await PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript(operations), Json, "The ledger didn't take the cards' order", cancellationToken);
+            await WaitUntilAsync(
+                () =>
+                {
+                    lock (partition.SyncRoot)
+                    {
+                        return partition.Favorites.Where(favorite => favorite.UserId == me).OrderBy(favorite => favorite.Position).Select(favorite => favorite.NodeId).Where(wanted.Contains).SequenceEqual(wanted.Where(nodeId => partition.Favorites.Any(favorite => favorite.UserId == me && favorite.NodeId == nodeId)));
+                    }
+                },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Writes a new chart as the person (founder, November 28): its node in its place, its members, and the person's star
+        /// on it; returns once the person's Replica has it.
+        /// </summary>
+        /// <returns>The new chart's key.</returns>
+        /// <exception cref="LedgerWriteException">The plan has problems, a member isn't the household's, or the ledger
+        /// refused it.</exception>
+        public async Task<Guid> CreateChartAsync(NewChartPlan plan, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(plan);
+            if (NewPortfolioContexts().FirstOrDefault(context => context.TenantId == plan.TenantId) is not { } context || replica.FindPartition(plan.TenantId) is not { } partition)
+            {
+                throw new LedgerWriteException("That household isn't one of yours.");
+            }
+
+            if (Charts.Problems(plan, context) is { Count: > 0 } problems)
+            {
+                throw new LedgerWriteException(string.Join(" ", problems));
+            }
+
+            CheckMembers(partition, plan.ParentId, plan.MemberIds);
+            var (chartId, rows) = Charts.Build(plan, context, DateTimeOffset.UtcNow, () => Guid.CreateVersion7());
+            await PostAsync($"v1/tenants/{plan.TenantId}/batch", new LedgerScript(rows), Json, "The ledger didn't take the new chart", cancellationToken);
+            await WaitUntilAsync(
+                () =>
+                {
+                    lock (partition.SyncRoot)
+                    {
+                        return partition.FindNode(chartId) is not null;
+                    }
+                },
+                cancellationToken);
+            return chartId;
+        }
+
+        /// <summary>
+        /// Sets what a chart shows, in order: its members are exactly these (founder, November 28: "you decide which
+        /// portfolios are part of this chart").  Returns once the person's Replica has the change.
+        /// </summary>
+        /// <exception cref="LedgerWriteException">Not one of their charts, a member isn't the household's, or the ledger
+        /// refused it.</exception>
+        public async Task SetChartMembersAsync(Guid chartId, IReadOnlyList<Guid> memberIds, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(memberIds);
+            if (TenantOf(chartId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            {
+                throw new LedgerWriteException("That chart isn't one of yours.");
+            }
+
+            if (memberIds.Distinct().Count() > Charts.MostMembers)
+            {
+                throw new LedgerWriteException($"A chart compares at most {Charts.MostMembers}.");
+            }
+
+            IReadOnlyList<LedgerScriptOperation> rows;
+            lock (partition.SyncRoot)
+            {
+                if (partition.FindNode(chartId) is not { NodeType: NodeType.Chart, NodeStatus: NodeStatus.Active } chart)
+                {
+                    throw new LedgerWriteException("That chart isn't one of yours.");
+                }
+
+                CheckMembers(partition, chart.EdgeByChild?.ParentNodeId ?? Guid.Empty, memberIds);
+                rows = Charts.MembersChange(chartId, [.. chart.ChartMembersByChart.Select(member => (member.NodeId, member.Position, member.RowVersion))], memberIds);
+            }
+
+            if (rows.Count == 0)
+            {
+                return;
+            }
+
+            var wanted = memberIds.Distinct().ToArray();
+            await PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript(rows), Json, "The ledger didn't take the chart's members", cancellationToken);
+            await WaitUntilAsync(
+                () =>
+                {
+                    lock (partition.SyncRoot)
+                    {
+                        return partition.FindNode(chartId)?.ChartMembersByChart.OrderBy(member => member.Position).Select(member => member.NodeId).SequenceEqual(wanted) == true;
+                    }
+                },
+                cancellationToken);
+        }
+
+        /// <summary>A chart's members must be active portfolios at the chart's own level (founder, November 28).</summary>
+        private static void CheckMembers(LedgerPartition partition, Guid parentId, IReadOnlyList<Guid> memberIds)
+        {
+            lock (partition.SyncRoot)
+            {
+                if (memberIds.Any(nodeId => partition.FindNode(nodeId) is not { NodeType: NodeType.Portfolio, NodeStatus: NodeStatus.Active } node || node.EdgeByChild?.ParentNodeId != parentId))
+                {
+                    throw new LedgerWriteException("A chart compares the portfolios at its own level.");
+                }
+            }
+        }
+
+        /// <summary>
+        /// Remembers the window a chart shows (founder, November 28: "we should remember the window settings for the chart"),
+        /// on the chart, for everyone who opens it.  Returns once the person's Replica has it.
+        /// </summary>
+        /// <exception cref="LedgerWriteException">Not one of their charts, or the ledger refused it.</exception>
+        public async Task SetChartPeriodAsync(Guid chartId, ChartPeriod period, CancellationToken cancellationToken)
+        {
+            if (TenantOf(chartId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            {
+                throw new LedgerWriteException("That chart isn't one of yours.");
+            }
+
+            LedgerScriptOperation operation;
+            lock (partition.SyncRoot)
+            {
+                if (partition.FindNode(chartId) is not { NodeType: NodeType.Chart, NodeStatus: NodeStatus.Active } chart)
+                {
+                    throw new LedgerWriteException("That chart isn't one of yours.");
+                }
+
+                if (chart.Chart?.Period == period)
+                {
+                    return;
+                }
+
+                operation = Charts.PeriodChange(chartId, period, chart.Chart?.RowVersion);
+            }
+
+            await PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript([operation]), Json, "The ledger didn't take the chart's window", cancellationToken);
+            await WaitUntilAsync(
+                () =>
+                {
+                    lock (partition.SyncRoot)
+                    {
+                        return partition.FindNode(chartId)?.Chart?.Period == period;
+                    }
+                },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Commit Changes (founder, November 27; <c>model-lines-design.md</c>): what the person added and removed on a
+        /// portfolio's page, saved to its own model in one batch: each security added a line with no weight (held as it is),
+        /// each holding removed a line of zero (sold at the next rebalance).  Returns once the person's Replica has them.
+        /// </summary>
+        /// <exception cref="LedgerWriteException">Not one of their portfolios, its model can't take lines (a parent's, or a
+        /// personal index), or the ledger refused it.</exception>
+        public async Task CommitModelAsync(Guid portfolioId, IReadOnlyList<SecurityChoice> added, IReadOnlyCollection<string> removed, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(added);
+            ArgumentNullException.ThrowIfNull(removed);
+            if (TenantOf(portfolioId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            {
+                throw new LedgerWriteException("That portfolio isn't one of yours.");
+            }
+
+            var model = LedgerProjection.FindPortfolio(View, portfolioId)?.Model;
+            if (ModelChanges.Problem(model) is { } problem)
+            {
+                throw new LedgerWriteException(problem);
+            }
+
+            IReadOnlyList<LedgerScriptOperation> rows;
+            lock (partition.SyncRoot)
+            {
+                rows = ModelChanges.Build(model!, added, removed, ModelChanges.ListingsOf(partition), () => Guid.CreateVersion7());
+            }
+
+            if (rows.Count == 0)
+            {
+                return;
+            }
+
+            var before = model!.Lines.Select(line => (line.AssetId, line.Fraction)).ToHashSet();
+            await PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript(rows), Json, "The ledger didn't take the model's changes", cancellationToken);
+            await WaitUntilAsync(
+                () =>
+                {
+                    lock (partition.SyncRoot)
+                    {
+                        return partition.FindModel(model.ModelId) is { } now && !now.Weights.Select(weight => (weight.AssetId, weight.Fraction)).ToHashSet().SetEquals(before);
+                    }
+                },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// What the portfolio page's search looks through, for a portfolio: the household's securities listed in a currency
+        /// (the portfolio's base currency, the currency its accounts trade in), largest holding first.  The full US list comes
+        /// with the ledger's ticker list (model-lines-design.md §8, step 2).  Empty if the portfolio isn't the person's.
+        /// </summary>
+        public IReadOnlyList<SecurityChoice> SecurityChoicesOf(Guid portfolioId, string currency)
+        {
+            if (TenantOf(portfolioId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            {
+                return [];
+            }
+
+            lock (partition.SyncRoot)
+            {
+                return SecuritySearch.ChoicesOf(partition, currency);
+            }
+        }
+
+        /// <summary>
+        /// Deletes a member: closes a portfolio or an account, so the household's pages no longer show it while its history
+        /// stays in the books.  A portfolio is closed only when empty (founder, November 27): its accounts and portfolios
+        /// must be moved or deleted first.  The person's star on it goes with it.  Returns once the person's Replica has it.
+        /// </summary>
+        /// <exception cref="LedgerWriteException">Not one of their portfolios or accounts, a portfolio with something in
+        /// it, or the ledger refused it.</exception>
+        public async Task CloseAsync(Guid nodeId, CancellationToken cancellationToken)
+        {
+            if (TenantOf(nodeId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            {
+                throw new LedgerWriteException("That isn't one of yours.");
+            }
+
+            Guid? me;
+            lock (viewGate)
+            {
+                me = myUserIds.TryGetValue(tenantId, out var userId) ? userId : null;
+            }
+
+            var operations = new List<LedgerScriptOperation>();
+            lock (partition.SyncRoot)
+            {
+                if (partition.FindNode(nodeId) is not { NodeType: NodeType.Portfolio or NodeType.Account or NodeType.Chart, NodeStatus: NodeStatus.Active } node)
+                {
+                    throw new LedgerWriteException("That isn't one of your portfolios, accounts or charts.");
+                }
+
+                var inside = partition.Nodes.Count(child => child.EdgeByChild?.ParentNodeId == nodeId && child.NodeStatus == NodeStatus.Active);
+                if (node.NodeType == NodeType.Portfolio && inside > 0)
+                {
+                    throw new LedgerWriteException($"{node.DisplayName} isn't empty: move or delete the {(inside == 1 ? "member" : $"{inside} members")} in it first.");
+                }
+
+                operations.Add(NewPortfolios.UpdateRow("Node", new { node.NodeId }, new NodeDto
+                {
+                    NodeId = node.NodeId,
+                    DisplayName = node.DisplayName,
+                    FullName = node.FullName,
+                    Description = node.Description,
+                    NodeType = node.NodeType,
+                    NodeStatus = NodeStatus.Closed,
+                    RowVersion = node.RowVersion,
+                }));
+                if (me is { } userId && partition.Favorites.FirstOrDefault(favorite => favorite.UserId == userId && favorite.NodeId == nodeId) is { } star)
+                {
+                    operations.Add(NewPortfolios.DeleteRow("Favorite", new { star.UserId, star.NodeId }, star.RowVersion));
+                }
+            }
+
+            await PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript(operations), Json, "The ledger didn't take the delete", cancellationToken);
+            await WaitUntilAsync(
+                () =>
+                {
+                    lock (partition.SyncRoot)
+                    {
+                        return partition.FindNode(nodeId)?.NodeStatus == NodeStatus.Closed;
+                    }
+                },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Restricts a security on a portfolio, or lifts the restriction (founder, November 27): by ticker or currency code,
+        /// in any currency; the portfolio and everything beneath it never hold it, and what is held is sold at the next
+        /// rebalance.  Only the portfolio that set a restriction can lift it.  Returns once the person's Replica has it.
+        /// </summary>
+        /// <exception cref="LedgerWriteException">Not one of their portfolios, a restriction a parent set, or the ledger
+        /// refused it.</exception>
+        public async Task SetRestrictedAsync(Guid portfolioId, string scheme, string code, bool restricted, CancellationToken cancellationToken)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(scheme);
+            ArgumentException.ThrowIfNullOrWhiteSpace(code);
+            code = code.Trim().ToUpperInvariant();
+            if (TenantOf(portfolioId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            {
+                throw new LedgerWriteException("That portfolio isn't one of yours.");
+            }
+
+            LedgerScriptOperation? operation = null;
+            lock (partition.SyncRoot)
+            {
+                if (partition.FindPortfolio(portfolioId) is not { } portfolio)
+                {
+                    throw new LedgerWriteException("That portfolio isn't one of yours.");
+                }
+
+                var own = portfolio.Restrictions.FirstOrDefault(item => item.Scheme == scheme && string.Equals(item.Code, code, StringComparison.OrdinalIgnoreCase));
+                if (restricted && own is null)
+                {
+                    operation = NewPortfolios.InsertRow("Restriction", new RestrictionDto { PortfolioId = portfolioId, Scheme = scheme, Code = code });
+                }
+                else if (!restricted && own is not null)
+                {
+                    operation = NewPortfolios.DeleteRow("Restriction", new { own.PortfolioId, own.Scheme, own.Code }, own.RowVersion);
+                }
+                else if (!restricted)
+                {
+                    throw new LedgerWriteException($"{code} is restricted by a portfolio above this one: only it can allow {code}.");
+                }
+            }
+
+            if (operation is null)
+            {
+                return;
+            }
+
+            await PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript([operation]), Json, restricted ? "The ledger didn't take the restriction" : "The ledger didn't lift the restriction", cancellationToken);
+            await WaitUntilAsync(
+                () =>
+                {
+                    lock (partition.SyncRoot)
+                    {
+                        return partition.FindPortfolio(portfolioId)?.Restrictions.Any(item => item.Scheme == scheme && string.Equals(item.Code, code, StringComparison.OrdinalIgnoreCase)) == restricted;
+                    }
+                },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// The ledger's US list, searched (a query) or looked up (tickers), as securities a portfolio can hold: each offered
+        /// in the portfolio's currency (a Play Money portfolio's are the Play Money listings, which take the real one's
+        /// market data).  Empty while the ledger's list isn't loaded.
+        /// </summary>
+        /// <exception cref="LedgerUnavailableException">The ledger didn't answer.</exception>
+        public async Task<IReadOnlyList<SecurityChoice>> ListedSecuritiesAsync(Guid portfolioId, string? query, IReadOnlyList<string>? codes, string currency, CancellationToken cancellationToken)
+        {
+            if (TenantOf(portfolioId) is not { } tenantId)
+            {
+                return [];
+            }
+
+            var path = codes is { Count: > 0 }
+                ? $"v1/tenants/{tenantId}/securities?codes={Uri.EscapeDataString(string.Join(',', codes))}"
+                : $"v1/tenants/{tenantId}/securities?q={Uri.EscapeDataString(query ?? "")}&take=20";
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
+            await AuthorizeAsync(request, cancellationToken);
+            using var response = await http.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new LedgerUnavailableException($"The ledger answered {(int)response.StatusCode} to its securities list.");
+            }
+
+            var listed = await response.Content.ReadFromJsonAsync<ListedSecurityAnswer[]>(Json, cancellationToken) ?? [];
+            return
+            [
+                .. listed.Select(security => new SecurityChoice(
+                    security.Code,
+                    security.Name,
+                    Enum.TryParse<AssetType>(security.AssetType, ignoreCase: true, out var type) ? AssetClasses.Of(type) : AssetClass.Stocks,
+                    currency,
+                    security.Exchange)),
+            ];
+        }
+
+        /// <summary>The tenant of the person's that holds a node, if any.</summary>
+        private Guid? TenantOf(Guid nodeId)
+        {
+            IReadOnlyList<Guid> listed;
+            lock (viewGate)
+            {
+                listed = tenantIds;
+            }
+
+            foreach (var tenantId in listed)
+            {
+                if (replica.FindPartition(tenantId) is { } partition)
+                {
+                    lock (partition.SyncRoot)
+                    {
+                        if (partition.FindNode(nodeId) is not null)
+                        {
+                            return tenantId;
+                        }
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private bool HasArrived(Guid tenantId, Guid accountId, bool withBalance)
+        {
+            if (replica.FindPartition(tenantId) is not { } partition)
+            {
+                return false;
+            }
+
+            lock (partition.SyncRoot)
+            {
+                return partition.FindAccount(accountId) is { } account && (!withBalance || account.AccountFlows.Any(flow => flow.NetContributions != 0m));
+            }
+        }
+
+        /// <summary>Waits briefly for what was written to arrive by the sync, so the page that follows already shows it.</summary>
+        /// <summary>
+        /// Waits until a write has reached the person's Replica, then projects the view again before returning, so the page
+        /// that made the write reads it at once (the sync's own refresh may otherwise come a moment later).
+        /// </summary>
+        private async Task WaitUntilAsync(Func<bool> arrived, CancellationToken cancellationToken)
+        {
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+            while (DateTimeOffset.UtcNow < deadline && !arrived())
+            {
+                await Task.Delay(100, cancellationToken);
+            }
+
+            Refresh();
+        }
+
+        /// <summary>
         /// The raw market history of some tickers (five years and a quarter, with the risk-free rate), from the ledger, as
         /// the person: a member of the tenant may read it.
         /// </summary>
@@ -497,7 +1192,7 @@ public sealed class LiveLedgers(
 
             lock (partition.SyncRoot)
             {
-                return partition.FindPortfolio(portfolioId) is not null && partition.FindAccount(accountId) is { AccountFlow: not null };
+                return partition.FindPortfolio(portfolioId) is not null && partition.FindAccount(accountId) is { } account && account.AccountFlows.Any();
             }
         }
 
@@ -621,6 +1316,57 @@ public sealed class LiveLedgerLease : IDisposable
     /// <summary>Writes a new portfolio as the person; see <see cref="LiveLedgers.LiveLedger.CreatePortfolioAsync"/>.</summary>
     public Task<Guid> CreatePortfolioAsync(NewPortfolioPlan plan, CancellationToken cancellationToken) => ledger.CreatePortfolioAsync(plan, cancellationToken);
 
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.NewPortfolioContextOf"/>
+    public NewPortfolioContext? NewPortfolioContextOf(Guid nodeId) => ledger.NewPortfolioContextOf(nodeId);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.CreateAccountAsync"/>
+    public Task<Guid> CreateAccountAsync(NewAccountPlan plan, CancellationToken cancellationToken) => ledger.CreateAccountAsync(plan, cancellationToken);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.HoldingsEditContextOf"/>
+    public HoldingsEditContext? HoldingsEditContextOf(Guid accountId) => ledger.HoldingsEditContextOf(accountId);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.EditHoldingsAsync"/>
+    public Task EditHoldingsAsync(HoldingsEditPlan plan, CancellationToken cancellationToken) => ledger.EditHoldingsAsync(plan, cancellationToken);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetBaseCurrencyAsync"/>
+    public Task SetBaseCurrencyAsync(Guid portfolioId, string currency, CancellationToken cancellationToken) => ledger.SetBaseCurrencyAsync(portfolioId, currency, cancellationToken);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetRestrictedAsync"/>
+    public Task SetRestrictedAsync(Guid portfolioId, string scheme, string code, bool restricted, CancellationToken cancellationToken) =>
+        ledger.SetRestrictedAsync(portfolioId, scheme, code, restricted, cancellationToken);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.CloseAsync"/>
+    public Task CloseAsync(Guid nodeId, CancellationToken cancellationToken) => ledger.CloseAsync(nodeId, cancellationToken);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.ListedSecuritiesAsync"/>
+    public Task<IReadOnlyList<SecurityChoice>> ListedSecuritiesAsync(Guid portfolioId, string? query, IReadOnlyList<string>? codes, string currency, CancellationToken cancellationToken) =>
+        ledger.ListedSecuritiesAsync(portfolioId, query, codes, currency, cancellationToken);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetFavoriteAsync"/>
+    public Task SetFavoriteAsync(Guid nodeId, bool starred, CancellationToken cancellationToken) => ledger.SetFavoriteAsync(nodeId, starred, cancellationToken);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.CreateChartAsync"/>
+    public Task<Guid> CreateChartAsync(NewChartPlan plan, CancellationToken cancellationToken) => ledger.CreateChartAsync(plan, cancellationToken);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetChartMembersAsync"/>
+    public Task SetChartMembersAsync(Guid chartId, IReadOnlyList<Guid> memberIds, CancellationToken cancellationToken) => ledger.SetChartMembersAsync(chartId, memberIds, cancellationToken);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetFavoriteOrderAsync"/>
+    public Task SetFavoriteOrderAsync(IReadOnlyList<Guid> nodeIds, CancellationToken cancellationToken) => ledger.SetFavoriteOrderAsync(nodeIds, cancellationToken);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetChartPeriodAsync"/>
+    public Task SetChartPeriodAsync(Guid chartId, ChartPeriod period, CancellationToken cancellationToken) => ledger.SetChartPeriodAsync(chartId, period, cancellationToken);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.CommitModelAsync"/>
+    public Task CommitModelAsync(Guid portfolioId, IReadOnlyList<SecurityChoice> added, IReadOnlyCollection<string> removed, CancellationToken cancellationToken) =>
+        ledger.CommitModelAsync(portfolioId, added, removed, cancellationToken);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.SecurityChoicesOf"/>
+    public IReadOnlyList<SecurityChoice> SecurityChoicesOf(Guid portfolioId, string currency) => ledger.SecurityChoicesOf(portfolioId, currency);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetPrimaryAccountAsync"/>
+    public Task SetPrimaryAccountAsync(Guid portfolioId, Guid? accountId, CancellationToken cancellationToken) => ledger.SetPrimaryAccountAsync(portfolioId, accountId, cancellationToken);
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) == 0)
@@ -632,3 +1378,6 @@ public sealed class LiveLedgerLease : IDisposable
 
     private void OnChanged() => Changed?.Invoke();
 }
+
+/// <summary>A security on the ledger's US list, as it answers.</summary>
+public sealed record ListedSecurityAnswer(string Code, string Name, string AssetType, string Exchange, string Currency);
