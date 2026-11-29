@@ -17,15 +17,8 @@
             </div>
         </details>
     </div>
-    @if (Caption is { } caption)
-    {
-        <p class="ta-card-sub">@caption</p>
-    }
-    @if (Portfolios.Count == 0 && Accounts.Count == 0 && Charts.Count == 0)
-    {
-        <p class="ta-card-sub">Nothing here yet. Use + New to add a portfolio, an account or a chart.</p>
-    }
-    else
+    @* Empty, it's the heading and "+ New" alone (founder, November 28: no captions). *@
+    @if (Portfolios.Count > 0 || Accounts.Count > 0 || Charts.Count > 0)
     {
         <ul class="ta-members-list">
             @foreach (var portfolio in Portfolios)
@@ -160,9 +153,6 @@
     [Parameter, EditorRequired] public string NewAccountHref { get; set; } = "accounts/new";
 
     [Parameter, EditorRequired] public string NewChartHref { get; set; } = "charts/new";
-
-    /// <summary>A line under the heading, when there is something to say (no accounts linked yet).</summary>
-    [Parameter] public string? Caption { get; set; }
 
     /// <summary>Deletes a member (closes it), once the person has confirmed.</summary>
     [Parameter] public EventCallback<Guid> OnDelete { get; set; }

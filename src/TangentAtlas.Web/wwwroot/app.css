@@ -1,4 +1,11 @@
 /* =====================
+   Spacing and sizes: the 8-pixel grid (founder, November 29, 2026)
+   Every margin, padding, gap, width, height, offset and corner radius is a multiple of 8px;
+   below 16px, multiples of 4px for fine detail (4, 8, 12). Font sizes, line heights, border and
+   outline widths, shadows and media-query breakpoints are not on the grid; nor are 1px hairlines.
+   ===================== */
+
+/* =====================
    Tangent Atlas — design tokens
    (The fonts are loaded by a <link> in App.razor: an @import here would come after other rules and be ignored.)
    ===================== */
@@ -110,7 +117,7 @@ h1:focus {
     font-family: var(--ta-sans);
     font-size: 14px;
     line-height: 1.4;
-    padding: 10px 18px;
+    padding: 12px 16px;
     border-radius: 8px;
     text-decoration: none;
     cursor: pointer;
@@ -149,7 +156,7 @@ h1:focus {
 
 .ta-btn-large {
     font-size: 15px;
-    padding: 13px 28px;
+    padding: 12px 32px;
 }
 
 .ta-btn:focus-visible, .ta-nav-link:focus-visible, .ta-check input:focus-visible {
@@ -180,14 +187,14 @@ h1:focus {
     gap: 16px;
     align-items: center;
     justify-content: space-between;
-    padding-top: 14px;
-    padding-bottom: 14px;
+    padding-top: 16px;
+    padding-bottom: 16px;
 }
 
 .ta-logo {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     text-decoration: none;
     color: var(--ta-text);
     font-family: var(--ta-serif);
@@ -201,8 +208,8 @@ h1:focus {
     }
 
 .ta-logo-mark {
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
     display: block;
 }
 
@@ -213,7 +220,7 @@ h1:focus {
 .ta-nav-links {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px 20px;
+    gap: 12px 24px;
     align-items: center;
 }
 
@@ -221,7 +228,7 @@ h1:focus {
     font-size: 14px;
     color: var(--ta-text-muted);
     text-decoration: none;
-    padding: 6px 0;
+    padding: 8px 0;
     border-bottom: 2px solid transparent;
 }
 
@@ -294,7 +301,7 @@ h1:focus {
 
 .ta-hero-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 424px), 1fr));
     gap: 56px;
     align-items: start;
 }
@@ -318,7 +325,7 @@ h1:focus {
 .ta-hero-point {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
 }
 
 .ta-more-link {
@@ -333,7 +340,7 @@ h1:focus {
     border: 1px solid var(--ta-border);
     border-radius: 16px;
     background: var(--ta-bg-secondary);
-    padding: 28px;
+    padding: 32px;
     display: flex;
     flex-direction: column;
     gap: 24px;
@@ -348,8 +355,8 @@ h1:focus {
 .ta-rule {
     display: flex;
     align-items: center;
-    gap: 20px;
-    padding: 14px 0;
+    gap: 24px;
+    padding: 16px 0;
     border-top: 1px solid var(--ta-border);
 }
 
@@ -396,7 +403,7 @@ h1:focus {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 20px;
+    gap: 24px;
     text-align: center;
 }
 
@@ -425,7 +432,7 @@ h1:focus {
     padding-bottom: 72px;
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 24px;
 }
 
 .ta-page-narrow {
@@ -452,12 +459,12 @@ h1:focus {
     margin: 8px 0;
     padding: 0;
     border: 1px solid var(--ta-border);
-    border-radius: 14px;
+    border-radius: 16px;
     background: var(--ta-bg-secondary);
 }
 
     .ta-notice li {
-        padding: 16px 20px;
+        padding: 16px 24px;
         font-size: 16px;
         line-height: 1.6;
         color: var(--ta-text-body);
@@ -476,7 +483,7 @@ h1:focus {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 20px;
+    gap: 24px;
 }
 
 .ta-check {
@@ -489,9 +496,9 @@ h1:focus {
 }
 
     .ta-check input {
-        width: 20px;
-        height: 20px;
-        margin: 2px 0 0;
+        width: 24px;
+        height: 24px;
+        margin: 4px 0 0;
         accent-color: var(--ta-green-dark);
         flex: none;
     }
@@ -501,7 +508,7 @@ h1:focus {
     gap: 12px;
     align-items: center;
     flex-wrap: wrap;
-    padding: 14px 18px;
+    padding: 16px 16px;
     border-radius: 12px;
     background: var(--ta-green-light);
     color: var(--ta-text);
@@ -515,26 +522,26 @@ h1:focus {
     color: #fff;
     background: var(--ta-green-dark);
     border-radius: 100px;
-    padding: 3px 10px;
+    padding: 4px 12px;
 }
 
 .ta-app-section {
-    margin-top: 20px;
+    margin-top: 24px;
 }
 
 .ta-tiles {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 224px), 1fr));
     gap: 16px;
 }
 
 .ta-tile {
     border: 1px solid var(--ta-border);
     border-radius: 12px;
-    padding: 20px 22px;
+    padding: 24px 24px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
 }
 
 .ta-tile-label {
@@ -565,10 +572,10 @@ h1:focus {
 .ta-kind {
     border: 1px solid var(--ta-border);
     border-radius: 12px;
-    padding: 22px;
+    padding: 24px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
     align-items: flex-start;
 }
 
@@ -587,7 +594,7 @@ h1:focus {
 .ta-rules-empty {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 24px;
     max-width: 560px;
 }
 
@@ -629,7 +636,7 @@ h1:focus {
     justify-content: space-between;
     gap: 16px 40px;
     align-items: baseline;
-    padding: 20px 24px;
+    padding: 24px 24px;
     background: var(--ta-bg-secondary);
     border: 1px solid var(--ta-border);
     border-radius: 12px;
@@ -678,10 +685,10 @@ h1:focus {
 .ta-account {
     border: 1px solid var(--ta-border);
     border-radius: 12px;
-    padding: 18px 20px;
+    padding: 16px 24px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
 }
 
 .ta-account-head {
@@ -694,7 +701,7 @@ h1:focus {
 .ta-account-name {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     font-size: 15px;
     font-weight: 500;
 }
@@ -706,7 +713,7 @@ h1:focus {
 
 /* One blank line below the balance, kept for a subtitle or nickname later. */
 .ta-account-value {
-    margin-bottom: 20px;
+    margin-bottom: 24px;
     font-family: var(--ta-serif);
     font-size: 26px;
     line-height: 1.2;
@@ -721,7 +728,7 @@ h1:focus {
     color: var(--ta-green-dark);
     background: var(--ta-green-light);
     border-radius: 100px;
-    padding: 3px 10px;
+    padding: 4px 12px;
 }
 
 .ta-account-status-warning {
@@ -758,7 +765,7 @@ h1:focus {
 .ta-storm-copy {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 24px;
 }
 
 @media (max-width: 720px) {
@@ -772,7 +779,7 @@ h1:focus {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
 }
 
 .ta-storm-dial-caption {
@@ -811,16 +818,16 @@ h1:focus {
 .ta-trust {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
-    gap: 20px;
+    gap: 24px;
 }
 
 .ta-trust-card {
     border: 1px solid var(--ta-border);
-    border-radius: 14px;
-    padding: 26px;
+    border-radius: 16px;
+    padding: 24px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
 }
 
 .ta-trust-title {
@@ -871,7 +878,7 @@ h1:focus {
 
 .ta-privacy ul {
     margin: 0;
-    padding-left: 20px;
+    padding-left: 24px;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -1021,7 +1028,7 @@ h1:focus {
 .ta-plan-stat {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
     font-size: 13px;
     color: var(--ta-text-muted);
 }
@@ -1042,13 +1049,13 @@ h1:focus {
 }
 
     .ta-fineprint .ta-container {
-        padding-top: 28px;
-        padding-bottom: 28px;
+        padding-top: 32px;
+        padding-bottom: 32px;
     }
 
 .ta-figures {
     margin: 0;
-    max-width: 900px;
+    max-width: 904px;
     font-size: 12px;
     line-height: 1.7;
     color: var(--ta-text-muted);
@@ -1091,7 +1098,7 @@ h1:focus {
     }
 
     .ta-net-group-end {
-        padding-top: 14px;
+        padding-top: 16px;
         border-top: 1px solid var(--ta-border);
     }
 
@@ -1114,7 +1121,7 @@ h1:focus {
 .ta-chip-warning b { color: #8a4b08; }
 .ta-chip-quiet { color: var(--ta-text-muted); }
 .ta-status-approval { margin-left: auto; display: inline-flex; align-items: center; gap: 12px; font-size: 14px; color: var(--ta-green-dark); }
-.ta-btn-small { font-size: 13px; padding: 6px 14px; }
+.ta-btn-small { font-size: 13px; padding: 8px 16px; }
 @media (max-width: 520px) { .ta-status-approval { margin-left: 0; width: 100%; justify-content: space-between; } }
 
 
@@ -1148,7 +1155,7 @@ h1:focus {
 
 .ta-paper-holdings th,
 .ta-paper-holdings td {
-    padding: 6px 8px;
+    padding: 8px 8px;
     border-bottom: 1px solid var(--ta-border);
     text-align: right;
     font-variant-numeric: tabular-nums;
@@ -1178,8 +1185,8 @@ h1:focus {
 .ta-kind-account {
     display: grid;
     grid-template-columns: 1fr auto;
-    gap: 2px 12px;
-    padding: 10px 0;
+    gap: 4px 12px;
+    padding: 12px 0;
     border-bottom: 1px solid var(--ta-border);
     color: inherit;
     text-decoration: none;
@@ -1208,7 +1215,7 @@ h1:focus {
 
 .ta-back {
     display: inline-block;
-    margin-bottom: 20px;
+    margin-bottom: 24px;
     color: var(--ta-text-muted);
     text-decoration: none;
     font-size: 15px;
@@ -1253,7 +1260,7 @@ h1:focus {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 12px 10px;
+    padding: 12px 12px;
     box-sizing: border-box;
     background: var(--ta-bg);
     border-right: 1px solid var(--ta-border);
@@ -1270,10 +1277,10 @@ h1:focus {
 .ta-rail-link {
     display: flex;
     align-items: center;
-    gap: 14px;
-    height: 44px;
-    padding: 0 10px;
-    border-radius: 10px;
+    gap: 16px;
+    height: 48px;
+    padding: 0 12px;
+    border-radius: 12px;
     color: var(--ta-text-body);
     text-decoration: none;
     white-space: nowrap;
@@ -1286,8 +1293,8 @@ h1:focus {
 }
 
 .ta-rail-mark {
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
     flex: none;
 }
 
@@ -1299,8 +1306,8 @@ h1:focus {
 
 .ta-rail-link svg,
 .ta-app-menu svg {
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     flex: none;
     fill: none;
     stroke: currentColor;
@@ -1352,7 +1359,7 @@ h1:focus {
     align-items: center;
     gap: 12px;
     height: 64px;
-    padding: 0 28px;
+    padding: 0 32px;
     background: var(--ta-bg);
     border-bottom: 1px solid var(--ta-border);
 }
@@ -1375,8 +1382,8 @@ h1:focus {
 
 .ta-app-person summary {
     list-style: none;
-    width: 38px;
-    height: 38px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     display: grid;
     place-items: center;
@@ -1394,8 +1401,8 @@ h1:focus {
 .ta-app-person-menu {
     position: absolute;
     right: 0;
-    top: 46px;
-    min-width: 220px;
+    top: 48px;
+    min-width: 224px;
     padding: 12px;
     display: flex;
     flex-direction: column;
@@ -1420,7 +1427,7 @@ h1:focus {
     font: inherit;
     font-size: 15px;
     text-align: left;
-    padding: 6px 0;
+    padding: 8px 0;
     background: none;
     border: none;
     color: var(--ta-green-dark);
@@ -1430,7 +1437,7 @@ h1:focus {
 
 .ta-app-main {
     flex: 1;
-    padding: 24px 28px 48px;
+    padding: 24px 32px 48px;
 }
 
 @media (max-width: 760px) {
@@ -1473,14 +1480,14 @@ h1:focus {
 .ta-card {
     background: var(--ta-bg);
     border: 1px solid var(--ta-border);
-    border-radius: 14px;
-    padding: 20px 22px;
+    border-radius: 16px;
+    padding: 24px 24px;
     box-sizing: border-box;
     min-width: 0;
 }
 
 .ta-card-title {
-    margin: 0 0 2px;
+    margin: 0 0 4px;
     font-size: 18px;
     font-weight: 500;
 }
@@ -1501,15 +1508,15 @@ h1:focus {
 
 .ta-dashboard {
     display: grid;
-    grid-template-columns: minmax(300px, 390px) 1fr;   /* Members: icon, name ("My Other Benchmark"), value, star and ⋯ side by side (founder, November 28: 150px narrower, now that kinds are icons) */
-    gap: 20px;
+    grid-template-columns: minmax(304px, 512px) 1fr;   /* Members: icon, name ("My Other Benchmark"), value, star and ⋯ side by side (founder, November 29: 512px, 120px wider than before) */
+    gap: 24px;
     align-items: start;
 }
 
 .ta-dashboard-main {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 24px;
     min-width: 0;
 }
 
@@ -1519,7 +1526,7 @@ h1:focus {
     font-weight: 500;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1024px) {   /* one column once the main column would be narrower than a portfolio card needs, beside a 512px Members card */
     .ta-dashboard {
         grid-template-columns: 1fr;
     }
@@ -1536,7 +1543,7 @@ h1:focus {
 }
 
 .ta-groups-total {
-    padding: 4px 0 14px;
+    padding: 4px 0 16px;
     border-bottom: 1px solid var(--ta-border);
     font-weight: 500;
 }
@@ -1544,11 +1551,11 @@ h1:focus {
 .ta-group {
     border: 1px solid var(--ta-border);
     border-radius: 12px;
-    margin-top: 10px;
+    margin-top: 12px;
 }
 
 .ta-group summary {
-    padding: 12px 14px;
+    padding: 12px 16px;
     cursor: pointer;
     list-style: none;
     align-items: center;
@@ -1569,7 +1576,7 @@ h1:focus {
 }
 
 .ta-group-accounts {
-    padding: 0 14px 10px;
+    padding: 0 16px 12px;
 }
 
 .ta-group-account {
@@ -1654,7 +1661,7 @@ h1:focus {
 
 /* A portfolio's description, under its name. */
 .ta-portfolio-card-description {
-    margin: -6px 0 0;
+    margin: -8px 0 0;
     font-size: 14px;
     color: var(--ta-text-muted);
     overflow-wrap: anywhere;
@@ -1666,7 +1673,7 @@ h1:focus {
 }
 
 .ta-portfolio-card .ta-plan-stats {
-    gap: 12px 36px;
+    gap: 12px 40px;
 }
 
 .ta-portfolio-card .ta-plan-value {
@@ -1686,7 +1693,7 @@ h1:focus {
 .ta-tree-name {
     display: inline-flex;
     align-items: baseline;
-    gap: 6px;
+    gap: 8px;
 }
 
     .ta-tree-name a {
@@ -1730,7 +1737,7 @@ h1:focus {
 
 /* The portfolio page. */
 .ta-portfolio-card .ta-chart {
-    margin-top: 28px;
+    margin-top: 32px;
 }
 
 .ta-muted {
@@ -1754,7 +1761,7 @@ h1:focus {
 .ta-pane-row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     border-top: 1px solid var(--ta-border);
 }
 
@@ -1771,8 +1778,8 @@ h1:focus {
 }
 
 .ta-icon-btn {
-    width: 28px;
-    height: 28px;
+    width: 32px;
+    height: 32px;
     border: 1px solid var(--ta-border);
     border-radius: 8px;
     background: transparent;
@@ -1800,9 +1807,9 @@ h1:focus {
 
 .ta-placeholder {
     margin-top: 12px;
-    padding: 14px;
+    padding: 16px;
     border: 1px dashed var(--ta-border);
-    border-radius: 10px;
+    border-radius: 12px;
     font-size: 14px;
     color: var(--ta-text-muted);
 }
@@ -1811,7 +1818,7 @@ h1:focus {
 .ta-chart {
     position: relative;
     height: 240px;
-    --ta-chart-scale: 52px;
+    --ta-chart-scale: 56px;
     font-size: 11px;
     color: var(--ta-text-muted);
 }
@@ -1820,7 +1827,7 @@ h1:focus {
     display: block;
     margin-left: var(--ta-chart-scale);
     width: calc(100% - var(--ta-chart-scale));
-    height: 220px;
+    height: 224px;
 }
 
 .ta-chart-value {
@@ -1865,7 +1872,7 @@ h1:focus {
 .ta-figures {
     display: flex;
     flex-wrap: wrap;
-    gap: 14px 32px;
+    gap: 16px 32px;
 }
 
 .ta-figure-label {
@@ -1890,7 +1897,7 @@ h1:focus {
 
 .ta-account-rows th,
 .ta-account-rows td {
-    padding: 12px 10px;
+    padding: 12px 12px;
     border-bottom: 1px solid var(--ta-border);
     text-align: right;
 }
@@ -1935,15 +1942,15 @@ h1:focus {
 .ta-views {
     display: inline-flex;
     border: 1px solid var(--ta-border-strong);
-    border-radius: 10px;
+    border-radius: 12px;
     overflow: hidden;
 }
 
 .ta-views a {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 12px;
+    gap: 8px;
+    padding: 8px 12px;
     font-size: 14px;
     color: var(--ta-text-body);
     text-decoration: none;
@@ -1970,16 +1977,16 @@ h1:focus {
 .ta-tiles-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-    gap: 14px;
+    gap: 16px;
 }
 
 .ta-holding-tile {
     border: 1px solid var(--ta-border);
     border-radius: 12px;
-    padding: 14px;
+    padding: 16px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
     background: var(--ta-bg);
 }
 
@@ -2068,7 +2075,7 @@ h1:focus {
 
 .ta-crumb {
     color: var(--ta-text-muted);
-    margin: 0 6px;
+    margin: 0 8px;
 }
 
 .ta-card .ta-chip {
@@ -2103,9 +2110,9 @@ h1:focus {
    set, the wash shows and goes without fading. */
 .ta-moved-up,
 .ta-moved-down {
-    border-radius: 3px;
-    padding: 0 2px;
-    margin: 0 -2px;
+    border-radius: 4px;
+    padding: 0 4px;
+    margin: 0 -4px;
 }
 
 .ta-moved-up {
@@ -2143,7 +2150,7 @@ h1:focus {
     flex-wrap: wrap;
     align-items: center;
     gap: 12px 40px;
-    padding: 14px 28px;
+    padding: 16px 32px;
     background: var(--ta-bg);
     border-bottom: 1px solid var(--ta-border);
 }
@@ -2181,7 +2188,7 @@ h1:focus {
 .ta-status-figures {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 28px;
+    gap: 8px 32px;
     margin: 0;
 }
 
@@ -2201,8 +2208,8 @@ h1:focus {
 
 @media (max-width: 760px) {
     .ta-status-bar {
-        padding: 10px 16px;
-        gap: 8px 20px;
+        padding: 12px 16px;
+        gap: 8px 24px;
     }
 
     .ta-score-value {
@@ -2256,18 +2263,18 @@ a.ta-icon-btn {
     right: 0;
     top: calc(100% + 4px);
     z-index: 20;
-    min-width: 230px;
-    padding: 6px;
+    min-width: 232px;
+    padding: 8px;
     border: 1px solid var(--ta-border);
-    border-radius: 10px;
+    border-radius: 12px;
     background: var(--ta-bg);
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
 }
 
     .ta-menu a {
         display: block;
-        padding: 8px 10px;
-        border-radius: 6px;
+        padding: 8px 12px;
+        border-radius: 8px;
         color: var(--ta-text);
         text-decoration: none;
         font-size: 14px;
@@ -2291,7 +2298,7 @@ a.ta-icon-btn {
 .ta-form .ta-step {
     border: none;
     border-top: 1px solid var(--ta-border);
-    margin: 20px 0 0;
+    margin: 24px 0 0;
     padding: 16px 0 0;
     min-width: 0;
 }
@@ -2309,8 +2316,8 @@ a.ta-icon-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     border-radius: 50%;
     background: var(--ta-green-light);
     color: var(--ta-green-dark);
@@ -2320,13 +2327,13 @@ a.ta-icon-btn {
 .ta-hint {
     color: var(--ta-text-muted);
     font-size: 13px;
-    margin: 6px 0 10px;
+    margin: 8px 0 12px;
 }
 
 .ta-input {
     font: inherit;
     font-size: 14px;
-    padding: 7px 10px;
+    padding: 8px 12px;
     border: 1px solid var(--ta-border-strong);
     border-radius: 8px;
     background: var(--ta-bg);
@@ -2340,21 +2347,21 @@ a.ta-icon-btn {
     }
 
 .ta-input-ticker { width: 100%; text-transform: uppercase; }
-.ta-input-number { width: 90px; text-align: right; }
+.ta-input-number { width: 88px; text-align: right; }
 .ta-input-money { width: 160px; text-align: right; }
 .ta-input-description { width: 100%; resize: vertical; }
 .ta-input-shares { width: 100%; }
 .ta-holdings-edit-ticker { font-weight: 600; }
 .ta-hint-inline { margin-left: 8px; color: var(--ta-text-muted); font-size: 13px; }
-.ta-contents-actions { display: inline-flex; align-items: center; gap: 10px; }
+.ta-contents-actions { display: inline-flex; align-items: center; gap: 12px; }
 .ta-input-suffix, .ta-input-prefix { display: inline-flex; align-items: center; gap: 4px; }
 
 .ta-holdings-edit-head, .ta-holdings-edit-row {
     display: grid;
-    grid-template-columns: minmax(90px, 1fr) 110px 130px 28px;
+    grid-template-columns: minmax(88px, 1fr) 112px 128px 32px;
     gap: 8px;
     align-items: center;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
 }
 
 .ta-holdings-edit-head {
@@ -2378,7 +2385,7 @@ a.ta-icon-btn {
     display: flex;
     gap: 8px;
     align-items: baseline;
-    margin: 6px 0;
+    margin: 8px 0;
     font-size: 14px;
 }
 
@@ -2386,32 +2393,32 @@ a.ta-icon-btn {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin: 10px 0 4px 24px;
+    margin: 12px 0 4px 24px;
     flex-wrap: wrap;
 }
 
     .ta-slider input[type=range] {
-        width: 260px;
+        width: 264px;
         accent-color: var(--ta-green-dark);
     }
 
 .ta-slider-reading { font-variant-numeric: tabular-nums; color: var(--ta-text-body); }
-.ta-measured { margin: 2px 4px; }
+.ta-measured { margin: 4px 4px; }
 
 .ta-field {
     display: grid;
-    grid-template-columns: 180px 1fr;
+    grid-template-columns: 184px 1fr;
     align-items: center;
     gap: 12px;
     margin: 8px 0;
     font-size: 14px;
 }
 
-    .ta-field select.ta-input { max-width: 340px; }
+    .ta-field select.ta-input { max-width: 344px; }
 
 .ta-problems {
     margin: 16px 0 0;
-    padding: 10px 14px 10px 30px;
+    padding: 12px 16px 12px 32px;
     border-radius: 8px;
     background: var(--ta-moved-down-wash);
     color: var(--ta-moved-down);
@@ -2423,14 +2430,14 @@ a.ta-icon-btn {
     gap: 12px;
     align-items: center;
     flex-wrap: wrap;
-    margin-top: 20px;
+    margin-top: 24px;
 }
 
     .ta-form-actions .ta-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
 @media (max-width: 520px) {
     .ta-field { grid-template-columns: 1fr; gap: 4px; }
-    .ta-holdings-edit-head, .ta-holdings-edit-row { grid-template-columns: 1fr 80px 100px 28px; }
+    .ta-holdings-edit-head, .ta-holdings-edit-row { grid-template-columns: 1fr 80px 104px 32px; }
 }
 
 /* The five-year preview, drawn by the browser below the New portfolio form. */
@@ -2450,10 +2457,10 @@ a.ta-icon-btn {
 .ta-member {
     display: flex;
     align-items: stretch;
-    min-height: 52px;
-    padding: 0 0 0 14px;
+    min-height: 56px;
+    padding: 0 0 0 16px;
     border: 1px solid var(--ta-border);
-    border-radius: 10px;
+    border-radius: 12px;
 }
 
     .ta-member:hover {
@@ -2465,15 +2472,15 @@ a.ta-icon-btn {
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 10px;
-    min-height: 50px;
+    gap: 12px;
+    min-height: 48px;
     color: var(--ta-text);
     text-decoration: none;
     font-variant-numeric: tabular-nums;
 }
 
 .ta-member-kind {
-    flex: 0 0 22px;
+    flex: 0 0 24px;
     display: inline-flex;
     align-items: center;
     color: var(--ta-green-dark);
@@ -2493,8 +2500,8 @@ a.ta-icon-btn {
 
 .ta-member-star {
     flex: none;
-    width: 44px;
-    height: 44px;
+    width: 48px;
+    height: 48px;
     border: 0;
     background: transparent;
     font-size: 18px;
@@ -2513,7 +2520,7 @@ a.ta-icon-btn {
 
 .ta-member-spacer {
     flex: none;
-    width: 10px;
+    width: 12px;
 }
 
 .ta-add-menu > summary.ta-btn {
@@ -2522,7 +2529,7 @@ a.ta-icon-btn {
 
 .ta-menu .ta-menu-disabled {
     display: block;
-    padding: 8px 10px;
+    padding: 8px 12px;
     font-size: 14px;
     font-weight: 500;
     color: var(--ta-text-muted);
@@ -2540,12 +2547,12 @@ a.ta-icon-btn {
 .ta-workspace-side {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 24px;
     min-width: 0;
 }
 
 .ta-crumb-value {
-    margin-left: 14px;
+    margin-left: 16px;
     font-variant-numeric: tabular-nums;
 }
 
@@ -2599,8 +2606,8 @@ a.ta-icon-btn {
 .ta-search .ta-input {
     display: block;
     width: 100%;
-    margin-top: 6px;
-    padding: 11px 14px;
+    margin-top: 8px;
+    padding: 12px 16px;
     font-size: 15px;
 }
 
@@ -2609,7 +2616,7 @@ a.ta-icon-btn {
     margin: 8px 0 0;
     padding: 0;
     border: 1px solid var(--ta-border);
-    border-radius: 10px;
+    border-radius: 12px;
     overflow: hidden;
 }
 
@@ -2659,8 +2666,8 @@ a.ta-icon-btn {
 
 .ta-new-class {
     border: 2px dashed #2f5f8a;
-    border-radius: 14px;
-    padding: 22px;
+    border-radius: 16px;
+    padding: 24px;
     text-align: center;
     color: #2f5f8a;
     background: #f3f7fb;
@@ -2678,8 +2685,8 @@ a.ta-icon-btn {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 14px;
+    gap: 12px;
+    margin-bottom: 16px;
 }
 
     .ta-class-head .ta-card-title {
@@ -2690,18 +2697,18 @@ a.ta-icon-btn {
 .ta-class-swatch {
     width: 12px;
     height: 12px;
-    border-radius: 3px;
+    border-radius: 4px;
 }
 
 .ta-class-controls {
     margin-left: auto;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
 }
 
 .ta-input-small {
-    padding: 5px 8px;
+    padding: 4px 8px;
     font-size: 13px;
 }
 
@@ -2712,8 +2719,8 @@ a.ta-icon-btn {
 }
 
 .ta-class-icons {
-    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    gap: 12px;
 }
 
     .ta-class-icons .ta-holding-tile {
@@ -2721,14 +2728,14 @@ a.ta-icon-btn {
         align-items: center;
         text-align: center;
         gap: 0;
-        padding: 12px 10px 10px;
+        padding: 12px 12px 12px;
         line-height: 1.25;
     }
 
         .ta-class-icons .ta-holding-tile .ta-picture {
-            width: 44px;
-            height: 44px;
-            margin-bottom: 6px;
+            width: 48px;
+            height: 48px;
+            margin-bottom: 8px;
         }
 
 .ta-holding-tile[draggable="true"],
@@ -2744,10 +2751,10 @@ a.ta-icon-btn {
 
 .ta-line-remove {
     position: absolute;
-    top: 2px;
-    right: 2px;
-    width: 28px;
-    height: 28px;
+    top: 4px;
+    right: 4px;
+    width: 32px;
+    height: 32px;
     border: 0;
     background: transparent;
     color: #9ca3af;
@@ -2771,16 +2778,16 @@ a.ta-icon-btn {
     padding: 0;
     display: grid;
     grid-template-columns: repeat(auto-fill, 168px);
-    gap: 2px 12px;
+    gap: 4px 12px;
 }
 
     .ta-class-list li {
         display: flex;
         align-items: center;
         gap: 8px;
-        min-height: 36px;
+        min-height: 40px;
         padding: 0 4px;
-        border-radius: 6px;
+        border-radius: 8px;
     }
 
         .ta-class-list li .ta-picture {
@@ -2818,10 +2825,10 @@ a.ta-icon-btn {
     display: flex;
     align-items: center;
     gap: 16px;
-    padding: 10px 12px 10px 18px;
+    padding: 12px 12px 12px 16px;
     background: #1a1a1a;
     color: #fff;
-    border-radius: 10px;
+    border-radius: 12px;
     font-size: 14px;
 }
 
@@ -2851,7 +2858,7 @@ a.ta-icon-btn {
 .ta-member-delete {
     flex: none;
     width: 40px;
-    height: 44px;
+    height: 48px;
     border: 0;
     background: transparent;
     color: var(--ta-text-muted);
@@ -2868,8 +2875,8 @@ a.ta-icon-btn {
     }
 
     .ta-member-delete svg {
-        width: 18px;
-        height: 18px;
+        width: 16px;
+        height: 16px;
     }
 
 .ta-member-confirm {
@@ -2877,7 +2884,7 @@ a.ta-icon-btn {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 50px;
+    min-height: 48px;
     font-size: 14px;
 }
 
@@ -2900,20 +2907,20 @@ a.ta-icon-btn {
 .ta-line-actions {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: 4px;
 }
 
 .ta-class-icons .ta-line-actions {
     position: absolute;
-    top: 2px;
-    right: 2px;
+    top: 4px;
+    right: 4px;
 }
 
 .ta-line-action {
-    width: 28px;
-    height: 28px;
+    width: 32px;
+    height: 32px;
     border: 0;
-    border-radius: 6px;
+    border-radius: 8px;
     background: transparent;
     color: #9ca3af;
     font-size: 15px;
@@ -2949,7 +2956,7 @@ a.ta-icon-btn {
 .ta-line-by {
     font-size: 11px;
     color: var(--ta-text-muted);
-    padding: 0 6px;
+    padding: 0 8px;
 }
 
 /* A restricted security: a dead tile, grey and faded, at the end of its class (like a deleted file, restorable). */
@@ -2974,12 +2981,12 @@ tr.ta-line-restricted td {
     flex: none;
     display: flex;
     align-items: center;
-    margin-left: 10px;
+    margin-left: 12px;
     padding-right: 4px;
 }
 
     .ta-member-tools .ta-member-star {
-        width: 38px;
+        width: 40px;
     }
 
 .ta-member-confirm {
@@ -2999,7 +3006,7 @@ tr.ta-line-restricted td {
     justify-content: center;
     width: 32px;
     height: 32px;
-    border-radius: 6px;
+    border-radius: 8px;
     color: var(--ta-text-muted);
     font-size: 18px;
     line-height: 1;
@@ -3028,16 +3035,16 @@ tr.ta-line-restricted td {
     top: calc(100% + 4px);
     right: 0;
     z-index: 20;
-    min-width: 230px;
+    min-width: 232px;
     text-align: left;
 }
 
     .ta-item-menu-list [role="menuitem"] {
         display: block;
         width: 100%;
-        padding: 8px 10px;
+        padding: 8px 12px;
         border: 0;
-        border-radius: 6px;
+        border-radius: 8px;
         background: transparent;
         font: 500 14px 'DM Sans', sans-serif;
         color: var(--ta-text);
@@ -3102,7 +3109,7 @@ tr.ta-line-restricted td {
 }
 
 .ta-details-actions {
-    width: 44px;
+    width: 48px;
     text-align: right;
 }
 
@@ -3129,7 +3136,7 @@ tr.ta-line-restricted td {
 
     .ta-breadcrumb li + li::before {
         content: "›";
-        margin: 0 10px;
+        margin: 0 12px;
         color: var(--ta-text-muted);
     }
 
@@ -3163,12 +3170,12 @@ tr.ta-line-restricted td {
    line colors, each dark enough to read as a line on white; a key beside each name in the table says which is which. */
 .ta-growth { display: flex; flex-direction: column; gap: 12px; }
 .ta-growth .ta-portfolio-card-head { flex-wrap: wrap; gap: 8px 16px; }
-.ta-growth-periods { display: inline-flex; gap: 2px; position: relative; z-index: 2; }
+.ta-growth-periods { display: inline-flex; gap: 4px; position: relative; z-index: 2; }
 .ta-growth-period {
     border: 1px solid transparent;
     background: none;
-    border-radius: 6px;
-    padding: 2px 8px;
+    border-radius: 8px;
+    padding: 4px 8px;
     font: inherit;
     font-size: 13px;
     color: var(--ta-text-muted);
@@ -3187,22 +3194,22 @@ tr.ta-line-restricted td {
 .ta-series-6 { --ta-series: #4D7C0F; }
 .ta-series-7 { --ta-series: #374151; }
 .ta-growth-line { stroke: var(--ta-series); }
-.ta-growth-key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; background: var(--ta-series); margin-right: 8px; vertical-align: middle; }
+.ta-growth-key { display: inline-block; width: 16px; height: 4px; border-radius: 4px; background: var(--ta-series); margin-right: 8px; vertical-align: middle; }
 .ta-growth-table { width: 100%; border-collapse: collapse; font-size: 13px; position: relative; z-index: 2; }
-.ta-growth-table th, .ta-growth-table td { padding: 6px 8px; border-top: 1px solid var(--ta-border); text-align: left; white-space: nowrap; }
+.ta-growth-table th, .ta-growth-table td { padding: 8px 8px; border-top: 1px solid var(--ta-border); text-align: left; white-space: nowrap; }
 .ta-growth-table thead th { border-top: none; color: var(--ta-text-muted); font-weight: 500; }
-.ta-growth-table tbody th { font-weight: 500; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.ta-growth-table tbody th { font-weight: 500; overflow: hidden; text-overflow: ellipsis; max-width: 224px; }
 .ta-growth-table .ta-num { text-align: right; font-variant-numeric: tabular-nums; }
 .ta-portfolio-card:has(.ta-growth) { overflow-x: auto; }
-.ta-chart-picker { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ta-chart-picker { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .ta-chart-picker .ta-check { font-size: 15px; }
 .ta-problem { color: var(--ta-moved-down); }
 
 /* The site's icons (Icon.razor, Lucide's outline set, as the sidebar's).  A member's kind: a briefcase, a wallet, a line
    chart; every menu item has its icon beside its short name (founder, November 28: no descriptions in menus). */
 .ta-icon {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
     flex: none;
     fill: none;
     stroke: currentColor;
@@ -3212,14 +3219,14 @@ tr.ta-line-restricted td {
 }
 
 .ta-node-icon {
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
 }
 
 .ta-menu .ta-menu-with-icon {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
 }
 
     .ta-menu .ta-menu-with-icon .ta-icon {
@@ -3237,16 +3244,16 @@ tr.ta-line-restricted td {
 
 /* A chart on the dashboard: only the window it shows, its lines, and a key with each one's return (founder, November 28). */
 .ta-growth-window { font-size: 13px; color: var(--ta-text-muted); }
-.ta-growth-key-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 24px; font-size: 14px; }
+.ta-growth-key-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 14px; }
 .ta-growth-key-list li { display: inline-flex; align-items: center; gap: 0; }
 .ta-growth-key-value { margin-left: 8px; font-variant-numeric: tabular-nums; font-weight: 600; }
 
 /* Errors and warnings on the dashboard (founder, November 28): the first three, a large icon and one plain sentence each;
    the card opens the compliance page.  Icons filled: errors bold red, warnings yellow, information blue; the text black. */
 .ta-alerts { position: relative; }
-.ta-alert-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
-.ta-alert { display: flex; align-items: center; gap: 14px; }
-.ta-alert .ta-severity { width: 30px; height: 30px; }
+.ta-alert-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.ta-alert { display: flex; align-items: center; gap: 16px; }
+.ta-alert .ta-severity { width: 32px; height: 32px; }
 .ta-alert-message { font-size: 16px; color: #000; }
 
 .ta-severity { flex: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -3262,9 +3269,9 @@ tr.ta-line-restricted td {
 /* The compliance page: everything, with its particulars and what it's about. */
 .ta-compliance-clear { margin: 0; font-size: 16px; color: #000; }
 .ta-compliance-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; }
-.ta-compliance-item { display: flex; align-items: flex-start; gap: 14px; padding: 14px 0; border-top: 1px solid var(--ta-border); }
+.ta-compliance-item { display: flex; align-items: flex-start; gap: 16px; padding: 16px 0; border-top: 1px solid var(--ta-border); }
 .ta-compliance-item:first-child { border-top: none; padding-top: 4px; }
-.ta-compliance-item .ta-severity { width: 26px; height: 26px; margin-top: 1px; }
+.ta-compliance-item .ta-severity { width: 24px; height: 24px; margin-top: 0px; }
 .ta-compliance-text { display: flex; flex-direction: column; gap: 4px; }
 .ta-compliance-message { font-size: 16px; font-weight: 500; color: #000; }
 .ta-compliance-detail { font-size: 14px; color: var(--ta-text-body); line-height: 1.45; }
@@ -3274,16 +3281,16 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 /* Dragging a dashboard card to move it among the others (founder, November 28). */
 
 /* A portfolio's status, in a sentence or two under its name (founder, November 28): plain, black, unhurried. */
-.ta-portfolio-status { margin: 6px 0 14px; font-size: 15px; line-height: 1.5; color: #000; max-width: 62ch; }
+.ta-portfolio-status { margin: 8px 0 16px; font-size: 15px; line-height: 1.5; color: #000; max-width: 62ch; }
 
 /* The dashboard's cards, dragged into order by their grips (founder, November 28; Atlassian's and Chrome's guidance): the
    grip at the card's top left, shown when the pointer is over the card (always on a touch screen); a grab cursor on the
    grip only, so the rest of the card stays a link and its text selectable.  While dragging: the card follows the pointer,
    lifted; where it will land is a dashed gap; the others slide aside. */
-.ta-dashboard-cards { display: flex; flex-direction: column; gap: 20px; }
+.ta-dashboard-cards { display: flex; flex-direction: column; gap: 24px; }
 .ta-card-grip-menu { position: absolute; top: 16px; left: 0; z-index: 3; }
 .ta-card-grip {
-    width: 22px;
+    width: 24px;
     height: 32px;
     color: var(--ta-text-muted);
     cursor: grab;
@@ -3293,12 +3300,12 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
     opacity: 0;
     transition: opacity 120ms ease;
 }
-    .ta-card-grip .ta-icon { width: 18px; height: 18px; }
+    .ta-card-grip .ta-icon { width: 16px; height: 16px; }
     .ta-card-draggable:hover .ta-card-grip,
     .ta-card-draggable:focus-within .ta-card-grip,
     .ta-card-grip-menu[open] > .ta-card-grip { opacity: 1; }
 @media (hover: none) { .ta-card-grip { opacity: 1; } }
-.ta-card-grip-menu > .ta-item-menu-list { left: 0; right: auto; min-width: 180px; }
+.ta-card-grip-menu > .ta-item-menu-list { left: 0; right: auto; min-width: 184px; }
 .ta-dragging, .ta-dragging * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
 .ta-card-ghost { opacity: 1; background: transparent; border: 2px dashed var(--ta-green-dark); }
     .ta-card-ghost > * { visibility: hidden; }

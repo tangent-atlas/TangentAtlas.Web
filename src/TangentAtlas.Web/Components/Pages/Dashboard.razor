@@ -20,8 +20,7 @@
 @{ var portfolios = Ledger?.Portfolios ?? []; var unfiled = Ledger?.Unfiled ?? []; var charts = Ledger?.TopCharts ?? []; var favorites = Ordered(Ledger?.Favorites ?? []); var alerts = Ledger?.AllAlerts ?? []; var canDrag = RendererInfo.IsInteractive && favorites.Count > 1; }
 <div class="ta-dashboard">
     <MembersPane Portfolios="portfolios" Accounts="unfiled" Charts="charts" Stars="true" OnStar="StarAsync" OnDelete="DeleteAsync" Busy="@(starring || !RendererInfo.IsInteractive)"
-                 Place="at the top level" NewPortfolioHref="portfolios/new" NewAccountHref="accounts/new" NewChartHref="charts/new"
-                 Caption="@(LedgerAccounts.Count == 0 ? "Linking accounts is the next step to open." : null)" />
+                 Place="at the top level" NewPortfolioHref="portfolios/new" NewAccountHref="accounts/new" NewChartHref="charts/new" />
 
     <div class="ta-dashboard-main">
         @if (LedgerProblem is not null)
@@ -83,12 +82,6 @@
                     </section>
                 }
             </div>
-        }
-        @if (favorites.Count == 0 && (portfolios.Count > 0 || unfiled.Count > 0 || charts.Count > 0))
-        {
-            <section class="ta-card">
-                <p class="ta-card-sub">Star a member to show it here.</p>
-            </section>
         }
     </div>
 </div>

@@ -811,7 +811,7 @@ public class NothingStarredTests(SignedInLedgerSiteFactory factory) : IClassFixt
 
         Assert.DoesNotContain("ta-portfolio-card\"", html);
         Assert.Matches(@"class=""ta-member-star"" aria-pressed=""false""\s+aria-label=""Star Joe 10""", html);
-        Assert.Contains("Star a member to show it here.", html);
+        Assert.DoesNotContain("Star a member", html);   // an empty dashboard says enough (founder, November 28)
         Assert.Contains("href=\"portfolios/4a6f6531-3020-7061-7065-7200000000a2\"", html);   // still a member
     }
 }
@@ -854,7 +854,9 @@ public class NoTenantTests(SignedInLedgerSiteFactory factory) : IClassFixture<Si
         var html = await client.GetStringAsync("/dashboard", TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain("Paper money", html);
-        Assert.Contains("Linking accounts is the next step to open.", html);
+        Assert.Contains(">Members</h2>", html);
+        Assert.DoesNotContain("Linking accounts", html);   // just Members and "+ New" (founder, November 28)
+        Assert.DoesNotContain("Nothing here yet", html);
     }
 }
 

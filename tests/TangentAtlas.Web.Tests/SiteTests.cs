@@ -274,7 +274,7 @@ public class SignedInTests(SignedInSiteFactory factory) : IClassFixture<SignedIn
     {
         var html = await client.GetStringAsync("/dashboard", TestContext.Current.CancellationToken);
 
-        Assert.Contains("Linking accounts is the next step to open.", html);
+        Assert.Contains(">Members</h2>", html);
         Assert.Contains("action=\"/account/signout\"", html);
     }
 
