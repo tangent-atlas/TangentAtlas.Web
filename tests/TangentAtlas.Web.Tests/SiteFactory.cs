@@ -20,7 +20,25 @@ public class UnconfiguredSiteFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Production");
         builder.UseSetting("IdentityProvider:Authority", "");
         builder.UseSetting("IdentityProvider:ClientId", "");
+        TestLogging.WithoutEventLog(builder);
     }
+}
+
+/// <summary>
+/// The test sites' logging, without Windows' event log: IdentityModel keeps the first site's logger in a static, so a test
+/// that validates a token after that site has shut down writes to its disposed event log and fails ("Cannot access a
+/// disposed object. Object name: 'EventLogInternal'"), on Windows only.  The console still shows everything.
+/// </summary>
+internal static class TestLogging
+{
+    public static void WithoutEventLog(IWebHostBuilder builder) =>
+        builder.ConfigureLogging(logging =>
+        {
+            foreach (var provider in logging.Services.Where(service => service.ServiceType == typeof(ILoggerProvider) && service.ImplementationType?.Name == "EventLogLoggerProvider").ToArray())
+            {
+                logging.Services.Remove(provider);
+            }
+        });
 }
 
 /// <summary>
@@ -37,6 +55,7 @@ public class ConfiguredSiteFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Production");
         builder.UseSetting("IdentityProvider:Authority", Authority);
         builder.UseSetting("IdentityProvider:ClientId", ClientId);
+        TestLogging.WithoutEventLog(builder);
         builder.ConfigureServices(services =>
             services.PostConfigure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, options =>
             {

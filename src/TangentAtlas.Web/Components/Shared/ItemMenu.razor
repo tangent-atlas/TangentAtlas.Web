@@ -1,0 +1,20 @@
+@* The ⋯ menu of things to do to one item (founder, November 27; as the Azure portal does): Open, Delete on a member;
+   Restrict, Remove on a holding.  A native disclosure (details/summary), so it opens without script; js/menus.js closes
+   it on a choice, a click elsewhere or Esc, and moves through it with the arrow keys. *@
+<details class="ta-item-menu @Class">
+    <summary class="ta-item-menu-button" aria-label="@Label" title="More">⋯</summary>
+    <div class="ta-menu ta-item-menu-list" role="menu" aria-label="@Label">
+        @ChildContent
+    </div>
+</details>
+
+@code {
+    /// <summary>What the button says to a screen reader: "Actions for Joe 10".</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    /// <summary>Where it sits (a tile's corner, a line's end).</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>The menu's items: buttons or links with role="menuitem".</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

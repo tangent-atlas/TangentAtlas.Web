@@ -1,0 +1,29 @@
+@using AtlasLedger.Model
+@* An alert's severity at a glance, filled as Windows and the Azure portal draw them (founder, November 28: errors bold red,
+   warnings yellow): a red disc with a white ×, a yellow triangle with a dark !, a blue disc with a white i.  Shapes from
+   Lucide (circle-x, triangle-alert, info; ISC licence). *@
+<svg class="@($"ta-severity ta-severity-{Severity.ToString().ToLowerInvariant()}")" viewBox="0 0 24 24" role="img" aria-label="@Severity" focusable="false">
+    <title>@Severity</title>
+    @switch (Severity)
+    {
+        case AlertSeverity.Error:
+            <circle class="ta-severity-shape" cx="12" cy="12" r="10" />
+            <path class="ta-severity-mark" d="m15 9-6 6" />
+            <path class="ta-severity-mark" d="m9 9 6 6" />
+            break;
+        case AlertSeverity.Warning:
+            <path class="ta-severity-shape" d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+            <path class="ta-severity-mark" d="M12 9v4" />
+            <path class="ta-severity-mark" d="M12 17h.01" />
+            break;
+        default:
+            <circle class="ta-severity-shape" cx="12" cy="12" r="10" />
+            <path class="ta-severity-mark" d="M12 16v-4" />
+            <path class="ta-severity-mark" d="M12 8h.01" />
+            break;
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public AlertSeverity Severity { get; set; }
+}

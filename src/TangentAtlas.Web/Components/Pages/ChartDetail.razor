@@ -1,0 +1,122 @@
+@page "/charts/{ChartId:guid}"
+@attribute [Authorize]
+@layout TangentAtlas.Web.Components.Layout.AppLayout
+@inherits LedgerPage
+@using AtlasLedger.Model
+@inject IServiceProvider Provider
+@* One chart (founder, November 28).  On the left, what it compares: a box for each portfolio at the chart's own level, saved
+   as it is ticked (the order ticked is the order of its lines).  On the right, the chart: the growth of $1,000,000 for each,
+   from the same start, with the window to choose (remembered on the chart), and each one's figures underneath. *@
+<PageTitle>@(Chart?.Name ?? "Chart") · Tangent Atlas</PageTitle>
+<SectionContent SectionName="app-title"><Breadcrumb Trail="LedgerProjection.TrailTo(Ledger, ChartId)" Current="@(Chart?.Name ?? "Chart")" /></SectionContent>
+
+<div class="@(Chart is null ? "ta-dashboard-main" : "ta-dashboard")">
+    @if (Chart is { } chart)
+    {
+        <div class="ta-workspace-side">
+            <section class="ta-card ta-members" aria-labelledby="compares-heading">
+                <div class="ta-pane-head">
+                    <h2 id="compares-heading" class="ta-card-title">Compares</h2>
+                    @if (saving)
+                    {
+                        <span class="ta-hint">Saving…</span>
+                    }
+                </div>
+                <ChartMemberPicker Choices="Charts.ChoicesOf(Ledger, Charts.ParentOf(Ledger, ChartId))" Chosen="Chosen(chart)" Disabled="@(saving || !RendererInfo.IsInteractive)" OnChange="SaveAsync" />
+                @if (problem is not null)
+                {
+                    <p class="ta-caption ta-problem" role="alert">@problem</p>
+                }
+            </section>
+        </div>
+
+        <div class="ta-dashboard-main">
+            @if (LedgerProblem is not null)
+            {
+                <div class="ta-status" role="status"><span class="ta-chip ta-chip-warning">Ledger</span><span>@LedgerProblem</span></div>
+            }
+
+            <section class="ta-card ta-portfolio-card" aria-label="@chart.Name">
+                <ChartCard Chart="chart" Ledger="Ledger" RiskFree="riskFree" OnPeriod="SavePeriodAsync" />
+            </section>
+        </div>
+    }
+    else if (LedgerProblem is not null)
+    {
+        <div class="ta-status" role="status"><span class="ta-chip ta-chip-warning">Ledger</span><span>@LedgerProblem</span></div>
+    }
+    else
+    {
+        <section class="ta-card">
+            <h1 class="ta-card-title">Chart</h1>
+            <p class="ta-card-sub">That chart isn't among the ones you can see.</p>
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid ChartId { get; set; }
+
+    private ChartView? Chart => LedgerProjection.FindChart(Ledger, ChartId);
+
+    private List<Guid>? chosen;
+    private bool saving;
+    private string? problem;
+    private IReadOnlyDictionary<DateOnly, double>? riskFree;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        if (Lease is not null && RendererInfo.IsInteractive && Provider.GetService(typeof(MarketReturns)) is MarketReturns returns)
+        {
+            riskFree = await ChartRates.RiskFreeAsync(returns, Lease, Ledger, CancellationToken.None);
+        }
+    }
+
+    /// <summary>What is ticked: the chart's members, until the person changes them on the page.</summary>
+    private List<Guid> Chosen(ChartView chart) => chosen ??= [.. chart.MemberIds];
+
+    /// <summary>Remembers the window chosen on the chart.</summary>
+    private async Task SavePeriodAsync(ChartPeriod period)
+    {
+        if (Lease is null)
+        {
+            return;
+        }
+
+        problem = null;
+        try
+        {
+            await Lease.SetChartPeriodAsync(ChartId, period, CancellationToken.None);
+        }
+        catch (LedgerWriteException exception)
+        {
+            problem = exception.Message;
+        }
+    }
+
+    /// <summary>Saves what is ticked as the chart's members.</summary>
+    private async Task SaveAsync()
+    {
+        if (Lease is null || chosen is null)
+        {
+            return;
+        }
+
+        saving = true;
+        problem = null;
+        try
+        {
+            await Lease.SetChartMembersAsync(ChartId, [.. chosen], CancellationToken.None);
+        }
+        catch (LedgerWriteException exception)
+        {
+            problem = exception.Message;
+            chosen = null;   // back to what the ledger has
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

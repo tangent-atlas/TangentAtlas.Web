@@ -2,82 +2,261 @@
 @attribute [Authorize]
 @layout TangentAtlas.Web.Components.Layout.AppLayout
 @inherits LedgerPage
-@* The signed-in home: the score of the person's investments (the status bar), their accounts by group, and each
-   investment account's figures. *@
+@using AtlasLedger.Model
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@* The signed-in home (founder, November 27): Members on the left, the household's top level (its portfolios, any account
+   in no portfolio, and its charts, each with its star; "+ New" adds any of them there), and on the right a card for each
+   member the person has starred, in their order: a portfolio's or an account's figures, a chart's lines and the return of
+   each over its window, nothing more (founder, November 28: "big picture items on the dashboard").  The cards are dragged
+   into the order the person wants (founder, November 28), which is kept as the order of their stars: by the grip at each
+   card's top left, shown when the pointer is over the card, while the others slide aside (SortableJS, Dashboard.razor.js);
+   or, without dragging, by the grip's menu, Move up and Move down (WCAG 2.2, 2.5.7).  Above them all, when
+   there are any, the household's errors and warnings.  The household itself is never shown.  Each portfolio is shown in its base currency, each account in the currency
+   of its cash. *@
 <PageTitle>Dashboard · Tangent Atlas</PageTitle>
-<SectionContent SectionName="app-title">Dashboard</SectionContent>
+<SectionContent SectionName="app-title"><Breadcrumb /></SectionContent>
 
-@{ var allInvestments = LedgerAccounts.In(AccountGroups.All[1]); }
-@if (allInvestments.Count > 0)
-{
-    <SectionContent SectionName="status-bar"><StatusBar Scope="All investments" Performance="AccountGroups.PerformanceOf(allInvestments)" Worth="allInvestments.Sum(account => account.MarketValue ?? 0m)" PutIn="allInvestments.Sum(account => account.NetContributions)" Gain="allInvestments.Sum(account => account.Gain ?? 0m)" /></SectionContent>
-}
-
+@{ var portfolios = Ledger?.Portfolios ?? []; var unfiled = Ledger?.Unfiled ?? []; var charts = Ledger?.TopCharts ?? []; var favorites = Ordered(Ledger?.Favorites ?? []); var alerts = Ledger?.AllAlerts ?? []; var canDrag = RendererInfo.IsInteractive && favorites.Count > 1; }
 <div class="ta-dashboard">
-    <section class="ta-card" aria-labelledby="accounts-heading">
-        <h2 id="accounts-heading" class="ta-card-title">Accounts</h2>
-        <p class="ta-card-sub">@(LedgerAccounts.Count == 0 ? "Linking accounts is the next step to open." : Updated)</p>
-        <div class="ta-groups-total"><span>All accounts</span><span>@Money(LedgerAccounts.Sum(AccountGroups.Contribution), 2)</span></div>
-        @foreach (var group in AccountGroups.All)
-        {
-            var accounts = LedgerAccounts.In(group);
-            <details class="ta-group" open="@(accounts.Count > 0)">
-                <summary>
-                    <span><span class="ta-group-name">@group.Name</span><span class="ta-group-kinds">@group.Kinds</span></span>
-                    <span>@(accounts.Count > 0 ? Money(accounts.Sum(account => account.MarketValue ?? 0m) * (group.IsDebt ? -1 : 1), 2) : "")</span>
-                </summary>
-                <div class="ta-group-accounts">
-                    @foreach (var account in accounts)
-                    {
-                        <a @key="account.AccountId" class="ta-group-account" href="@($"accounts/{account.AccountId}")"><span>@account.Name</span><span>@Money(account.MarketValue, 2)</span></a>
-                    }
-                    @if (accounts.Count == 0)
-                    {
-                        <div class="ta-group-empty">Linking: coming soon</div>
-                    }
-                    else if (group.Page is { } groupPage)
-                    {
-                        <a class="ta-group-all" href="@groupPage">All @group.Name.ToLowerInvariant() →</a>
-                    }
-                </div>
-            </details>
-        }
-    </section>
+    <MembersPane Portfolios="portfolios" Accounts="unfiled" Charts="charts" Stars="true" OnStar="StarAsync" OnDelete="DeleteAsync" Busy="@(starring || !RendererInfo.IsInteractive)"
+                 Place="at the top level" NewPortfolioHref="portfolios/new" NewAccountHref="accounts/new" NewChartHref="charts/new"
+                 Caption="@(LedgerAccounts.Count == 0 ? "Linking accounts is the next step to open." : null)" />
 
     <div class="ta-dashboard-main">
-        <h2 class="ta-greeting">Hello, @FirstName!</h2>
-
         @if (LedgerProblem is not null)
         {
             <div class="ta-status" role="status"><span class="ta-chip ta-chip-warning">Ledger</span><span>@LedgerProblem</span></div>
         }
 
-        @if (LedgerAccounts.In(AccountGroups.All[1]) is { Count: > 0 } investments)
+        @if (starProblem is not null)
         {
-            <section class="ta-card" aria-labelledby="investments-heading">
-                <h2 id="investments-heading" class="ta-card-title"><a href="investments">Investments</a></h2>
-                <p class="ta-card-sub">Measured at each close, deposits taken out.</p>
-                <table class="ta-account-rows">
-                    <thead><tr><th scope="col">Account</th><th scope="col">Worth</th><th scope="col">Return</th><th scope="col" class="ta-optional">Volatility</th><th scope="col">Sharpe</th></tr></thead>
-                    <tbody>
-                        @foreach (var account in investments)
-                        {
-                            <tr @key="account.AccountId">
-                                <td><a href="@($"accounts/{account.AccountId}")">@account.Name</a></td>
-                                <td>@Money(account.MarketValue)</td>
-                                <td>@Percent(account.Performance?.TotalReturn)</td>
-                                <td class="ta-optional">@Percent(account.Performance?.Volatility)</td>
-                                <td>@Number(account.Performance?.SharpeRatio)</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </section>
+            <div class="ta-status" role="alert"><span class="ta-chip ta-chip-warning">Not saved</span><span>@starProblem</span></div>
         }
 
+        @if (alerts.Count > 0)
+        {
+            <AlertsCard Alerts="alerts" />
+        }
+
+        @if (favorites.Count > 0)
+        {
+            <div class="ta-dashboard-cards" @ref="cardList">
+                @for (var index = 0; index < favorites.Count; index++)
+                {
+                    var starred = favorites[index];
+                    var (first, last) = (index == 0, index == favorites.Count - 1);
+                    <section @key="starred.NodeId" class="@("ta-card ta-portfolio-card" + (canDrag ? " ta-card-draggable" : ""))" aria-label="@starred.Name" data-card="@starred.NodeId">
+                        @if (canDrag)
+                        {
+                            <details class="ta-item-menu ta-card-grip-menu">
+                                <summary class="ta-item-menu-button ta-card-grip" aria-label="@($"Move {starred.Name}")" title="Drag to move"><Icon Name="grip" /></summary>
+                                <div class="ta-menu ta-item-menu-list" role="menu" aria-label="@($"Move {starred.Name}")">
+                                    <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@first" @onclick="() => MoveByAsync(starred.NodeId, -1)"><Icon Name="up" />Move up</button>
+                                    <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@last" @onclick="() => MoveByAsync(starred.NodeId, 1)"><Icon Name="down" />Move down</button>
+                                </div>
+                            </details>
+                        }
+                        @if (starred.Portfolio is { } portfolio)
+                        {
+                            <PortfolioCard Portfolio="portfolio" Link="true" />
+                        }
+                        else if (starred.Account is { } account)
+                        {
+                            <div class="ta-holdings">
+                                <div class="ta-portfolio-card-head">
+                                    <a class="ta-holdings-name ta-card-link" href="@($"accounts/{account.AccountId}")">@(account.Name + (account.Number is { } number ? $" {number}" : ""))</a>
+                                    <span class="ta-portfolio-card-worth">@Currencies.Format(account.MarketValue, account.Currency, 0)</span>
+                                </div>
+                                <div class="ta-plan-stats">
+                                    @foreach (var figure in PortfolioCards.Figures(account))
+                                    {
+                                        <div class="ta-plan-stat"><span>@figure.Label</span><span class="ta-plan-value">@figure.Value</span></div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        else if (starred.Chart is { } chart)
+                        {
+                            <ChartCard Chart="chart" Ledger="Ledger" Link="true" />
+                        }
+                    </section>
+                }
+            </div>
+        }
+        @if (favorites.Count == 0 && (portfolios.Count > 0 || unfiled.Count > 0 || charts.Count > 0))
+        {
+            <section class="ta-card">
+                <p class="ta-card-sub">Star a member to show it here.</p>
+            </section>
+        }
     </div>
 </div>
 
 @code {
-    private string FirstName => (Person?.DisplayName ?? "").Split([' ', '@'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+    private bool starring;
+
+    /// <summary>The cards' list, made sortable by Dashboard.razor.js once it is on the page.</summary>
+    private ElementReference cardList;
+
+    private IJSObjectReference? module, sortable;
+    private DotNetObjectReference<Dashboard>? self;
+
+    /// <summary>The order the person dragged the cards into, until the ledger has it.</summary>
+    private List<Guid>? pending;
+
+    /// <summary>The cards in the order to show them: the one being saved, else the order of the stars.</summary>
+    private IReadOnlyList<StarredView> Ordered(IReadOnlyList<StarredView> favorites)
+    {
+        if (pending is null)
+        {
+            return favorites;
+        }
+
+        if (favorites.Select(starred => starred.NodeId).SequenceEqual(pending))
+        {
+            pending = null;   // the ledger has it
+            return favorites;
+        }
+
+        var byId = favorites.ToDictionary(starred => starred.NodeId);
+        return [.. pending.Where(byId.ContainsKey).Select(nodeId => byId[nodeId]).Concat(favorites.Where(starred => !pending.Contains(starred.NodeId)))];
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Sortable once the cards are on the page (they come with the ledger, and only when there are two to order).
+        var canDrag = RendererInfo.IsInteractive && (Ledger?.Favorites.Count ?? 0) > 1;
+        if (!canDrag || sortable is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            module ??= await JS.InvokeAsync<IJSObjectReference>("import", Assets["./Components/Pages/Dashboard.razor.js"]);
+            self ??= DotNetObjectReference.Create(this);
+            sortable = await module.InvokeAsync<IJSObjectReference>("attach", cardList, self);
+        }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or TaskCanceledException or InvalidOperationException)
+        {
+            // No dragging; the grips' menus still move the cards.
+        }
+    }
+
+    /// <summary>The order the cards were dragged into (Dashboard.razor.js): saved, and shown until the ledger has it.</summary>
+    [JSInvokable]
+    public Task MoveCards(string[] order) =>
+        InvokeAsync(() => SaveOrderAsync([.. order.Select(Guid.Parse)]));
+
+    /// <summary>Moves a card up (−1) or down (+1) one place: the grip's menu, for those who don't drag.</summary>
+    private Task MoveByAsync(Guid nodeId, int by)
+    {
+        var order = Ordered(Ledger?.Favorites ?? []).Select(starred => starred.NodeId).ToList();
+        var from = order.IndexOf(nodeId);
+        var to = from + by;
+        if (from < 0 || to < 0 || to >= order.Count)
+        {
+            return Task.CompletedTask;
+        }
+
+        (order[from], order[to]) = (order[to], order[from]);
+        return SaveOrderAsync(order);
+    }
+
+    private async Task SaveOrderAsync(List<Guid> order)
+    {
+        if (Lease is null)
+        {
+            return;
+        }
+
+        pending = order;
+        starProblem = null;
+        StateHasChanged();
+        try
+        {
+            await Lease.SetFavoriteOrderAsync(order, CancellationToken.None);
+        }
+        catch (LedgerWriteException exception)
+        {
+            pending = null;
+            starProblem = exception.Message;
+        }
+
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (sortable is not null)
+            {
+                await sortable.InvokeVoidAsync("dispose");
+                await sortable.DisposeAsync();
+            }
+
+            if (module is not null)
+            {
+                await module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+
+        self?.Dispose();
+        Dispose();   // the ledger's lease (LedgerPage): Blazor calls only DisposeAsync when a page has both
+    }
+
+    private string? starProblem;
+
+    /// <summary>Deletes a member (closes it); it leaves the page when the ledger has it.</summary>
+    private async Task DeleteAsync(Guid nodeId)
+    {
+        if (Lease is null || starring)
+        {
+            return;
+        }
+
+        starring = true;
+        starProblem = null;
+        try
+        {
+            await Lease.CloseAsync(nodeId, CancellationToken.None);
+        }
+        catch (LedgerWriteException exception)
+        {
+            starProblem = exception.Message;
+        }
+        finally
+        {
+            starring = false;
+        }
+    }
+
+    /// <summary>Stars a member, or takes its star off; its card comes or goes when the ledger has it.</summary>
+    private async Task StarAsync(StarChange change)
+    {
+        if (Lease is null || starring)
+        {
+            return;
+        }
+
+        starring = true;
+        starProblem = null;
+        try
+        {
+            await Lease.SetFavoriteAsync(change.NodeId, change.Starred, CancellationToken.None);
+        }
+        catch (LedgerWriteException exception)
+        {
+            starProblem = exception.Message;
+        }
+        finally
+        {
+            starring = false;
+        }
+    }
 }

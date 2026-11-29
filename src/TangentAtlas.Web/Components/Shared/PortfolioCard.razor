@@ -1,0 +1,73 @@
+@using AtlasLedger.Model
+@* A portfolio in Ken's layout from Your plan: its name and worth, its status in a sentence or two (PortfolioStatus: why it
+   holds what it holds, and what is restricted; founder, November 28), the bar of its asset classes (stocks, funds, cash, each in
+   whole percent: the summary; its page shows each holding), and the row of figures (no "since" line: the founder, November
+   27).  On the dashboard the whole card opens the portfolio's page (its name is the link, stretched over the card).  Its figures are in its currency (its base currency
+   unless the page chose another).  The card doesn't name it: dollars and Play Money are both written with "$", and the
+   portfolio's page says which. *@
+@{ var bar = PortfolioCards.Classes(Portfolio); }
+<div class="ta-holdings">
+    <div class="ta-portfolio-card-head">
+        @if (Link)
+        {
+            <a class="ta-holdings-name ta-card-link" href="@($"portfolios/{Portfolio.PortfolioId}")">@Portfolio.Name</a>
+        }
+        else
+        {
+            <span class="ta-holdings-name">@Portfolio.Name</span>
+        }
+        <span class="ta-portfolio-card-worth">@Currencies.Format(Portfolio.MarketValue, Portfolio.Currency, Places)</span>
+    </div>
+    @if (PortfolioStatus.Of(Portfolio) is { } status)
+    {
+        <p class="ta-portfolio-status">@status</p>
+    }
+    @if (!Link && Portfolio.Description is { } description)
+    {
+        <p class="ta-portfolio-card-description">@description</p>
+    }
+    @if (ShowBar && bar.Count > 0)
+    {
+        <div class="ta-holdings-bar" role="img" aria-label="@PortfolioCards.Describe(Portfolio, bar)">
+            @foreach (var segment in bar)
+            {
+                @* Two lines, each shown only when it fits (app.css, .ta-holdings-fit): the label, then the amount, which is never
+                   narrower than the label, so an amount never shows without its label. *@
+                <div class="ta-holdings-seg @segment.CssClass" style="width: @Percent(segment.Width)" title="@segment.Title">
+                    @if (segment.Parts.Count > 0)
+                    {
+                        <div class="ta-holdings-parts" aria-hidden="true">
+                            @foreach (var part in segment.Parts)
+                            {
+                                <span style="width: @Percent(part)"></span>
+                            }
+                        </div>
+                    }
+                    <span class="ta-holdings-fit"><b class="ta-holdings-fit-item">@segment.Label</b></span>
+                    <span class="ta-holdings-fit"><span class="ta-holdings-fit-item ta-holdings-amount"><b class="ta-holdings-ghost" aria-hidden="true">@segment.Label</b><span>@segment.Amount</span></span></span>
+                </div>
+            }
+        </div>
+    }
+    <div class="ta-plan-stats">
+        @foreach (var figure in PortfolioCards.Figures(Portfolio))
+        {
+            <div class="ta-plan-stat"><span>@figure.Label</span><span class="ta-plan-value">@figure.Value</span></div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PortfolioView Portfolio { get; set; } = default!;
+
+    /// <summary>Whether the name opens the portfolio's page.</summary>
+    [Parameter] public bool Link { get; set; }
+
+    /// <summary>Whether it shows the bar of its asset classes (the dashboard); its own page shows its holdings in full instead.</summary>
+    [Parameter] public bool ShowBar { get; set; } = true;
+
+    /// <summary>Decimal places for its value: whole dollars on the dashboard, to the penny on its own page.</summary>
+    [Parameter] public int Places { get; set; }
+
+    private static string Percent(decimal value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+}

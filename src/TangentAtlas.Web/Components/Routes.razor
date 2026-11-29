@@ -32,5 +32,8 @@
     /// </summary>
     [Parameter] public ContentsView ContentsView { get; set; }
 
-    protected override void OnInitialized() => contents = new() { View = ContentsView };
+    protected override void OnInitialized()
+    {
+        contents = new() { View = ContentsView };
+    }
 }

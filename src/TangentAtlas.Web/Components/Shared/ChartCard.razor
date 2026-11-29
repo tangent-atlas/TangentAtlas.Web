@@ -1,0 +1,198 @@
+@using System.Globalization
+@using AtlasLedger.Model
+@* A chart (founder, November 28): the growth of $1,000,000 for each portfolio it compares, by their time-weighted returns,
+   all from the same start (the later of the window's start and every member's first close).  On its page, the window to
+   choose above it (remembered on the chart) and each one's figures in a table underneath.  On the dashboard (Link), only
+   the big picture (founder: "little to no distractions"): the window it shows and the lines; the whole card opens the
+   page, where the table names each line with its colour.  With nothing measured yet, an empty
+   chart over the window.  Plain SVG, drawn on the server, like the value chart.  The household's own records: nothing here
+   is a simulation or says what would happen. *@
+@{ var picture = Charts.Draw(Charts.MembersOf(Chart, Ledger), period, LedgerPageTime.Today(), RiskFree); Scale(picture); }
+<div class="ta-growth">
+    <div class="ta-portfolio-card-head">
+        @if (Link)
+        {
+            <a class="ta-holdings-name ta-card-link" href="@($"charts/{Chart.ChartId}")">@Chart.Name</a>
+        }
+        else
+        {
+            <span class="ta-holdings-name">@Chart.Name</span>
+        }
+        @if (Link)
+        {
+            <span class="ta-growth-window">@Charts.Describe(period)</span>
+        }
+        else
+        {
+            <span class="ta-growth-periods" role="group" aria-label="Period">
+                @foreach (var (choice, label) in Charts.Periods)
+                {
+                    <button type="button" class="ta-growth-period" aria-pressed="@(choice == period ? "true" : "false")" disabled="@(!RendererInfo.IsInteractive)" @onclick="() => ChooseAsync(choice)">@label</button>
+                }
+            </span>
+        }
+    </div>
+    @if (Chart.Description is { } description)
+    {
+        <p class="ta-portfolio-card-description">@description</p>
+    }
+
+    <div class="ta-chart ta-growth-chart" role="img" aria-label="@Describe(picture)">
+        <svg viewBox="0 0 @Width @Height" preserveAspectRatio="none" aria-hidden="true">
+            @foreach (var (y, _) in gridlines)
+            {
+                <line class="ta-chart-grid" x1="0" x2="@Width" y1="@F(y)" y2="@F(y)" vector-effect="non-scaling-stroke"></line>
+            }
+            @for (var index = 0; index < picture.Lines.Count; index++)
+            {
+                var line = picture.Lines[index];
+                if (line.Points.Count > 1)
+                {
+                    <polyline class="@($"ta-growth-line ta-series-{index % 8}")" points="@Points(line)" vector-effect="non-scaling-stroke"></polyline>
+                }
+            }
+        </svg>
+        @foreach (var (y, text) in gridlines)
+        {
+            <span class="ta-chart-value" style="@($"top: {Pct(y / Height)}")" aria-hidden="true">@text</span>
+        }
+        @if (picture.From is { } from)
+        {
+            <span class="ta-chart-date ta-chart-first" style="left: var(--ta-chart-scale)" aria-hidden="true">@from.ToString("MMM d, yyyy", English)</span>
+        }
+        <span class="ta-chart-date ta-chart-last" style="left: 100%" aria-hidden="true">@picture.Through.ToString("MMM d, yyyy", English)</span>
+    </div>
+
+    @if (!Link && picture.Lines.Count > 0)
+    {
+        <table class="ta-growth-table">
+            <thead>
+                <tr>
+                    <th scope="col">Portfolio</th>
+                    @foreach (var figure in Charts.FiguresOf(picture.Lines[0], RiskFree is { Count: > 0 }))
+                    {
+                        <th scope="col" class="ta-num">@figure.Label</th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @for (var index = 0; index < picture.Lines.Count; index++)
+                {
+                    var line = picture.Lines[index];
+                    <tr>
+                        <th scope="row"><span class="@($"ta-growth-key ta-series-{index % 8}")" aria-hidden="true"></span>@line.Name</th>
+                        @foreach (var figure in Charts.FiguresOf(line, RiskFree is { Count: > 0 }))
+                        {
+                            <td class="ta-num">@figure.Value</td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    private const double Width = 640, Height = 220, Top = 8, Bottom = 196;
+
+    private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+
+    [Parameter, EditorRequired] public ChartView Chart { get; set; } = default!;
+
+    /// <summary>The person's view, which the chart's members are found in.</summary>
+    [Parameter, EditorRequired] public LedgerView? Ledger { get; set; }
+
+    /// <summary>Each day's risk-free return, for the Sharpe ratio; without it the ratio is a dash.</summary>
+    [Parameter] public IReadOnlyDictionary<DateOnly, double>? RiskFree { get; set; }
+
+    /// <summary>Whether the name opens the chart's page (the dashboard's card).</summary>
+    [Parameter] public bool Link { get; set; }
+
+    /// <summary>Saves a window chosen, so the chart opens with it next time, here and on its other card.</summary>
+    [Parameter] public EventCallback<ChartPeriod> OnPeriod { get; set; }
+
+    private ChartPeriod period = Charts.DefaultPeriod;
+
+    private ChartPeriod? chosen;
+
+    protected override void OnParametersSet()
+    {
+        // The chart's remembered window, unless one just chosen here hasn't come back from the ledger yet.
+        if (chosen is null || chosen == Chart.Period)
+        {
+            chosen = null;
+            period = Chart.Period;
+        }
+    }
+
+    private async Task ChooseAsync(ChartPeriod choice)
+    {
+        period = choice;
+        chosen = choice;
+        await OnPeriod.InvokeAsync(choice);
+    }
+
+    private (double Y, string Text)[] gridlines = [];
+
+    private decimal low, high;
+
+    private int days;
+
+    /// <summary>A scale of round steps around every line's values, and the days across.</summary>
+    private void Scale(ChartPicture picture)
+    {
+        // With nothing to draw, a frame around the start: the lines will begin at $1,000,000.
+        var values = picture.HasData ? picture.Lines.SelectMany(line => line.Points).Select(point => point.Value).ToArray() : [Charts.Start * 0.95m, Charts.Start * 1.05m];
+        days = picture.Lines.Select(line => line.Points.Count).DefaultIfEmpty(0).Max();
+        var (min, max) = (values.Min(), values.Max());
+        var spread = max - min;
+        if (spread == 0m)
+        {
+            spread = Math.Max(1m, Math.Abs(max) * 0.02m);
+        }
+
+        var step = Step(spread / 3m);
+        (low, high) = (Math.Floor(min / step) * step, Math.Ceiling(max / step) * step);
+        if (high == low)
+        {
+            high = low + step;
+        }
+
+        var lines = new List<(double, string)>();
+        for (var value = low; value <= high; value += step)
+        {
+            lines.Add((Y(value), Short(value)));
+        }
+
+        gridlines = [.. lines];
+    }
+
+    private string Points(ChartLine line) =>
+        string.Join(' ', line.Points.Select((point, index) => $"{F(X(index))},{F(Y(point.Value))}"));
+
+    private double X(int index) => days <= 1 ? 0 : Width * index / (days - 1);
+
+    private double Y(decimal value) => Bottom - ((double)((value - low) / (high - low)) * (Bottom - Top));
+
+    private static string Describe(ChartPicture picture) =>
+        $"Growth of $1,000,000{(picture.From is { } from ? " from " + from.ToString("MMMM d, yyyy", English) : "")} to {picture.Through.ToString("MMMM d, yyyy", English)}"
+        + (picture.HasData ? ": " + string.Join("; ", picture.Lines.Where(line => line.Points.Count > 1).Select(line => $"{line.Name} {line.Points[^1].Value.ToString("C0", English)}")) + "." : ": nothing measured yet.");
+
+    private static string F(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+
+    private static string Pct(double fraction) => (fraction * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%";
+
+    private static decimal Step(decimal rough)
+    {
+        var power = (decimal)Math.Pow(10, Math.Floor(Math.Log10((double)rough)));
+        var fraction = rough / power;
+        return (fraction <= 1m ? 1m : fraction <= 2m ? 2m : fraction <= 5m ? 5m : 10m) * power;
+    }
+
+    private static string Short(decimal value) => Math.Abs(value) switch
+    {
+        >= 1_000_000m => (value / 1_000_000m).ToString("$0.###M", English),
+        >= 1_000m => (value / 1_000m).ToString("$0.#K", English),
+        _ => value.ToString("$0", English),
+    };
+}

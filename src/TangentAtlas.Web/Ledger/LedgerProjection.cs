@@ -6,7 +6,9 @@ namespace TangentAtlas.Web.Ledger;
 /// <summary>
 /// The pages' view model, as a query over the person's Replica: the rows the ledger keeps (accounts, positions, prices,
 /// rates, flows, daily values, statistics) named and valued for the pages.  The ledger sends quantities and prices, not
-/// market values: values are multiplied here, with the server's own formula (<see cref="Valuation"/>).
+/// market values: values are multiplied here, with the server's own formula (<see cref="Valuation"/>).  Every account and
+/// portfolio is valued in each currency the tenant has (<c>currency-design.md</c>): an account at first in the currency of
+/// its cash, a portfolio in its base currency, each holding converted at the latest published rate.
 /// </summary>
 public static class LedgerProjection
 {
@@ -16,9 +18,17 @@ public static class LedgerProjection
     /// </summary>
     /// <param name="tenantIds">The person's tenants, as the ledger lists them.</param>
     /// <param name="replica">The Replica that holds them.</param>
-    public static LedgerView Project(IReadOnlyList<Guid> tenantIds, AtlasLedger.Model.Ledger replica)
+    /// <param name="myUserIds">The person's own user key in each tenant, as the ledger told them: what their favorites are
+    /// keyed by.  A tenant missing here shows no favorites.</param>
+    public static LedgerView Project(IReadOnlyList<Guid> tenantIds, AtlasLedger.Model.Ledger replica, IReadOnlyDictionary<Guid, Guid>? myUserIds = null)
     {
+        myUserIds ??= new Dictionary<Guid, Guid>();
+        var favorites = new List<StarredView>();
+        var charts = new List<ChartView>();
+        var alerts = new List<AlertView>();
         var accounts = new List<AccountView>();
+        var portfolios = new List<PortfolioView>();
+        var unfiled = new List<AccountView>();
         DateTimeOffset? asOf = null;
         foreach (var tenantId in tenantIds)
         {
@@ -29,7 +39,78 @@ public static class LedgerProjection
 
             lock (partition.SyncRoot)
             {
-                accounts.AddRange(partition.Accounts.OrderBy(account => account.AccountId).Select(account => Project(account, partition)));
+                // The currencies its figures can be shown in: every currency it holds cash in, every base currency chosen, and
+                // dollars.
+                var currencies = partition.Assets.Where(asset => asset.AssetType == AssetType.Cash).Select(asset => asset.QuoteCurrency)
+                    .Concat(partition.Portfolios.Select(portfolio => portfolio.BaseCurrency ?? Currencies.Dollar))
+                    .Append(Currencies.Dollar)
+                    .Where(currency => !string.IsNullOrEmpty(currency))
+                    .Distinct(StringComparer.Ordinal)
+                    .Order(StringComparer.Ordinal)
+                    .ToArray();
+                var starred = myUserIds.TryGetValue(tenantId, out var me)
+                    ? partition.Favorites.Where(favorite => favorite.UserId == me).OrderBy(favorite => favorite.Position).Select(favorite => favorite.NodeId).ToArray()
+                    : [];
+                var views = partition.Accounts.OrderBy(account => account.AccountId).Select(account => Project(account, partition, currencies, starred.Contains(account.AccountId))).ToArray();
+                accounts.AddRange(views);
+                var byId = views.ToDictionary(view => view.AccountId);
+
+                // The household is the root and is never shown: the tree starts at its portfolios.  A portfolio outside the
+                // tree is shown at the top too, so nothing disappears.
+                var top = partition.Nodes
+                    .Where(node => node.NodeType == NodeType.Household && node.NodeStatus == NodeStatus.Active)
+                    .SelectMany(household => Children(household))
+                    .Concat(partition.Portfolios.Select(portfolio => portfolio.Node).Where(node => node.EdgeByChild is null).OrderBy(node => node.DisplayName, StringComparer.CurrentCulture))
+                    .Where(node => node.NodeType == NodeType.Portfolio && node.NodeStatus == NodeStatus.Active);
+                var tops = top.Select(node => ProjectPortfolio(node, byId, [], starred, currencies)).ToArray();
+                portfolios.AddRange(tops);
+                var all = tops.SelectMany(Flatten).ToDictionary(portfolio => portfolio.PortfolioId);
+
+                // Its charts: those at the top level (in the household, or in no portfolio), and every chart for the stars.
+                var allCharts = partition.Nodes.Where(node => node.NodeType == NodeType.Chart && node.NodeStatus == NodeStatus.Active).ToDictionary(node => node.NodeId, node => ChartOf(node, starred));
+                charts.AddRange(partition.Nodes
+                    .Where(node => node.NodeType == NodeType.Household && node.NodeStatus == NodeStatus.Active)
+                    .SelectMany(Children)
+                    .Concat(partition.Nodes.Where(node => node.NodeType == NodeType.Chart && node.EdgeByChild is null).OrderBy(node => node.DisplayName, StringComparer.CurrentCulture))
+                    .Where(node => allCharts.ContainsKey(node.NodeId))
+                    .Select(node => allCharts[node.NodeId]));
+                foreach (var nodeId in starred)
+                {
+                    if (all.TryGetValue(nodeId, out var portfolio))
+                    {
+                        favorites.Add(new StarredView(nodeId, portfolio.Name, Portfolio: portfolio));
+                    }
+                    else if (byId.TryGetValue(nodeId, out var account) && partition.FindNode(nodeId) is { NodeStatus: NodeStatus.Active })
+                    {
+                        favorites.Add(new StarredView(nodeId, account.Name, Account: account));
+                    }
+                    else if (allCharts.TryGetValue(nodeId, out var chart))
+                    {
+                        favorites.Add(new StarredView(nodeId, chart.Name, Chart: chart));
+                    }
+                }
+
+                // Its errors and warnings (founder, November 28: cleared before the statistics are looked at), each named by
+                // what it's about and opening its page.
+                foreach (var alert in partition.Alerts)
+                {
+                    var (subject, href) = alert.Node switch
+                    {
+                        { NodeType: NodeType.Account } node when byId.TryGetValue(node.NodeId, out var account) => (account.Name + (account.Number is { } number ? $" {number}" : ""), $"accounts/{node.NodeId}"),
+                        { NodeType: NodeType.Portfolio } node => (NameOf(node), $"portfolios/{node.NodeId}"),
+                        { NodeType: NodeType.Chart } node => (NameOf(node), $"charts/{node.NodeId}"),
+                        { NodeType: NodeType.Asset } node => (SymbolOf(node), (string?)null),
+                        var node => (NameOf(node), (string?)null),
+                    };
+                    if (alert.Node.NodeStatus == NodeStatus.Active || alert.Node.NodeType == NodeType.Asset)
+                    {
+                        alerts.Add(new AlertView(alert.AlertId, alert.Severity, alert.Message, subject, href, alert.Detail));
+                    }
+                }
+
+                unfiled.AddRange(partition.Accounts
+                    .Where(account => account.Node.NodeStatus == NodeStatus.Active && account.Node.EdgeByChild?.Parent is not { NodeType: NodeType.Portfolio, NodeStatus: NodeStatus.Active })
+                    .Select(account => byId[account.AccountId]));
                 foreach (var price in partition.EffectivePrices)
                 {
                     asOf = asOf is null || price.AsOf > asOf ? price.AsOf : asOf;
@@ -37,67 +118,349 @@ public static class LedgerProjection
             }
         }
 
-        return new LedgerView(tenantIds, asOf, accounts);
+        return new LedgerView(tenantIds, asOf, accounts, portfolios, unfiled, favorites, charts, [.. alerts.OrderBy(alert => alert.Rank).ThenBy(alert => alert.Subject, StringComparer.CurrentCulture).ThenBy(alert => alert.Message, StringComparer.CurrentCulture)]);
     }
 
-    private static AccountView Project(Account account, LedgerPartition partition)
-    {
-        var positions = account.Positions.Select(position => (Position: position, Value: MarketValue(position, partition))).ToArray();
-        decimal? worth = positions.Any(item => item.Value is null) ? null : positions.Sum(item => item.Value!.Value);
-        var contributions = account.AccountFlow?.NetContributions ?? 0m;
-        var model = account.Model;
-        var targets = model?.Weights.ToDictionary(weight => weight.AssetId, weight => weight.Fraction) ?? [];
+    /// <summary>A node's children, in the household's order (position, then name).</summary>
+    private static IEnumerable<Node> Children(Node node) =>
+        node.EdgesByParent.OrderBy(edge => edge.Position).ThenBy(edge => edge.Child.DisplayName, StringComparer.CurrentCulture).Select(edge => edge.Child);
 
-        // A model's weights cover what it invests in; the cash it keeps is the rest.
-        var cashTarget = Math.Max(0m, 1m - (model?.Weights.Where(weight => weight.Asset.AssetType != AssetType.Cash).Sum(weight => weight.Fraction) ?? 0m));
-        var holdings = positions
-            .OrderBy(item => item.Position.AssetType == AssetType.Cash)
-            .ThenByDescending(item => item.Value ?? 0m)
-            .ThenBy(item => item.Position.AssetId)
-            .Select(item =>
+    private static PortfolioView ProjectPortfolio(Node node, IReadOnlyDictionary<Guid, AccountView> accounts, HashSet<Guid> seen, IReadOnlyCollection<Guid> starred, IReadOnlyList<string> currencies)
+    {
+        seen.Add(node.NodeId);
+        var children = Children(node).Where(child => child.NodeStatus == NodeStatus.Active && !seen.Contains(child.NodeId)).ToArray();
+        var portfolios = children.Where(child => child.NodeType == NodeType.Portfolio).Select(child => ProjectPortfolio(child, accounts, seen, starred, currencies)).ToArray();
+        var direct = children.Where(child => child.NodeType == NodeType.Account && accounts.ContainsKey(child.NodeId)).Select(child => accounts[child.NodeId]).ToArray();
+        var charts = children.Where(child => child.NodeType == NodeType.Chart).Select(child => ChartOf(child, starred)).ToArray();
+        var all = direct.Concat(portfolios.SelectMany(AllAccounts)).ToArray();
+        var governing = GoverningModel(node, out var inherited);
+        var model = governing?.Name;
+        var modelView = governing is null ? null : ModelViewOf(governing, inherited);
+        var restrictions = Lineage(node)
+            .SelectMany(ancestor => (ancestor.Portfolio?.Restrictions ?? []).Select(restriction => new RestrictionView(restriction.Scheme, restriction.Code, ancestor.NodeId, ancestor.DisplayName, ancestor.NodeId != node.NodeId)))
+            .DistinctBy(restriction => (restriction.Scheme, restriction.Code.ToUpperInvariant()))
+            .OrderBy(restriction => restriction.Code, StringComparer.Ordinal)
+            .ToArray();
+        var restricted = restrictions.Select(restriction => restriction.Code).Distinct(StringComparer.Ordinal).ToArray();
+
+        var baseCurrency = string.IsNullOrEmpty(node.Portfolio?.BaseCurrency) ? Currencies.Dollar : node.Portfolio!.BaseCurrency!;
+
+        // A primary brokerage account is needed only when two tradable accounts beneath it hold the same currency.
+        var tradable = all.Where(account => account.IsTradable).ToArray();
+        var overlaps = tradable
+            .SelectMany(account => account.Holdings.Where(holding => holding.Quantity != 0m).Select(holding => (holding.SecurityCurrency, account.AccountId)).Distinct())
+            .GroupBy(pair => pair.SecurityCurrency, StringComparer.Ordinal)
+            .Any(group => group.Count() > 1);
+        IReadOnlyList<AccountView> primaryChoices = overlaps ? tradable : [];
+
+        // Its figures in each currency: every account in it, valued in that currency (a holding in a currency with a rate of
+        // zero counts zero; one with no rate leaves the total unknown, never assumed).  Its structure is the same in each.
+        var views = new Dictionary<string, PortfolioView>(StringComparer.Ordinal);
+        PortfolioView Measure(string currency)
+        {
+            var counted = all.Select(account => account.In(currency)).ToArray();
+            decimal? worth = counted.Any(account => account.MarketValue is null) ? null : counted.Sum(account => account.MarketValue!.Value);
+
+            // The ledger writes a portfolio's statistics row before it has measured a close (no From, nothing paid in yet):
+            // until it has one, there are no statistics to show.
+            var statistics = node.Portfolio?.PortfolioStatistics.FirstOrDefault(statistic => statistic.Currency == currency) is { From: not null } measured ? measured : null;
+            return new PortfolioView(
+                node.NodeId,
+                string.IsNullOrWhiteSpace(node.DisplayName) ? "Portfolio" : node.DisplayName,
+                worth,
+                AddUp(counted.SelectMany(account => account.Holdings.Select(holding => holding.IsCash ? holding with { Name = account.Name } : holding))),
+                statistics is null
+                    ? null
+                    : new PerformanceView(statistics.From, statistics.Through, statistics.Returns, statistics.TotalReturn, statistics.AnnualizedReturn, statistics.Volatility, statistics.SharpeRatio, statistics.MaximumDrawdown, statistics.IsRanked),
+                // Before its first measured close the books have no total yet: what its accounts have had paid in so far.
+                statistics?.NetFlows ?? counted.Sum(account => account.NetContributions),
+                portfolios,
+                direct,
+                starred.Contains(node.NodeId),
+                node.Portfolio?.PortfolioDays.Where(day => day.Currency == currency).OrderBy(day => day.Date).Select(day => new DayView(day.Date, day.Value, day.Flow, day.Return)).ToArray() ?? [],
+                model,
+                inherited,
+                restricted,
+                DescriptionOf(node),
+                currency,
+                baseCurrency,
+                views,
+                node.Portfolio?.PrimaryAccountId,
+                primaryChoices,
+                modelView,
+                restrictions,
+                charts);
+        }
+
+        foreach (var currency in currencies.Append(baseCurrency).Distinct(StringComparer.Ordinal))
+        {
+            views[currency] = Measure(currency);
+        }
+
+        return views[baseCurrency];
+    }
+
+    /// <summary>A chart: its name and its members, in their order (only those still active).</summary>
+    private static ChartView ChartOf(Node node, IReadOnlyCollection<Guid> starred) =>
+        new(
+            node.NodeId,
+            string.IsNullOrWhiteSpace(node.DisplayName) ? "Chart" : node.DisplayName,
+            [.. node.ChartMembersByChart.Where(member => member.Member is { NodeType: NodeType.Portfolio, NodeStatus: NodeStatus.Active }).OrderBy(member => member.Position).ThenBy(member => member.NodeId).Select(member => member.NodeId)],
+            starred.Contains(node.NodeId),
+            DescriptionOf(node),
+            node.Chart?.Period ?? Charts.DefaultPeriod);
+
+    /// <summary>A chart, wherever it is in the person's tree.</summary>
+    public static ChartView? FindChart(LedgerView? view, Guid chartId) =>
+        view?.TopCharts.Concat(view.Portfolios.SelectMany(Flatten).SelectMany(portfolio => portfolio.Charts ?? [])).FirstOrDefault(chart => chart.ChartId == chartId);
+
+    /// <summary>A portfolio and every portfolio in it, at any depth.</summary>
+    public static IEnumerable<PortfolioView> Flatten(PortfolioView portfolio) => portfolio.Portfolios.SelectMany(Flatten).Prepend(portfolio);
+
+    /// <summary>A portfolio, wherever it is in the person's tree.</summary>
+    public static PortfolioView? FindPortfolio(LedgerView? view, Guid portfolioId) =>
+        view?.Portfolios.SelectMany(Flatten).FirstOrDefault(portfolio => portfolio.PortfolioId == portfolioId);
+
+    /// <summary>
+    /// The portfolios above a portfolio or an account, from the top down, as links: the breadcrumb trail between the
+    /// dashboard and the page (founder, November 27).  Empty at the top level, or when the view doesn't have it.
+    /// </summary>
+    public static IReadOnlyList<Crumb> TrailTo(LedgerView? view, Guid nodeId)
+    {
+        var path = new List<PortfolioView>();
+        return view is not null && view.Portfolios.Any(portfolio => Find(portfolio, nodeId, path))
+            ? [.. path.Select(portfolio => new Crumb(portfolio.Name, $"portfolios/{portfolio.PortfolioId}"))]
+            : [];
+
+        // Depth first: the path holds the portfolios above the node once found.
+        static bool Find(PortfolioView portfolio, Guid nodeId, List<PortfolioView> path)
+        {
+            if (portfolio.PortfolioId == nodeId)
             {
-                var position = item.Position;
-                var node = position.Asset.Node;
-                var isCash = position.AssetType == AssetType.Cash;
-                decimal? target = model is null ? null : isCash ? targets.GetValueOrDefault(position.AssetId, cashTarget) : targets.GetValueOrDefault(position.AssetId);
-                return new HoldingView(
-                    NameOf(node),
-                    SymbolOf(node),
-                    string.IsNullOrWhiteSpace(node.FullName) ? null : node.FullName,
-                    position.Quantity,
-                    position.Asset.EffectivePrice?.Price,
-                    item.Value,
-                    item.Value is { } value && worth is > 0m ? value / worth.Value : null,
-                    target,
-                    isCash);
+                return true;
+            }
+
+            path.Add(portfolio);
+            if (portfolio.Accounts.Any(account => account.AccountId == nodeId) || (portfolio.Charts ?? []).Any(chart => chart.ChartId == nodeId) || portfolio.Portfolios.Any(child => Find(child, nodeId, path)))
+            {
+                return true;
+            }
+
+            path.RemoveAt(path.Count - 1);
+            return false;
+        }
+    }
+
+    /// <summary>A node and its parents, nearest first, stopping before a loop comes round.</summary>
+    private static IEnumerable<Node> Lineage(Node node)
+    {
+        var seen = new HashSet<Guid>();
+        for (var current = node; current is not null && seen.Add(current.NodeId); current = current.EdgeByChild?.Parent)
+        {
+            yield return current;
+        }
+    }
+
+    /// <summary>The model that governs a portfolio: its own, or the nearest active parent's.</summary>
+    private static Model? GoverningModel(Node node, out bool inherited)
+    {
+        inherited = false;
+        foreach (var current in Lineage(node))
+        {
+            if (current.Portfolio is { Model: { } model } && current.NodeStatus == NodeStatus.Active)
+            {
+                inherited = current.NodeId != node.NodeId;
+                return model;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>A model, as the "Managed as" pane shows it: its kind, its cash rule, and its fixed weights, largest first.</summary>
+    private static ModelView ModelViewOf(Model model, bool inherited) =>
+        new(
+            model.Name,
+            model.ModelKind,
+            model.CashRule,
+            model.CashRule == CashRule.VolatilityTarget ? model.VolatilityTarget : null,
+            model.IndexModel?.Companies,
+            [.. model.Weights
+                .Select(weight => new ModelLineView(SymbolOf(weight.Asset.Node), weight.Asset.QuoteCurrency, AssetClasses.Of(weight.Asset.AssetType), weight.Fraction, weight.AssetId, weight.RowVersion))
+                .OrderByDescending(line => line.Fraction ?? -1m)
+                .ThenBy(line => line.Symbol, StringComparer.Ordinal)],
+            inherited,
+            model.ModelId,
+            [.. model.ModelThermostats.OrderBy(thermostat => thermostat.Currency, StringComparer.Ordinal).Select(thermostat => new ThermostatView(thermostat.Currency, thermostat.InvestedShare, thermostat.Volatility, thermostat.Through, thermostat.Reason))]);
+
+    /// <summary>Every account in a portfolio, at any depth.</summary>
+    public static IEnumerable<AccountView> AllAccounts(PortfolioView portfolio) => portfolio.Accounts.Concat(portfolio.Portfolios.SelectMany(AllAccounts));
+
+    /// <summary>
+    /// Holdings added up across accounts, security by security: the largest first, cash last.  A security's currency is part
+    /// of its name, so SPY at the Play Money broker and SPY at Schwab are two lines.  Cash is a line for each account it is
+    /// in, named by the account (checking's cash and the card's balance are two lines, never netted into one).
+    /// </summary>
+    public static HoldingView[] AddUp(IEnumerable<HoldingView> holdings)
+    {
+        var lines = holdings
+            .GroupBy(holding => (holding.Symbol, holding.SecurityCurrency, holding.IsCash, Account: holding.IsCash ? holding.Name : null))
+            .Select(group =>
+            {
+                var first = group.First();
+                decimal? value = group.Any(holding => holding.MarketValue is null) ? null : group.Sum(holding => holding.MarketValue!.Value);
+                return first with
+                {
+                    Quantity = group.Sum(holding => holding.Quantity),
+                    MarketValue = value,
+                    TargetWeight = null,
+                };
             })
             .ToArray();
-
-        var institution = account.Institution;
-        var statistics = account.AccountStatistic;
-        return new AccountView(
-            account.AccountId,
-            string.IsNullOrWhiteSpace(account.Node.DisplayName) ? "Account" : account.Node.DisplayName,
-            account.AccountType.ToString(),
-            institution?.Name ?? "",
-            account.ExternalAccountId is { Length: > 0 } external ? "••" + external[Math.Max(0, external.Length - 4)..] : null,
-            worth,
-            positions.Where(item => item.Position.AssetType == AssetType.Cash).Sum(item => item.Value ?? 0m),
-            contributions,
-            worth - contributions,
-            model?.Name,
-            holdings,
-            statistics is null
-                ? null
-                : new PerformanceView(statistics.From, statistics.Through, statistics.Returns, statistics.TotalReturn, statistics.AnnualizedReturn, statistics.Volatility, statistics.SharpeRatio, statistics.MaximumDrawdown, statistics.IsRanked),
-            account.AccountDays.OrderBy(day => day.Date).Select(day => new DayView(day.Date, day.Value, day.Flow, day.Return)).ToArray());
+        var gross = Gross(lines.Select(line => line.MarketValue));
+        return lines
+            .Select(line => line with { Weight = WeightOf(line.MarketValue, gross) })
+            .OrderBy(holding => holding.IsCash)
+            .ThenByDescending(holding => holding.MarketValue ?? 0m)
+            .ThenBy(holding => holding.Symbol, StringComparer.Ordinal)
+            .ThenBy(holding => holding.Name, StringComparer.Ordinal)
+            .ToArray();
     }
 
-    /// <summary>A holding's value in its account's currency, or null without a price or a rate: a value is never assumed.</summary>
-    private static decimal? MarketValue(Position position, LedgerPartition partition) =>
-        position.Asset.EffectivePrice is { } price && partition.FindCurrencyRate(position.QuoteCurrency, position.AccountCurrency) is { } rate
-            ? Valuation.MarketValue(position.Quantity, position.QuantityFactor, price.Price, position.PriceFactor, rate.Rate)
+    /// <summary>
+    /// What weights are measured against: the sum of the lines' values regardless of sign, so what is owed (a card's balance)
+    /// takes its share beside what is held, and the shares add up to 100% (checking $25,000 and a card owing $18,500: 57% and
+    /// 43%).  Unknown when any value is.
+    /// </summary>
+    private static decimal? Gross(IEnumerable<decimal?> values)
+    {
+        var list = values.ToArray();
+        return list.Any(value => value is null) ? null : list.Sum(value => Math.Abs(value!.Value));
+    }
+
+    /// <summary>A line's share of the gross: its value regardless of sign, over the gross; none when there's nothing.</summary>
+    private static decimal? WeightOf(decimal? value, decimal? gross) => value is { } amount && gross is > 0m ? Math.Abs(amount) / gross.Value : null;
+
+    private static AccountView Project(Account account, LedgerPartition partition, IReadOnlyList<string> currencies, bool isFavorite = false)
+    {
+        // An account has no currency (model-rules.md): it opens in the base currency of the portfolio it sits in, and what it
+        // holds in each currency is kept in its own books by the ledger, never converted there.
+        var positions = account.Positions.ToArray();
+        var home = account.Node.EdgeByChild?.Parent?.Portfolio?.BaseCurrency is { Length: > 0 } chosen ? chosen : Currencies.Dollar;
+        var flows = account.AccountFlows.ToArray();
+        var books = account.AccountStatistics.ToArray();
+        var daysByCurrency = account.AccountDays.GroupBy(day => day.Currency, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.OrderBy(day => day.Date).ToArray(), StringComparer.Ordinal);
+        var model = GoverningModel(account);
+
+        // A model's weight names a security: a fraction of what the whole portfolio holds in that security's currency.  The
+        // cash it keeps in a currency is what its weights in that currency leave over.
+        // A line with no weight is in the model with no target (held as it is); a currency's own line names its currency.
+        // With a risk setting the weights are relative: each is scaled by the share its thermostat invests in its currency
+        // (none while it can't be measured yet).
+        decimal ShareOf(string currency) => model is null || model.CashRule != CashRule.VolatilityTarget ? 1m : model.ModelThermostats.FirstOrDefault(thermostat => thermostat.Currency == currency)?.InvestedShare ?? 0m;
+        var targets = model?.Weights.Where(weight => weight.Asset.AssetType != AssetType.Cash && weight.Fraction is not null).ToDictionary(weight => weight.AssetId, weight => weight.Fraction!.Value * ShareOf(weight.Asset.QuoteCurrency)) ?? [];
+        var namedCurrencies = model?.Weights.GroupBy(weight => weight.Asset.QuoteCurrency, StringComparer.Ordinal).ToDictionary(group => group.Key, group => Math.Max(group.Where(weight => weight.Asset.AssetType == AssetType.Cash).Select(weight => weight.Fraction ?? 0m).DefaultIfEmpty(0m).Max(), Math.Max(0m, 1m - (ShareOf(group.Key) * group.Where(weight => weight.Asset.AssetType != AssetType.Cash).Sum(weight => weight.Fraction ?? 0m)))), StringComparer.Ordinal) ?? [];
+        var institution = account.Institution;
+        var views = new Dictionary<string, AccountView>(StringComparer.Ordinal);
+
+        AccountView Measure(string currency)
+        {
+            var valued = positions.Select(position => (Position: position, Rate: Rate(position.QuoteCurrency, currency, partition), Value: MarketValue(position, currency, partition))).ToArray();
+            decimal? worth = valued.Any(item => item.Value is null) ? null : valued.Sum(item => item.Value!.Value);
+            var gross = Gross(valued.Select(item => item.Value));
+
+            // Paid in and history are kept per currency; another currency's books convert only at a rate that holds on every
+            // day (Play Money's 0) until daily rates are kept.  So in a currency, the account's history is its books in that
+            // currency, provided every other currency it holds converts at 0; otherwise unknown.
+            var otherBooks = flows.Select(flow => flow.Currency).Concat(daysByCurrency.Keys).Concat(positions.Select(position => position.QuoteCurrency)).Where(other => other != currency).Distinct(StringComparer.Ordinal).ToArray();
+            var isKnown = otherBooks.All(other => HistoryRate(other, currency, partition) == 0m);
+            var contributions = flows.Where(flow => flow.Currency == currency).Sum(flow => flow.NetContributions);
+            var statistics = isKnown ? books.FirstOrDefault(book => book.Currency == currency) : null;
+            var holdings = valued
+                .OrderBy(item => item.Position.AssetType == AssetType.Cash)
+                .ThenByDescending(item => item.Value ?? 0m)
+                .ThenBy(item => item.Position.AssetId)
+                .Select(item =>
+                {
+                    var position = item.Position;
+                    var node = position.Asset.Node;
+                    var isCash = position.AssetType == AssetType.Cash;
+                    decimal? target = model is null || !namedCurrencies.TryGetValue(position.QuoteCurrency, out var leftOver)
+                        ? null
+                        : isCash ? leftOver : targets.GetValueOrDefault(position.AssetId);
+                    return new HoldingView(
+                        NameOf(node),
+                        SymbolOf(node),
+                        string.IsNullOrWhiteSpace(node.FullName) ? null : node.FullName,
+                        position.Quantity,
+                        position.Asset.EffectivePrice?.Price,
+                        item.Value,
+                        WeightOf(item.Value, gross),
+                        target,
+                        isCash,
+                        position.QuoteCurrency,
+                        item.Rate,
+                        AssetClasses.Of(position.AssetType));
+                })
+                .ToArray();
+            var days = isKnown && daysByCurrency.TryGetValue(currency, out var kept)
+                ? kept.Select(day => new DayView(day.Date, day.Value, day.Flow, day.Return)).ToArray()
+                : [];
+            return new AccountView(
+                account.AccountId,
+                string.IsNullOrWhiteSpace(account.Node.DisplayName) ? "Account" : account.Node.DisplayName,
+                account.AccountType.ToString(),
+                institution?.Name ?? "",
+                account.ExternalAccountId is { Length: > 0 } external ? "••" + external[Math.Max(0, external.Length - 4)..] : null,
+                worth,
+                valued.Where(item => item.Position.AssetType == AssetType.Cash).Sum(item => item.Value ?? 0m),
+                contributions,
+                isKnown ? worth - contributions : null,
+                model?.Name,
+                holdings,
+                statistics is null
+                    ? null
+                    : new PerformanceView(statistics.From, statistics.Through, statistics.Returns, statistics.TotalReturn, statistics.AnnualizedReturn, statistics.Volatility, statistics.SharpeRatio, statistics.MaximumDrawdown, statistics.IsRanked),
+                days,
+                DescriptionOf(account.Node),
+                institution?.Source == EventSource.Simulator,
+                currency,
+                home,
+                views,
+                account.AccountType == AccountType.Brokerage && !account.IsReadOnly,
+                isFavorite);
+        }
+
+        foreach (var currency in currencies.Append(home).Distinct(StringComparer.Ordinal))
+        {
+            views[currency] = Measure(currency);
+        }
+
+        return views[home];
+    }
+
+    /// <summary>A node's description, when it has one.</summary>
+    private static string? DescriptionOf(Node node) => string.IsNullOrWhiteSpace(node.Description) ? null : node.Description.Trim();
+
+    /// <summary>
+    /// A holding's value in a currency, or null without a price or a rate: a value is never assumed.  At a published rate of
+    /// zero (Play Money in dollars) it is zero.
+    /// </summary>
+    private static decimal? MarketValue(Position position, string currency, LedgerPartition partition) =>
+        position.Asset.EffectivePrice is { } price && Rate(position.QuoteCurrency, currency, partition) is { } rate
+            ? Valuation.MarketValue(position.Quantity, position.QuantityFactor, price.Price, position.PriceFactor, rate)
             : null;
+
+    /// <summary>The latest rate from one currency to another: 1 within a currency, otherwise as published, never inverted or chained.</summary>
+    private static decimal? Rate(string from, string to, LedgerPartition partition) =>
+        from == to ? 1m : partition.FindCurrencyRate(from, to)?.Rate;
+
+    /// <summary>
+    /// The rate to convert history at: one that holds on every day (1 within a currency, or a published 0), otherwise none
+    /// until daily rates are kept.
+    /// </summary>
+    private static decimal? HistoryRate(string from, string to, LedgerPartition partition) =>
+        Rate(from, to, partition) is { } rate && rate is 0m or 1m ? rate : null;
 
     /// <summary>What the page calls a holding: its ticker, or its currency's code (a currency is an asset like any other).</summary>
     private static string NameOf(Node node) =>
@@ -109,4 +472,22 @@ public static class LedgerProjection
     private static string SymbolOf(Node node) =>
         node.Symbols.Where(symbol => symbol.Scheme is SymbolScheme.Ticker or SymbolScheme.Currency).OrderBy(symbol => symbol.Scheme != SymbolScheme.Ticker).ThenBy(symbol => symbol.Code, StringComparer.Ordinal).Select(symbol => symbol.Code).FirstOrDefault()
         ?? NameOf(node);
+
+    /// <summary>
+    /// The model that governs an account, as the ledger decides it: its portfolio's, or else the nearest parent
+    /// portfolio's that has one.  Closed portfolios govern nothing; a loop in the tree governs nothing.
+    /// </summary>
+    private static Model? GoverningModel(Account account)
+    {
+        var seen = new HashSet<Guid> { account.AccountId };
+        for (var parent = account.Node.EdgeByChild?.Parent; parent is not null && seen.Add(parent.NodeId); parent = parent.EdgeByChild?.Parent)
+        {
+            if (parent.Portfolio is { Model: { } model } && parent.NodeStatus == NodeStatus.Active)
+            {
+                return model;
+            }
+        }
+
+        return null;
+    }
 }

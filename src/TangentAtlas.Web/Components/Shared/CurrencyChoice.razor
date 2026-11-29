@@ -1,0 +1,27 @@
+@* A currency drop-down: the portfolio page's base currency (a setting it saves), the account page's currency to show it in
+   (a view only).  Each choice names the currency in full; the list is the currencies the household holds, and dollars. *@
+<label class="ta-currency-choice">
+    <span>@Label</span>
+    <select class="ta-input" value="@Value" @onchange="ChooseAsync" disabled="@(Disabled || !RendererInfo.IsInteractive)" aria-label="@Label">
+        @foreach (var currency in Choices)
+        {
+            <option value="@currency">@Currencies.Name(currency)</option>
+        }
+    </select>
+</label>
+
+@code {
+    /// <summary>What the drop-down sets: "Base currency", "Shown in".</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter, EditorRequired] public IReadOnlyList<string> Choices { get; set; } = [];
+
+    [Parameter, EditorRequired] public string Value { get; set; } = Currencies.Dollar;
+
+    [Parameter] public EventCallback<string> Changed { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+
+    private Task ChooseAsync(ChangeEventArgs change) =>
+        change.Value is string currency && currency != Value ? Changed.InvokeAsync(currency) : Task.CompletedTask;
+}

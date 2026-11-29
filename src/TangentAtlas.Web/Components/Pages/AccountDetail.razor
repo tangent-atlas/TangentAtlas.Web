@@ -2,13 +2,14 @@
 @attribute [Authorize]
 @layout TangentAtlas.Web.Components.Layout.AppLayout
 @inherits LedgerPage
-@* One account: its figures, chart and holdings.  The title and the way back are the account's too, so they follow the
-   ledger like the rest (an account linked while its page is open gets its name). *@
+@using AtlasLedger.Model
+@* One account: its figures, chart and holdings.  A Play Money account's holdings can be entered by hand: shares come in
+   and go out as transfers of securities, cash as deposits and withdrawals (HoldingEdits).  The title and the way back are the account's too, so they follow the
+   ledger like the rest (an account linked while its page is open gets its name).  Its figures are in the currency of the
+   cash it holds unless the person chooses another to see it in (a view, not a setting); a price stays in its security's
+   own currency. *@
 <PageTitle>@(Account?.Name ?? "Account") · Tangent Atlas</PageTitle>
-<SectionContent SectionName="app-title">
-    <a class="ta-back" href="@(Group?.Page ?? "dashboard")">@(Group?.Name ?? "Dashboard")</a>
-    <span class="ta-crumb">›</span> @(Account?.Name ?? "Account")
-</SectionContent>
+<SectionContent SectionName="app-title"><Breadcrumb Trail="LedgerProjection.TrailTo(Ledger, AccountId)" Current="@(Account is { } named ? named.Name + (named.Number is { } number ? $" {number}" : "") : "Account")" /></SectionContent>
 
 <div class="ta-dashboard-main">
     @if (LedgerProblem is not null)
@@ -28,10 +29,20 @@
     }
     else
     {
-        <SectionContent SectionName="status-bar"><StatusBar Scope="@account.Name" Performance="account.Performance" Worth="account.MarketValue" PutIn="account.NetContributions" Gain="account.Gain" /></SectionContent>
+        <SectionContent SectionName="status-bar"><StatusBar Scope="@account.Name" Performance="account.Performance" Worth="account.MarketValue" PutIn="account.NetContributions" Gain="account.Gain" Currency="@account.Currency" /></SectionContent>
         <section class="ta-card" aria-labelledby="account-heading">
-            <div class="ta-eyebrow">@account.Institution@(account.Number is { } number ? $" · {number}" : "")</div>
+            <div class="ta-card-head">
+                <div class="ta-eyebrow">@account.Institution@(account.Number is { } number ? $" · {number}" : "")</div>
+                @if (account.Choices.Count > 1)
+                {
+                    <CurrencyChoice Label="Shown in" Choices="account.Choices" Value="@account.Currency" Changed="Show" />
+                }
+            </div>
             <h1 id="account-heading" class="ta-card-title">@account.Name</h1>
+            @if (account.Description is { } note)
+            {
+                <p class="ta-portfolio-card-description">@note</p>
+            }
             @if (account.ModelName is { } model)
             {
                 <p class="ta-card-sub">Invested by the @model model.</p>
@@ -52,20 +63,95 @@
         <section class="ta-card" aria-labelledby="contents-heading">
             <div class="ta-contents-head">
                 <h2 id="contents-heading" class="ta-card-title">Holdings</h2>
-                <ContentsViewSwitch @bind-View="Contents.View" ReturnUrl="@Here" />
+                @if (edit is null)
+                {
+                    <span class="ta-contents-actions">
+                        @if (account.IsPlayMoney)
+                        {
+                            <button type="button" class="ta-btn ta-btn-small ta-btn-outline" @onclick="StartEditing" disabled="@(!RendererInfo.IsInteractive)">Edit holdings</button>
+                        }
+                        <ContentsViewSwitch @bind-View="Contents.View" ReturnUrl="@Here" />
+                    </span>
+                }
             </div>
 
-            @if (Contents.View == ContentsView.Tiles)
+            @if (edit is not null)
+            {
+                <form class="ta-form" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+                    <fieldset class="ta-step" disabled="@saving">
+                        @if (!edit.IsReadOnly)
+                        {
+                            <div class="ta-holdings-edit" role="table" aria-label="Holdings">
+                                <div class="ta-holdings-edit-head" role="row">
+                                    <span role="columnheader">Ticker</span><span role="columnheader">Kind</span><span role="columnheader">Shares</span><span></span>
+                                </div>
+                                @foreach (var row in rows)
+                                {
+                                    <div @key="row" class="ta-holdings-edit-row" role="row">
+                                        @if (row.IsHeld)
+                                        {
+                                            <span class="ta-holdings-edit-ticker">@row.Ticker</span>
+                                            <span class="ta-muted">@KindLabel(row.Kind)</span>
+                                        }
+                                        else
+                                        {
+                                            <input class="ta-input ta-input-ticker" aria-label="Ticker" placeholder="AAPL" maxlength="10" @bind="row.Ticker" />
+                                            <select class="ta-input" aria-label="Kind" @bind="row.Kind" disabled="@IsKnown(row.Ticker)" title="@(IsKnown(row.Ticker) ? "Already in your household" : "")">
+                                                <option value="@AssetType.Equity">Stock</option>
+                                                <option value="@AssetType.Fund">Fund</option>
+                                            </select>
+                                        }
+                                        <input class="ta-input ta-input-number ta-input-shares" type="number" min="0" step="any" aria-label="@($"Shares of {row.Ticker}")" @bind="row.Quantity" />
+                                        <button type="button" class="ta-icon-btn" aria-label="@($"Remove {row.Ticker}")" title="Remove" @onclick="() => rows.Remove(row)">×</button>
+                                    </div>
+                                }
+                                <div class="ta-holdings-edit-foot">
+                                    <button type="button" class="ta-btn ta-btn-small ta-btn-outline" @onclick="AddRow">+ Add a holding</button>
+                                </div>
+                            </div>
+                        }
+                        <label class="ta-field">
+                            <span>@(edit.IsReadOnly ? "Balance (owed is negative)" : "Cash")</span>
+                            <span class="ta-input-prefix">@(Currencies.UsesDollarSign(edit.Currency) ? "$" : "")<input class="ta-input ta-input-money" type="number" step="0.01" aria-label="@($"{(edit.IsReadOnly ? "Balance" : "Cash")} in {edit.Currency}")" @bind="cash" />@(Currencies.UsesDollarSign(edit.Currency) ? "" : $" {edit.Currency}")</span>
+                        </label>
+                    </fieldset>
+
+                    @if (problems.Count > 0)
+                    {
+                        <ul class="ta-problems" role="alert">
+                            @foreach (var problem in problems)
+                            {
+                                <li>@problem</li>
+                            }
+                        </ul>
+                    }
+
+                    <div class="ta-form-actions">
+                        <button type="submit" class="ta-btn ta-btn-primary" disabled="@saving">@(saving ? "Saving…" : "Save holdings")</button>
+                        <button type="button" class="ta-btn ta-btn-outline" @onclick="StopEditing" disabled="@saving">Cancel</button>
+                        <span class="ta-hint">
+                            @(edit.IsReadOnly
+                                ? "The change is entered as of now."
+                                : "Shares come in or go out as transfers at the latest price; cash as a deposit or a withdrawal.")
+                            @if (edit.IsGoverned)
+                            {
+                                @(" Its portfolio's model trades it back to its targets at the next rebalance.")
+                            }
+                        </span>
+                    </div>
+                </form>
+            }
+            else if (Contents.View == ContentsView.Tiles)
             {
                 <div class="ta-tiles-grid">
                     @foreach (var holding in account.Holdings)
                     {
-                        <div @key="holding.Symbol" class="ta-holding-tile">
+                        <div @key="(holding.Symbol, holding.SecurityCurrency)" class="ta-holding-tile">
                             <Picture Kind="@(holding.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@holding.Symbol" />
                             <div class="ta-holding-symbol">@holding.Name</div>
                             <div class="ta-holding-shares">@Shares(holding.Quantity)</div>
-                            <div class="ta-holding-price"><MovingNumber Value="holding.Price" Text="@Money(holding.Price, 2)" /> per share</div>
-                            <div class="ta-holding-value">@Money(holding.MarketValue, 2)</div>
+                            <div class="ta-holding-price"><MovingNumber Value="holding.Price" Text="@Money(holding.Price, holding.SecurityCurrency, 2)" /> per share</div>
+                            <div class="ta-holding-value">@Money(holding.MarketValue, account.Currency, 2)</div>
                         </div>
                     }
                 </div>
@@ -74,16 +160,18 @@
             {
                 <table class="ta-paper-holdings">
                     <thead>
-                        <tr><th scope="col">Holding</th><th scope="col">Shares</th><th scope="col">Price</th><th scope="col">Value</th><th scope="col">Weight</th><th scope="col">Target</th></tr>
+                        <tr><th scope="col">Holding</th><th scope="col" class="ta-hidden-column">Currency</th><th scope="col">Shares</th><th scope="col">Price</th><th scope="col" class="ta-hidden-column">Rate</th><th scope="col">Value</th><th scope="col">Weight</th><th scope="col">Target</th></tr>
                     </thead>
                     <tbody>
                         @foreach (var holding in account.Holdings)
                         {
-                            <tr @key="holding.Symbol">
+                            <tr @key="(holding.Symbol, holding.SecurityCurrency)">
                                 <th scope="row"><span class="ta-details-name"><Picture Kind="@(holding.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@holding.Symbol" /><span>@holding.Name</span></span></th>
+                                <td class="ta-hidden-column">@holding.SecurityCurrency</td>
                                 <td>@holding.Quantity.ToString("N0", English)</td>
-                                <td><MovingNumber Value="holding.Price" Text="@Money(holding.Price, 2)" /></td>
-                                <td>@Money(holding.MarketValue, 2)</td>
+                                <td><MovingNumber Value="holding.Price" Text="@Money(holding.Price, holding.SecurityCurrency, 2)" /></td>
+                                <td class="ta-hidden-column">@(holding.Rate?.ToString("0.######", English) ?? "—")</td>
+                                <td>@Money(holding.MarketValue, account.Currency, 2)</td>
                                 <td>@Percent(holding.Weight)</td>
                                 <td>@Percent(holding.TargetWeight)</td>
                             </tr>
@@ -101,11 +189,101 @@
     /// <summary>Tiles or details: the person's choice, read from its cookie when the site is opened, and changed in place.</summary>
     [CascadingParameter] private ContentsViewChoice Contents { get; set; } = new();
 
-    private AccountView? Account => LedgerAccounts.FirstOrDefault(account => account.AccountId == AccountId);
+    /// <summary>The currency to show it in, from the address (?currency=PMD); its own when none is given.</summary>
+    [SupplyParameterFromQuery(Name = "currency")] public string? Currency { get; set; }
 
-    private AccountGroup? Group => Account is { } shown ? AccountGroups.All.FirstOrDefault(group => group.Types.Contains(shown.Type)) : null;
+    private AccountView? Account => LedgerAccounts.FirstOrDefault(account => account.AccountId == AccountId)?.In(Currency);
+
+    /// <summary>Shows it in another currency: a view only, kept in the address so it can be bookmarked.</summary>
+    private void Show(string currency) => Navigation.NavigateTo($"accounts/{AccountId}?currency={Uri.EscapeDataString(currency)}", replace: true);
 
     private string Here => $"/accounts/{AccountId}";
+
+    private HoldingsEditContext? edit;
+    private List<HoldingRow> rows = [];
+    private decimal cash;
+    private bool saving;
+    private List<string> problems = [];
+
+    private void StartEditing()
+    {
+        edit = Lease?.HoldingsEditContextOf(AccountId);
+        if (edit is null)
+        {
+            return;
+        }
+
+        rows = [.. edit.Holdings.Select(holding => new HoldingRow { Ticker = holding.Symbol, Kind = holding.Kind, Quantity = holding.Quantity, IsHeld = true })];
+        cash = edit.Cash;
+        problems = [];
+    }
+
+    private void StopEditing()
+    {
+        edit = null;
+        problems = [];
+    }
+
+    private void AddRow() => rows.Add(new HoldingRow { Kind = AssetType.Equity });
+
+    private bool IsKnown(string? ticker) => edit?.Tickers.ContainsKey(NewPortfolios.Normalize(ticker)) == true;
+
+    private static string KindLabel(AssetType kind) => kind switch
+    {
+        AssetType.Equity => "Stock",
+        AssetType.Fund => "Fund",
+        _ => kind.ToString(),
+    };
+
+    private async Task SaveAsync()
+    {
+        if (Lease is null || edit is null || saving)
+        {
+            return;
+        }
+
+        // A new row left empty is ignored; every other row is a holding the person wants.
+        var plan = new HoldingsEditPlan(
+            edit.TenantId,
+            edit.AccountId,
+            rows.Where(row => row.IsHeld || !string.IsNullOrWhiteSpace(row.Ticker) || row.Quantity != 0m)
+                .Select(row => new HoldingTarget(row.Ticker ?? "", row.Quantity, IsKnown(row.Ticker) ? edit.Tickers[NewPortfolios.Normalize(row.Ticker)].Kind : row.Kind))
+                .ToArray(),
+            cash);
+        problems = [.. HoldingEdits.Problems(plan, edit)];
+        if (problems.Count > 0)
+        {
+            return;
+        }
+
+        saving = true;
+        try
+        {
+            await Lease.EditHoldingsAsync(plan, CancellationToken.None);
+            edit = null;
+        }
+        catch (LedgerWriteException exception)
+        {
+            problems = [exception.Message];
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    /// <summary>A row of the holdings being edited.</summary>
+    private sealed class HoldingRow
+    {
+        public string? Ticker { get; set; }
+
+        public AssetType Kind { get; set; } = AssetType.Equity;
+
+        public decimal Quantity { get; set; }
+
+        /// <summary>Whether the account holds it now (its ticker can't be changed, only its shares).</summary>
+        public bool IsHeld { get; init; }
+    }
 
     /// <summary>"1 share", "1,052 shares".</summary>
     private static string Shares(decimal quantity) => $"{quantity.ToString("#,##0", English)} {(quantity == 1m ? "share" : "shares")}";

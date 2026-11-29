@@ -1,0 +1,64 @@
+@page "/compliance"
+@attribute [Authorize]
+@layout TangentAtlas.Web.Components.Layout.AppLayout
+@inherits LedgerPage
+@using AtlasLedger.Model
+@* Compliance, first pass (founder, November 28): everything the ledger's rules have raised, errors first, then warnings,
+   then information.  Each is its plain sentence, the particulars under it, and what it's about (opening its page).  Each
+   goes away by itself when its rule is satisfied again. *@
+<PageTitle>Compliance · Tangent Atlas</PageTitle>
+<SectionContent SectionName="app-title"><Breadcrumb Current="Compliance" /></SectionContent>
+
+@{ var alerts = Ledger?.AllAlerts ?? []; }
+<div class="ta-dashboard-main ta-compliance">
+    @if (LedgerProblem is not null)
+    {
+        <div class="ta-status" role="status"><span class="ta-chip ta-chip-warning">Ledger</span><span>@LedgerProblem</span></div>
+    }
+
+    @if (alerts.Count == 0)
+    {
+        <section class="ta-card">
+            <p class="ta-compliance-clear">Nothing needs your attention.</p>
+        </section>
+    }
+
+    @foreach (var group in alerts.GroupBy(alert => alert.Severity))
+    {
+        <section class="ta-card" aria-labelledby="@($"compliance-{group.Key}")">
+            <h2 id="@($"compliance-{group.Key}")" class="ta-card-title">@Title(group.Key)</h2>
+            <ul class="ta-compliance-list">
+                @foreach (var alert in group)
+                {
+                    <li @key="alert.AlertId" class="ta-compliance-item">
+                        <SeverityIcon Severity="alert.Severity" />
+                        <div class="ta-compliance-text">
+                            <span class="ta-compliance-message">@alert.Message</span>
+                            @if (alert.Detail is { Length: > 0 } detail)
+                            {
+                                <span class="ta-compliance-detail">@detail</span>
+                            }
+                            @if (alert.Href is { } href)
+                            {
+                                <a class="ta-compliance-subject" href="@href">@alert.Subject</a>
+                            }
+                            else
+                            {
+                                <span class="ta-compliance-subject">@alert.Subject</span>
+                            }
+                        </div>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+</div>
+
+@code {
+    private static string Title(AlertSeverity severity) => severity switch
+    {
+        AlertSeverity.Error => "Errors",
+        AlertSeverity.Warning => "Warnings",
+        _ => "Information",
+    };
+}

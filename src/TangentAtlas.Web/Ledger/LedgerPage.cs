@@ -38,6 +38,9 @@ public abstract class LedgerPage : ComponentBase, IDisposable
 
     protected IReadOnlyList<AccountView> LedgerAccounts => Ledger?.Accounts ?? [];
 
+    /// <summary>The page's hold on the person's live ledger, for writing to it; null without one.</summary>
+    protected LiveLedgerLease? Lease => lease;
+
     protected override async Task OnInitializedAsync()
     {
         if (AuthenticationState is null)
@@ -92,6 +95,7 @@ public abstract class LedgerPage : ComponentBase, IDisposable
 
     public void Dispose()
     {
+        OnDisposing();
         if (lease is not null)
         {
             lease.Changed -= OnLedgerChanged;
@@ -100,6 +104,11 @@ public abstract class LedgerPage : ComponentBase, IDisposable
         }
 
         GC.SuppressFinalize(this);
+    }
+
+    /// <summary>What a page lets go of when it closes, besides the ledger.</summary>
+    protected virtual void OnDisposing()
+    {
     }
 
     private void OnLedgerChanged() => _ = InvokeAsync(() =>
@@ -112,7 +121,8 @@ public abstract class LedgerPage : ComponentBase, IDisposable
         }
     });
 
-    protected static string Money(decimal? value, int places = 0) => value is { } number ? number.ToString(places == 0 ? "C0" : "C2", English) : "—";
+    /// <summary>An amount in a currency: "$1,006,500" in dollars or Play Money, "1,006,500 EUR" in any other; a dash for none.</summary>
+    protected static string Money(decimal? value, string currency, int places = 0) => Currencies.Format(value, currency, places);
 
     protected static string Percent(decimal? value) => value is { } number ? number.ToString("P2", English) : "—";
 

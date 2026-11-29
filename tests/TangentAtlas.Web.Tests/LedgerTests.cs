@@ -16,7 +16,7 @@ namespace TangentAtlas.Web.Tests;
 /// <summary>The site connected to a ledger: sign-in returns a code; the signed-in page reads the ledger as the person.</summary>
 public class LedgerSiteFactory : ConfiguredSiteFactory
 {
-    public const string Scope = "api://99999999-8888-7777-6666-555555555555/Ledger.Read";
+    public const string Scope = "api://99999999-8888-7777-6666-555555555555/Ledger.Read api://99999999-8888-7777-6666-555555555555/Ledger.Write";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -92,7 +92,7 @@ public class SignedInLedgerSiteFactory : LedgerSiteFactory
     private sealed class StandInTokens : ITokenAcquisition
     {
         public Task<string> GetAccessTokenForUserAsync(IEnumerable<string> scopes, string? authenticationScheme, string? tenantId = null, string? userFlow = null, ClaimsPrincipal? user = null, TokenAcquisitionOptions? tokenAcquisitionOptions = null) =>
-            Task.FromResult(scopes.SequenceEqual([Scope]) && authenticationScheme == "OpenIdConnect" ? "the-persons-token" : "wrong-scope-or-scheme");
+            Task.FromResult(scopes.SequenceEqual(Scope.Split(' ')) && authenticationScheme == "OpenIdConnect" ? "the-persons-token" : "wrong-scope-or-scheme");
 
         public Task<Microsoft.Identity.Client.AuthenticationResult> GetAuthenticationResultForUserAsync(IEnumerable<string> scopes, string? authenticationScheme, string? tenantId = null, string? userFlow = null, ClaimsPrincipal? user = null, TokenAcquisitionOptions? tokenAcquisitionOptions = null) =>
             throw new NotSupportedException();
@@ -125,7 +125,7 @@ public sealed class StandInLedger : HttpMessageHandler
     public const string Aapl = "a392f7e0-339b-83d7-b1ff-bf8b60012fb7";
     private const string Msft = "b392f7e0-339b-83d7-b1ff-bf8b60012fb7";
     private const string Dollar = "c392f7e0-339b-83d7-b1ff-bf8b60012fb7";
-    private const string Broker = "d392f7e0-339b-83d7-b1ff-bf8b60012fb7";
+    public const string Broker = "d392f7e0-339b-83d7-b1ff-bf8b60012fb7";
     private const string Model = "e392f7e0-339b-83d7-b1ff-bf8b60012fb7";
 
     public const string OtherTenant = "0f0f0f0f-0000-0000-0000-00000000000a";
@@ -153,6 +153,21 @@ public sealed class StandInLedger : HttpMessageHandler
     public Exception? TenantsFailWith { get; set; }
 
     public List<string> Requests { get; } = [];
+
+    /// <summary>How many times the market history was asked for.</summary>
+    public int MarketRequests { get; set; }
+
+    /// <summary>What the website wrote, in order: each POST's path and body.</summary>
+    public List<(string Path, string Body)> Writes { get; } = [];
+
+    /// <summary>The person's user key in the Joe 10's tenant.</summary>
+    public const string MyUserId = "5a000000-0000-0000-0000-0000000000a1";
+
+    /// <summary>Whether the person has starred the Joe 10 portfolio.</summary>
+    public bool IsStarred { get; set; } = true;
+
+    /// <summary>Whether the ledger has measured the Joe 10 portfolio yet (its statistics exist after its first close).</summary>
+    public bool IsPortfolioMeasured { get; set; } = true;
 
     /// <summary>Wakes the waiting long polls, as a commit would (they answer with whatever is now true).</summary>
     public void Wake()
@@ -194,6 +209,11 @@ public sealed class StandInLedger : HttpMessageHandler
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
         }
 
+        if (request.Method == HttpMethod.Post)
+        {
+            return await WriteAsync(request, cancellationToken);
+        }
+
         if (request.RequestUri.AbsolutePath == "/v1/me/tenants")
         {
             if (TenantsFailWith is { } failure)
@@ -202,6 +222,63 @@ public sealed class StandInLedger : HttpMessageHandler
             }
 
             return Ok(!IsMember ? "[]" : AlsoInAnotherTenant ? $"[\"{OtherTenant}\",\"{Tenant}\"]" : $"[\"{Tenant}\"]");
+        }
+
+        // Who the person is in a tenant: their own user key (in the Joe 10's tenant only; elsewhere they have no favorites).
+        var me = System.Text.RegularExpressions.Regex.Match(request.RequestUri.AbsolutePath, "^/v1/tenants/([0-9a-f-]{36})/me$");
+        if (me.Success)
+        {
+            return me.Groups[1].Value == Tenant ? Ok($"{{\"userId\":\"{MyUserId}\"}}") : new HttpResponseMessage(HttpStatusCode.NotFound);
+        }
+
+        // The US list: a few securities, searched by ticker or name, or looked up by ticker.
+        var securities = System.Text.RegularExpressions.Regex.Match(request.RequestUri.AbsolutePath, "^/v1/tenants/([0-9a-f-]{36})/securities$");
+        if (securities.Success)
+        {
+            var listed = new[]
+            {
+                new { code = "MSFT", name = "Microsoft Corporation", assetType = "Equity", exchange = "NASDAQ", currency = "USD" },
+                new { code = "AAPL", name = "Apple Inc", assetType = "Equity", exchange = "NASDAQ", currency = "USD" },
+                new { code = "ABNB", name = "Airbnb Inc", assetType = "Equity", exchange = "NASDAQ", currency = "USD" },
+                new { code = "SPY", name = "SPDR S&P 500 ETF Trust", assetType = "Fund", exchange = "NYSE ARCA", currency = "USD" },
+            };
+            var parameters = System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query);
+            var codes = (parameters["codes"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+            var q = (parameters["q"] ?? "").Trim();
+            var found = codes.Length > 0
+                ? listed.Where(security => codes.Contains(security.code, StringComparer.OrdinalIgnoreCase))
+                : listed.Where(security => q.Length > 0 && (security.code.StartsWith(q, StringComparison.OrdinalIgnoreCase) || security.name.Contains(q, StringComparison.OrdinalIgnoreCase)));
+            return Ok(JsonSerializer.Serialize(found.ToArray(), Json));
+        }
+
+        // Market history: five years and a quarter of weekday closes for any ticker but NOPE, and the risk-free rate.
+        var market = System.Text.RegularExpressions.Regex.Match(request.RequestUri.AbsolutePath, "^/v1/tenants/([0-9a-f-]{36})/market/history$");
+        if (market.Success)
+        {
+            lock (Requests)
+            {
+                MarketRequests++;
+            }
+
+            var asked = System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query)["tickers"]!.Split(',');
+            var through = new DateOnly(2026, 11, 20);
+            var from = through.AddYears(-5).AddMonths(-3);
+            var days = Enumerable.Range(0, through.DayNumber - from.DayNumber + 1).Select(from.AddDays).Where(day => day.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)).ToArray();
+            var answer = new
+            {
+                from,
+                through,
+                tickers = asked.Where(ticker => ticker != "NOPE").Select(ticker => new
+                {
+                    ticker,
+                    closes = days.Select((day, index) => new { date = day, close = 400m + (index % 7) - (index % 3) + (index / 50m) }),
+                    dividends = Array.Empty<object>(),
+                    splits = Array.Empty<object>(),
+                }),
+                riskFreeRates = new[] { new { date = from, rate = 0.04m } },
+                missing = asked.Where(ticker => ticker == "NOPE").ToDictionary(ticker => ticker, _ => "Its history couldn't be had from the market data vendor."),
+            };
+            return Ok(JsonSerializer.Serialize(answer, Json));
         }
 
         var match = System.Text.RegularExpressions.Regex.Match(request.RequestUri.AbsolutePath, "^/v1/tenants/([0-9a-f-]{36})/changes$");
@@ -220,7 +297,7 @@ public sealed class StandInLedger : HttpMessageHandler
         var since = long.Parse(query["since"] ?? "0", System.Globalization.CultureInfo.InvariantCulture);
         if (since == 0 || query["epoch"] != Epoch.ToString())
         {
-            return Ok(JsonSerializer.Serialize(new LedgerSyncResponse { Epoch = Epoch, Through = sequence, Reset = true, Tables = Snapshot(tenantId) }, Json));
+            return Ok(JsonSerializer.Serialize(new LedgerSyncResponse { Epoch = Epoch, Through = sequence, Reset = true, Tables = Only(Snapshot(tenantId), query["tables"]) }, Json));
         }
 
         var waitUntil = DateTimeOffset.UtcNow.AddSeconds(int.Parse(query["wait"] ?? "0", System.Globalization.CultureInfo.InvariantCulture));
@@ -234,10 +311,13 @@ public sealed class StandInLedger : HttpMessageHandler
 
             lock (gate)
             {
-                var latest = published.LastOrDefault(item => item.Sequence > since && item.TenantId == tenantId);
-                if (latest.Changes is not null || DateTimeOffset.UtcNow >= waitUntil)
+                // The changes go out in order, one commit per answer, as the ledger's would: answering with only the latest
+                // would skip an earlier commit when two land between polls (a new portfolio's rows, then its deposit), and the
+                // replica would get the deposit's flow for an account it never received.
+                var first = published.FirstOrDefault(item => item.Sequence > since && item.TenantId == tenantId);
+                if (first.Changes is not null || DateTimeOffset.UtcNow >= waitUntil)
                 {
-                    return Ok(JsonSerializer.Serialize(new LedgerSyncResponse { Epoch = Epoch, Through = sequence, Tables = latest.Changes ?? new() }, Json));
+                    return Ok(JsonSerializer.Serialize(new LedgerSyncResponse { Epoch = Epoch, Through = first.Changes is null ? sequence : first.Sequence, Tables = Only(first.Changes ?? new(), query["tables"]) }, Json));
                 }
 
                 changed = next.Task;
@@ -246,6 +326,71 @@ public sealed class StandInLedger : HttpMessageHandler
             await Task.WhenAny(changed, Task.Delay(waitUntil - DateTimeOffset.UtcNow, cancellationToken));
             cancellationToken.ThrowIfCancellationRequested();
         }
+    }
+
+    /// <summary>
+    /// Takes a write as the ledger would from a member with Ledger.Write: a batch of inserted rows (the tree's and the
+    /// model's tables come back by the sync), or a transaction (a deposit: its account's net contributions come back).
+    /// </summary>
+    private async Task<HttpResponseMessage> WriteAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+        lock (Writes)
+        {
+            Writes.Add((request.RequestUri!.AbsolutePath, body));
+        }
+
+        var match = System.Text.RegularExpressions.Regex.Match(request.RequestUri!.AbsolutePath, "^/v1/tenants/([0-9a-f-]{36})/(batch|events)$");
+        if (!match.Success || match.Groups[1].Value != Tenant)
+        {
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }
+
+        var tenantId = Guid.Parse(Tenant);
+        using var document = JsonDocument.Parse(body);
+        if (match.Groups[2].Value == "events")
+        {
+            // A deposit or a balance comes back as its account's net contributions in the deposit's currency (dollars for the
+            // household's dollar, Play Money for any other: the site creates only Play Money); other events (transfers of
+            // securities) are taken without changing what the person sees.
+            var transaction = JsonSerializer.Deserialize<TransactionMessage>(body, EventMessages.Options)!;
+            if (transaction.Events.FirstOrDefault(message => message.EventType == EventType.CashMovement) is { } message)
+            {
+                var deposit = JsonSerializer.Deserialize<CashMovementEvent>(message.Payload.GetRawText(), Json)!;
+                var currency = deposit.Items.All(item => item.AssetId == Guid.Parse(Dollar)) ? "USD" : "PMD";
+                Publish(tenantId, new LedgerSyncChanges { AccountFlow = Rows(new AccountFlowDto { AccountId = deposit.AccountId, Currency = currency, NetContributions = deposit.Items.Sum(item => item.Amount ?? 0m) }) });
+            }
+
+            return Ok(JsonSerializer.Serialize(new TransactionResult(transaction.TransactionId, TransactionStatus.Committed, sequence, []), EventMessages.Options));
+        }
+
+        T[] Of<T>(string table) => [.. document.RootElement.GetProperty("operations").EnumerateArray()
+            .Where(operation => operation.GetProperty("table").GetString() == table && operation.GetProperty("action").GetString() != "Delete")
+            .Select(operation => operation.GetProperty("row").Deserialize<T>(Json)!)];
+
+        // A delete names its row by key (the site deletes favorites, restrictions and a chart's members): it comes back as the
+        // row deleted.
+        T[] Deleted<T>(string table) => [.. document.RootElement.GetProperty("operations").EnumerateArray()
+            .Where(operation => operation.GetProperty("table").GetString() == table && operation.GetProperty("action").GetString() == "Delete")
+            .Select(operation => operation.GetProperty("key").Deserialize<T>(Json)!)];
+        var unstarred = Deleted<FavoriteDto>("Favorite");
+        Publish(tenantId, new LedgerSyncChanges
+        {
+            Node = Rows(Of<NodeDto>("Node")),
+            Model = Rows(Of<ModelDto>("Model")),
+            Weight = Rows(Of<WeightDto>("Weight")),
+            Portfolio = Rows(Of<PortfolioDto>("Portfolio")),
+            Account = Rows(Of<AccountDto>("Account")),
+            Edge = Rows(Of<EdgeDto>("Edge")),
+            Favorite = new() { Rows = Of<FavoriteDto>("Favorite"), Deleted = unstarred },
+            Restriction = new() { Rows = Of<RestrictionDto>("Restriction"), Deleted = Deleted<RestrictionDto>("Restriction") },
+            Chart = new() { Rows = Of<ChartDto>("Chart") },
+            Alert = new() { Rows = Of<AlertDto>("Alert") },
+            ChartMember = new() { Rows = Of<ChartMemberDto>("ChartMember"), Deleted = Deleted<ChartMemberDto>("ChartMember") },
+            Symbol = Rows(Of<SymbolDto>("Symbol")),
+            Asset = Rows(Of<AssetDto>("Asset")),
+        });
+        return Ok("[]");
     }
 
     private static HttpResponseMessage Ok(string json) =>
@@ -260,38 +405,78 @@ public sealed class StandInLedger : HttpMessageHandler
 
     private static LedgerSyncTable<T> Rows<T>(params T[] rows) => new() { Rows = rows };
 
-    private static LedgerSyncChanges Snapshot(Guid tenantId)
+    /// <summary>
+    /// Only the tables the sync asked for, as the ledger answers: a table the website doesn't ask for never reaches its
+    /// Replica (a write to it would be waited for in vain), so the stand-in mustn't send it either.
+    /// </summary>
+    private static LedgerSyncChanges Only(LedgerSyncChanges changes, string? tables)
+    {
+        if (tables is null)
+        {
+            return changes;
+        }
+
+        var asked = tables.Split(',').ToHashSet(StringComparer.Ordinal);
+        var only = new LedgerSyncChanges();
+        foreach (var property in typeof(LedgerSyncChanges).GetProperties().Where(property => property.CanWrite && asked.Contains(property.Name)))
+        {
+            property.SetValue(only, property.GetValue(changes));
+        }
+
+        return only;
+    }
+
+    private LedgerSyncChanges Snapshot(Guid tenantId)
     {
         if (tenantId == Guid.Parse(OtherTenant))
         {
             return new LedgerSyncChanges
             {
                 Node = Rows(new NodeDto { NodeId = Guid.Parse(OtherAccount), DisplayName = "Smith Trust", FullName = "Smith Trust", NodeType = NodeType.Account }),
-                Account = Rows(new AccountDto { AccountId = Guid.Parse(OtherAccount), AccountType = AccountType.Brokerage, AccountRole = AccountRole.ManagedAccount, Currency = "USD" }),
+                Account = Rows(new AccountDto { AccountId = Guid.Parse(OtherAccount), AccountType = AccountType.Brokerage }),
             };
         }
 
         var close = DateTimeOffset.Parse("2026-11-13T21:35:00Z", System.Globalization.CultureInfo.InvariantCulture);
         var (account, aapl, msft, dollar, broker, model) = (Guid.Parse(Account), Guid.Parse(Aapl), Guid.Parse(Msft), Guid.Parse(Dollar), Guid.Parse(Broker), Guid.Parse(Model));
+
+        // The household holds the Joe 10 portfolio, whose model governs the account in it.
+        var (household, portfolio) = (Guid.Parse("4a6f6531-3020-7061-7065-7200000000a1"), Guid.Parse("4a6f6531-3020-7061-7065-7200000000a2"));
         return new LedgerSyncChanges
         {
             CurrencyRate = Rows(new CurrencyRateDto { FromCurrency = "USD", ToCurrency = "USD", Rate = 1m }),
-            Institution = Rows(new InstitutionDto { InstitutionId = broker, Name = "Tangent Atlas Paper Brokerage", Source = EventSource.Simulator }),
+            Institution = Rows(new InstitutionDto { InstitutionId = broker, Name = "Play Money Brokerage", Source = EventSource.Simulator }),
             Model = Rows(new ModelDto { ModelId = model, Name = "Joe 10", Band = 0.05m }),
             Node = Rows(
-                new NodeDto { NodeId = account, DisplayName = "Joe 10", FullName = "Joe 10 paper account", NodeType = NodeType.Account },
+                new NodeDto { NodeId = household, DisplayName = "Household", FullName = "Household", NodeType = NodeType.Household },
+                new NodeDto { NodeId = portfolio, DisplayName = "Joe 10", FullName = "Joe 10", NodeType = NodeType.Portfolio },
+                new NodeDto { NodeId = account, DisplayName = "Play Money", FullName = "Joe 10's Play Money account", NodeType = NodeType.Account },
                 new NodeDto { NodeId = aapl, DisplayName = "Apple", FullName = "Apple Inc.", NodeType = NodeType.Asset },
                 new NodeDto { NodeId = msft, DisplayName = "Microsoft", FullName = "Microsoft Corporation", NodeType = NodeType.Asset },
-                new NodeDto { NodeId = dollar, DisplayName = "US dollar", FullName = "United States dollar", NodeType = NodeType.Asset }),
-            Account = Rows(new AccountDto { AccountId = account, AccountType = AccountType.Brokerage, AccountRole = AccountRole.ManagedAccount, Currency = "USD", ExternalAccountId = "PAPER-100010", InstitutionId = broker, ModelId = model }),
+                new NodeDto { NodeId = dollar, DisplayName = "USD", FullName = "US Dollar", NodeType = NodeType.Asset }),
+            Account = Rows(new AccountDto { AccountId = account, AccountType = AccountType.Brokerage, ExternalAccountId = "PAPER-100010", InstitutionId = broker }),
+            Portfolio = Rows(new PortfolioDto { PortfolioId = portfolio, ModelId = model }),
+            Edge = Rows(
+                new EdgeDto { ChildNodeId = portfolio, ParentNodeId = household, Position = 0, Since = new DateOnly(2026, 10, 15) },
+                new EdgeDto { ChildNodeId = account, ParentNodeId = portfolio, Position = 0, Since = new DateOnly(2026, 10, 15) }),
             AccountDay = Rows(
-                new AccountDayDto { AccountId = account, Date = new DateOnly(2026, 10, 15), Value = 999_978.82m, Flow = 1_000_000m },
-                new AccountDayDto { AccountId = account, Date = new DateOnly(2026, 10, 16), Value = 990_730.22m, Flow = 0m, Return = -0.0092m },
-                new AccountDayDto { AccountId = account, Date = new DateOnly(2026, 11, 13), Value = 1_048_545.32m, Flow = 0m, Return = -0.0045m }),
-            AccountFlow = Rows(new AccountFlowDto { AccountId = account, NetContributions = 1_000_000m }),
+                new AccountDayDto { AccountId = account, Currency = "USD", Date = new DateOnly(2026, 10, 15), Value = 999_978.82m, Flow = 1_000_000m },
+                new AccountDayDto { AccountId = account, Currency = "USD", Date = new DateOnly(2026, 10, 16), Value = 990_730.22m, Flow = 0m, Return = -0.0092m },
+                new AccountDayDto { AccountId = account, Currency = "USD", Date = new DateOnly(2026, 11, 13), Value = 1_048_545.32m, Flow = 0m, Return = -0.0045m }),
+            AccountFlow = Rows(new AccountFlowDto { AccountId = account, NetContributions = 1_000_000m, Currency = "USD" }),
+            Favorite = Rows<FavoriteDto>(IsStarred ? [new FavoriteDto { UserId = Guid.Parse(MyUserId), NodeId = portfolio, Position = 0 }, new FavoriteDto { UserId = Guid.NewGuid(), NodeId = portfolio, Position = 0 }] : [new FavoriteDto { UserId = Guid.NewGuid(), NodeId = portfolio, Position = 0 }]),
+            Restriction = Rows(new RestrictionDto { PortfolioId = portfolio, Scheme = "Ticker", Code = "META" }),
+            PortfolioDay = Rows(
+                new PortfolioDayDto { PortfolioId = portfolio, Currency = "USD", Date = new DateOnly(2026, 10, 15), Value = 999_978.82m, Flow = 1_000_000m },
+                new PortfolioDayDto { PortfolioId = portfolio, Currency = "USD", Date = new DateOnly(2026, 11, 13), Value = 1_048_545.32m, Flow = 0m, Return = -0.0045m }),
+            PortfolioStatistic = IsPortfolioMeasured ? Rows(new PortfolioStatisticDto
+            {
+                PortfolioId = portfolio, Currency = "USD", From = new DateOnly(2026, 10, 15), Through = new DateOnly(2026, 11, 13), Value = 1_048_545.32m, NetFlows = 1_000_000m, Returns = 21,
+                TotalReturn = 0.048568m, AnnualizedReturn = 0.766676m, Volatility = 0.255758m, SharpeRatio = 2.187468m, MaximumDrawdown = 0.04146m, IsRanked = true,
+            }) : Rows(new PortfolioStatisticDto { PortfolioId = portfolio, Currency = "USD", NetFlows = 0m }),   // as the ledger writes it before its first measured close
             AccountStatistic = Rows(new AccountStatisticDto
             {
-                AccountId = account, From = new DateOnly(2026, 10, 15), Through = new DateOnly(2026, 11, 13), Value = 1_048_545.32m, NetFlows = 1_000_000m, Returns = 21,
+                AccountId = account, Currency = "USD", From = new DateOnly(2026, 10, 15), Through = new DateOnly(2026, 11, 13), Value = 1_048_545.32m, NetFlows = 1_000_000m, Returns = 21,
                 TotalReturn = 0.048568m, AnnualizedReturn = 0.766676m, Volatility = 0.255758m, SharpeRatio = 2.187468m, MaximumDrawdown = 0.04146m, IsRanked = true,
             }),
             Asset = Rows(
@@ -307,19 +492,19 @@ public sealed class StandInLedger : HttpMessageHandler
                 Holding(account, msft, AssetType.Equity, 1100m),
                 Holding(account, dollar, AssetType.Cash, 127_656.12m)),
             Symbol = Rows(
-                new SymbolDto { Scheme = "Ticker", Code = "AAPL", NodeId = aapl },
-                new SymbolDto { Scheme = "Ticker", Code = "MSFT", NodeId = msft },
-                new SymbolDto { Scheme = "Currency", Code = "USD", NodeId = dollar }),
+                new SymbolDto { Scheme = "Ticker", Code = "AAPL", Currency = "USD", NodeId = aapl },
+                new SymbolDto { Scheme = "Ticker", Code = "MSFT", Currency = "USD", NodeId = msft },
+                new SymbolDto { Scheme = "Currency", Code = "USD", Currency = "USD", NodeId = dollar }),
             Weight = Rows(
                 new WeightDto { ModelId = model, AssetId = aapl, Fraction = 0.36m },
                 new WeightDto { ModelId = model, AssetId = msft, Fraction = 0.54m }),
         };
     }
 
-    public static PositionDto Holding(Guid account, Guid asset, AssetType type, decimal quantity) => new()
+    public static PositionDto Holding(Guid account, Guid asset, AssetType type, decimal quantity, string currency = "USD") => new()
     {
         AccountId = account, AssetId = asset, AssetType = type, Quantity = quantity, QuantityFactor = 1m, PriceFactor = 1m,
-        AccountCurrency = "USD", QuoteCurrency = "USD", LastEffectiveTime = DateTimeOffset.Parse("2026-11-13T21:00:00Z", System.Globalization.CultureInfo.InvariantCulture),
+        QuoteCurrency = currency, LastEffectiveTime = DateTimeOffset.Parse("2026-11-13T21:00:00Z", System.Globalization.CultureInfo.InvariantCulture),
     };
 }
 
@@ -328,7 +513,7 @@ public class LedgerSignInTests(LedgerSiteFactory factory) : IClassFixture<Ledger
     private readonly HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
     [Fact]
-    public async Task SignInAsksForACodeAndThePersonsLedgerReadPermission()
+    public async Task SignInAsksForACodeAndThePersonsLedgerPermissions()
     {
         var response = await client.GetAsync("/account/signin", TestContext.Current.CancellationToken);
 
@@ -339,9 +524,8 @@ public class LedgerSignInTests(LedgerSiteFactory factory) : IClassFixture<Ledger
         Assert.Contains("response_type=code", location);
         Assert.Contains("offline_access", location);
         Assert.Contains("email", location);
-        Assert.Contains(LedgerSiteFactory.Scope, location);
+        Assert.All(LedgerSiteFactory.Scope.Split(' '), scope => Assert.Contains(scope, location));   // to read and to write
         Assert.Contains("code_challenge=", location);   // PKCE
-        Assert.DoesNotContain("Ledger.Write", location);
     }
 
     /// <summary>
@@ -385,22 +569,92 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
     private readonly HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
     [Fact]
-    public async Task TheDashboardGroupsTheAccountsAndTotalsWhatThePersonOwns()
+    public async Task TheDashboardShowsMembersAndACardForEachStarredPortfolio()
     {
         factory.Ledger.IsMember = true;
         var html = WebUtility.HtmlDecode(await client.GetStringAsync("/dashboard", TestContext.Current.CancellationToken));
 
-        Assert.Contains("All accounts", html);
-        Assert.Contains("$1,048,545.32", html);                       // the investments group, and all accounts
-        Assert.Contains("Linking: coming soon", html);                // banking, assets, liabilities
-        Assert.Contains($"href=\"accounts/{StandInLedger.Account}\"", html);
-        Assert.Contains("href=\"investments\"", html);
-        Assert.DoesNotContain("Net worth", html);                     // its chart is gone for now
+        // Members: the household's top level (the household itself is never shown), each row its kind, name and value, and
+        // its star; the name opens its page.
+        Assert.Matches(@"ta-members[\s\S]*?<h2 id=""members-heading"" class=""ta-card-title"">Members</h2>", html);
+        Assert.Matches(@"href=""portfolios/4a6f6531-3020-7061-7065-7200000000a2"">\s*<span class=""ta-member-kind""><svg class=""ta-icon ta-node-icon""[^>]*aria-label=""Portfolio""[\s\S]*?</svg></span>\s*<span class=""ta-member-name"" title=""Joe 10"">Joe 10</span>\s*<span class=""ta-member-value"">\$1,048,545\.32</span>", html);
+        Assert.Matches(@"class=""ta-member-star"" aria-pressed=""true""\s+aria-label=""Unstar Joe 10""", html);
+        Assert.DoesNotContain(">Household<", html);
+
+        // "+ New" asks for a portfolio or an account (New account then asks where it is); each row has its trash can, a
+        // portfolio's only when it is empty.
+        // "+ New": the short names with their icons, no descriptions (founder, November 28).
+        Assert.Matches(@"href=""portfolios/new""><svg class=""ta-icon ""[\s\S]*?</svg>Portfolio</a>", html);
+        Assert.Matches(@"href=""accounts/new""><svg class=""ta-icon ""[\s\S]*?</svg>Account</a>", html);
+        Assert.Matches(@"href=""charts/new""><svg class=""ta-icon ""[\s\S]*?</svg>Chart</a>", html);
+        Assert.DoesNotContain("Updated ", html);   // no "Updated …" line under Members
+        Assert.Matches(@"<span class=""ta-member-tools""><button type=""button"" class=""ta-member-star""[^>]*aria-label=""Unstar Joe 10""[\s\S]*?<summary class=""ta-item-menu-button"" aria-label=""Actions for Joe 10""", html);   // the star, then the ⋯ menu
+
+        // The card of the starred portfolio (the person's own favorite; another user's is not theirs), in Ken's layout, its
+        // bar by asset class in whole percent.
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "ta-portfolio-card\""));
+        Assert.Contains("aria-label=\"Joe 10: Stocks 88%, Cash 12%\"", html);
+        Assert.DoesNotContain("Since October 15, 2026", html);   // no "since" line (founder, November 27)
+        Assert.Contains("class=\"ta-holdings-name ta-card-link\" href=\"portfolios/4a6f6531-3020-7061-7065-7200000000a2\"", html);   // the whole card opens it
+        Assert.Matches(@"Return</span><span class=""ta-plan-value"">4\.9%", html);   // under a year: not annualized
+        Assert.Matches(@"Sharpe ratio</span><span class=""ta-plan-value"">2\.19", html);
+        Assert.Matches(@"Worst drop</span><span class=""ta-plan-value"">−4\.1%", html);
+        Assert.Matches(@"\$1,000,000 grew to</span><span class=""ta-plan-value"">\$1,049k", html);
+
+        // Gone for now: the status bar, the greeting, the accounts grouped by type, the tree.
+        Assert.DoesNotContain("ta-status-bar", html);
+        Assert.DoesNotContain("Hello,", html);
+        Assert.DoesNotContain("Linking: coming soon", html);
+        Assert.DoesNotContain("ta-tree-portfolio", html);
+    }
+
+    [Fact]
+    public async Task ThePortfolioPageIsTheWorkspace()
+    {
+        factory.Ledger.IsMember = true;
+        var html = WebUtility.HtmlDecode(await client.GetStringAsync("/portfolios/4a6f6531-3020-7061-7065-7200000000a2", TestContext.Current.CancellationToken));
+
+        Assert.Contains("<ol><li><a href=\"dashboard\">Dashboard</a></li><li aria-current=\"page\">Joe 10</li></ol>", html);   // the trail, no value
+
+        // Members, as on the dashboard: its account, opening the account's page, valued to the dollar, with its star (founder,
+        // November 28: any member can be starred); "+ New" offers a chart too.
+        Assert.Matches(@"href=""accounts/" + StandInLedger.Account + @""" title=""Play Money Brokerage"">\s*<span class=""ta-member-kind""><svg class=""ta-icon ta-node-icon""[^>]*aria-label=""Account""[\s\S]*?</svg></span>\s*<span class=""ta-member-name"">Play Money ••0010</span>\s*<span class=""ta-member-value"">\$1,048,545</span>", html);
+        Assert.Contains("aria-label=\"Star Play Money ••0010\"", html);
+        Assert.Contains("href=\"portfolios/new?parent=4a6f6531-3020-7061-7065-7200000000a2\"", html);
+        Assert.Contains("href=\"charts/new?parent=4a6f6531-3020-7061-7065-7200000000a2\"", html);
+        Assert.Contains($"href=\"accounts/new?portfolio=4a6f6531-3020-7061-7065-7200000000a2\"", html);
+
+        // Managed as: its model, its cash rule and its restricted list; Commit Changes, disabled until something changes.
+        Assert.Matches(@"<option selected="""">Fixed percents</option>|<option selected>Fixed percents</option>", html);
+        Assert.Contains("<dt>Model</dt><dd>Joe 10</dd>", html);
+        Assert.Contains("<dt>Restricted list</dt><dd><span>META</span></dd>", html);
+
+        // META, restricted and not held: a dead tile in Stocks (worth nothing, so last by value); its ⋯ menu offers only
+        // Unrestrict (founder, November 28: Restrict and Unrestrict, one or the other; no removing, no dragging).
+        Assert.Matches(@"class=""ta-holding-tile ta-line-restricted""[^>]*>[\s\S]*?ta-holding-symbol"">META</div>\s*<div class=""ta-holding-shares"">Restricted</div>", html);
+        Assert.Matches(@"Actions for META[\s\S]*?</svg>Unrestrict</button>\s*</div>", html);
+        Assert.Contains("<summary class=\"ta-item-menu-button\" aria-label=\"Actions for MSFT\"", html);
+        Assert.DoesNotContain("Show restricted", html);   // always shown, in the order chosen
+        Assert.Matches(@"class=""ta-btn ta-btn-primary ta-commit"" disabled", html);
+
+        // The search, then a tile for each asset class, cash first, each with its own view and sort.
+        Assert.Contains("id=\"security-search\"", html);
+        Assert.Matches(@"aria-label=""Cash""[\s\S]*aria-label=""Stocks""", html);
+        Assert.Contains("aria-label=\"Stocks view\"", html);
+        Assert.Contains("aria-label=\"Sort Stocks\"", html);
+        Assert.Matches(@"ta-holding-symbol"">MSFT</div>\s*<div class=""ta-holding-shares"">54%</div>", html);   // by value: MSFT first
+        Assert.Matches(@"Actions for MSFT[\s\S]*?</svg>Restrict</button>\s*</div>", html);   // Restrict only
+        Assert.DoesNotContain(">Remove</button>", html);
+        Assert.DoesNotContain("draggable=\"true\"", html);
+        Assert.DoesNotContain("Actions for USD", html);                             // cash is the remainder: it stays
+
+        // First, its card: its name, its value to the penny and its figures; no bar and no history (the tiles give its holdings).
+        Assert.Matches(@"ta-portfolio-card-worth"">\$1,048,545\.32</span>[\s\S]*Sharpe ratio[\s\S]*id=""security-search""", html);
         Assert.DoesNotContain("<polyline", html);
-        Assert.Contains("2.19", html);                                // the Sharpe ratio, in the investments card
-        // The status bar: the score of all investments (one account here, so its Sharpe ratio), under the top bar.
-        Assert.Matches(@"class=""ta-status-bar"" aria-label=""Score: All investments""[\s\S]*?ta-score-value"">2\.19</div>", html);
-        Assert.DoesNotContain("Your rules", html);
+        Assert.DoesNotContain("aria-label=\"Joe 10: Stocks 88%, Cash 12%\"", html);
+
+        var other = WebUtility.HtmlDecode(await client.GetStringAsync($"/portfolios/{Guid.NewGuid()}", TestContext.Current.CancellationToken));
+        Assert.Contains("Not one of your portfolios", other);
     }
 
     [Fact]
@@ -412,8 +666,9 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         {
             var html = WebUtility.HtmlDecode(await client.GetStringAsync("/dashboard", TestContext.Current.CancellationToken));
 
-            Assert.Contains("Smith Trust", html);
-            Assert.Contains($"href=\"accounts/{StandInLedger.Account}\"", html);   // the Joe 10, in the second tenant
+            // The other tenant's account is in no portfolio: a member at the top level.
+            Assert.Matches(@"<span class=""ta-member-kind""><svg class=""ta-icon ta-node-icon""[^>]*aria-label=""Account""[\s\S]*?</svg></span>\s*<span class=""ta-member-name"">Smith Trust</span>", html);
+            Assert.Contains($"href=\"portfolios/4a6f6531-3020-7061-7065-7200000000a2\"", html);   // the Joe 10, in the second tenant
             Assert.Contains("$1,048,545.32", html);
         }
         finally
@@ -429,7 +684,7 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         var html = WebUtility.HtmlDecode(await client.GetStringAsync("/investments", TestContext.Current.CancellationToken));
 
         Assert.Contains($"href=\"accounts/{StandInLedger.Account}\"", html);
-        Assert.Contains("Tangent Atlas Paper Brokerage · ••0010", html);
+        Assert.Contains("Play Money Brokerage · ••0010", html);
         Assert.Contains("$1,048,545", html);
         Assert.Contains("4.86%", html);
     }
@@ -501,10 +756,10 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         factory.Ledger.IsMember = true;
         var html = await client.GetStringAsync($"/accounts/{StandInLedger.Account}", TestContext.Current.CancellationToken);
 
-        Assert.Contains("Joe 10", html);
+        Assert.Contains("Play Money", html);
         Assert.DoesNotContain("Paper money", html);                // the name and the number's last four identify it
         Assert.Contains("Invested by the Joe 10 model.", html);
-        Assert.Matches(@"class=""ta-status-bar"" aria-label=""Score: Joe 10""[\s\S]*?ta-score-value"">2\.19</div>", html);
+        Assert.Matches(@"class=""ta-status-bar"" aria-label=""Score: Play Money""[\s\S]*?ta-score-value"">2\.19</div>", html);
         Assert.Contains("<polyline", html);        // the account's chart stays, last in its card
         Assert.Contains("$1,048,545", html);       // worth
         Assert.Contains("4.86%", html);            // total return
@@ -525,7 +780,7 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
 
         Assert.DoesNotContain("Your net worth", html);
         Assert.DoesNotContain("When the storm hits", html);
-        Assert.Contains("href=\"investments\"", html);
+        Assert.Contains("href=\"investments\"", html);   // in the menu
         Assert.Contains("Sign out", html);
     }
 
@@ -538,16 +793,68 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         Assert.Contains("Not one of your accounts", html);
         Assert.DoesNotContain("AAPL", html);
     }
+}
 
+/// <summary>
+/// A person who has starred nothing.  A site of its own: the site keeps each person's live ledger between requests, so a
+/// test that has already loaded a starred portfolio would show it here.
+/// </summary>
+public class NothingStarredTests(SignedInLedgerSiteFactory factory) : IClassFixture<SignedInLedgerSiteFactory>
+{
+    [Fact]
+    public async Task TheDashboardSaysWhereStarredPortfoliosGo()
+    {
+        factory.Ledger.IsMember = true;
+        factory.Ledger.IsStarred = false;
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var html = WebUtility.HtmlDecode(await client.GetStringAsync("/dashboard", TestContext.Current.CancellationToken));
+
+        Assert.DoesNotContain("ta-portfolio-card\"", html);
+        Assert.Matches(@"class=""ta-member-star"" aria-pressed=""false""\s+aria-label=""Star Joe 10""", html);
+        Assert.Contains("Star a member to show it here.", html);
+        Assert.Contains("href=\"portfolios/4a6f6531-3020-7061-7065-7200000000a2\"", html);   // still a member
+    }
+}
+
+/// <summary>
+/// A portfolio not measured yet.  A site of its own: a person's live ledger is kept between requests, so a test that
+/// changes the stand-in's rows needs a site no other test has loaded.
+/// </summary>
+public class UnmeasuredPortfolioTests(SignedInLedgerSiteFactory factory) : IClassFixture<SignedInLedgerSiteFactory>
+{
+    /// <summary>
+    /// Before the ledger has measured a portfolio (its first day), its card says what has been put in so far, from its
+    /// accounts, not $0.
+    /// </summary>
+    [Fact]
+    public async Task ACardBeforeItsFirstCloseSaysWhatWasPutIn()
+    {
+        factory.Ledger.IsMember = true;
+        factory.Ledger.IsStarred = true;
+        factory.Ledger.IsPortfolioMeasured = false;
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var html = WebUtility.HtmlDecode(await client.GetStringAsync("/portfolios/4a6f6531-3020-7061-7065-7200000000a2", TestContext.Current.CancellationToken));
+
+        Assert.DoesNotContain("Not measured yet", html);                    // the figures' dashes say so
+        Assert.DoesNotContain("<p class=\"ta-caption\">Since", html);
+        Assert.Matches(@"\$1,000,000 grew to</span><span class=""ta-plan-value"">\$1,049k", html);
+    }
+}
+
+/// <summary>
+/// A person who belongs to no tenant.  A site of its own, for the same reason as <see cref="NothingStarredTests"/>.
+/// </summary>
+public class NoTenantTests(SignedInLedgerSiteFactory factory) : IClassFixture<SignedInLedgerSiteFactory>
+{
     [Fact]
     public async Task APersonWithNoTenantSeesThePageAsBefore()
     {
         factory.Ledger.IsMember = false;
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         var html = await client.GetStringAsync("/dashboard", TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain("Paper money", html);
         Assert.Contains("Linking accounts is the next step to open.", html);
-        factory.Ledger.IsMember = true;
     }
 }
 
@@ -594,10 +901,10 @@ public class LiveLedgerTests(SignedInLedgerSiteFactory factory) : IClassFixture<
             var html = await client.GetStringAsync(page, TestContext.Current.CancellationToken);
 
             Assert.Contains("<!--Blazor:{\"type\":\"server\"", html);   // prerendered, then live over the circuit, frame and all
-            Assert.Contains("Joe 10", html);
+            Assert.Contains(page == "/dashboard" ? "Joe 10" : "Play Money", html);
         }
 
-        foreach (var page in new[] { "/", "/privacy", "/your-plan" })
+        foreach (var page in new[] { "/when-the-storm-hits", "/privacy", "/your-plan" })   // the landing page sends someone signed in to the dashboard
         {
             Assert.DoesNotContain("<!--Blazor:{\"type\":\"server\"", await client.GetStringAsync(page, TestContext.Current.CancellationToken));
         }
@@ -608,10 +915,10 @@ public class LiveLedgerTests(SignedInLedgerSiteFactory factory) : IClassFixture<
     {
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-        var html = await client.GetStringAsync($"/accounts/{StandInLedger.Account}", TestContext.Current.CancellationToken);
+        var html = WebUtility.HtmlDecode(await client.GetStringAsync($"/accounts/{StandInLedger.Account}", TestContext.Current.CancellationToken));
 
-        Assert.Contains("<title>Joe 10 · Tangent Atlas</title>", html);
-        Assert.Matches("<div class=\"ta-app-title\">.*Investments.*›</span> Joe 10", html.ReplaceLineEndings(" "));
+        Assert.Contains("<title>Play Money · Tangent Atlas</title>", html);
+        Assert.Matches(@"<nav class=""ta-breadcrumb"" aria-label=""Breadcrumb""><ol><li><a href=""dashboard"">Dashboard</a></li><li><a href=""portfolios/4a6f6531-3020-7061-7065-7200000000a2"">Joe 10</a></li><li aria-current=""page"">Play Money ••0010</li></ol><a class=""ta-breadcrumb-back"" href=""portfolios/4a6f6531-3020-7061-7065-7200000000a2"" aria-label=""Back to Joe 10"">‹ Joe 10</a>", html);
     }
 
     [Fact]

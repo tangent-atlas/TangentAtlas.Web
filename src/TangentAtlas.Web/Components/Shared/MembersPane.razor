@@ -1,0 +1,201 @@
+@* Members: the same pane at both levels (founder, November 27).  On the dashboard, the household's top level: its portfolios,
+   the accounts in no portfolio, and its charts.  On a portfolio's page, what is in it: its portfolios, its accounts and its
+   charts.  A row opens the member's page; "+ New" adds a portfolio, an account or a chart at this level.  Each row has its
+   star, which puts the member on the dashboard as a card (founder, November 28: any member, at any depth, a chart too).
+   At the row's right: its star, then its ⋯ menu (Open, Delete), as the Azure portal does.  Delete asks
+   in the row first; a portfolio only when it is empty (founder, November 27), and asking about one that isn't says what
+   is in it and opens it.  "+ New" asks which; New account then asks where the account is. *@
+<section class="ta-card ta-members" aria-labelledby="members-heading">
+    <div class="ta-pane-head">
+        <h2 id="members-heading" class="ta-card-title">Members</h2>
+        <details class="ta-add-menu">
+            <summary class="ta-btn ta-btn-small ta-btn-outline" aria-label="@($"New member {Place}")">+ New</summary>
+            <div class="ta-menu" role="menu">
+                <a role="menuitem" class="ta-menu-with-icon" href="@NewPortfolioHref"><Icon Name="portfolio" />Portfolio</a>
+                <a role="menuitem" class="ta-menu-with-icon" href="@NewAccountHref"><Icon Name="account" />Account</a>
+                <a role="menuitem" class="ta-menu-with-icon" href="@NewChartHref"><Icon Name="chart" />Chart</a>
+            </div>
+        </details>
+    </div>
+    @if (Caption is { } caption)
+    {
+        <p class="ta-card-sub">@caption</p>
+    }
+    @if (Portfolios.Count == 0 && Accounts.Count == 0 && Charts.Count == 0)
+    {
+        <p class="ta-card-sub">Nothing here yet. Use + New to add a portfolio, an account or a chart.</p>
+    }
+    else
+    {
+        <ul class="ta-members-list">
+            @foreach (var portfolio in Portfolios)
+            {
+                var shown = portfolio.In(Currency);
+                var inside = portfolio.Portfolios.Count + portfolio.Accounts.Count + (portfolio.Charts?.Count ?? 0);
+                <li @key="portfolio.PortfolioId" class="ta-member">
+                    @if (confirming == portfolio.PortfolioId)
+                    {
+                        <Confirm Name="@portfolio.Name" Busy="Busy" OnDelete="() => DeleteAsync(portfolio.PortfolioId)" OnCancel="() => confirming = null"
+                                 Problem="@(inside > 0 ? $"{portfolio.Name} has {Members(portfolio)} in it: move or delete {(inside == 1 ? "it" : "them")} first." : null)"
+                                 OpenHref="@($"portfolios/{portfolio.PortfolioId}")" />
+                    }
+                    else
+                    {
+                        <a class="ta-member-link" href="@($"portfolios/{portfolio.PortfolioId}")">
+                            <span class="ta-member-kind"><NodeIcon Kind="Portfolio" /></span>
+                            <span class="ta-member-name" title="@portfolio.Name">@portfolio.Name</span>
+                            <span class="ta-member-value">@Currencies.Format(shown.MarketValue, shown.Currency, Places)</span>
+                        </a>
+                    }
+                    <span class="ta-member-tools">
+                        @if (Stars)
+                        {
+                            <button type="button" class="ta-member-star" aria-pressed="@(portfolio.IsFavorite ? "true" : "false")"
+                                    aria-label="@((portfolio.IsFavorite ? "Unstar " : "Star ") + portfolio.Name)"
+                                    title="@(portfolio.IsFavorite ? "On your dashboard: unstar to take it off" : "Star to show it on your dashboard")"
+                                    disabled="@(Busy || !OnStar.HasDelegate)" @onclick="() => OnStar.InvokeAsync(new StarChange(portfolio.PortfolioId, !portfolio.IsFavorite))">@(portfolio.IsFavorite ? "★" : "☆")</button>
+                        }
+                        <ItemMenu Label="@($"Actions for {portfolio.Name}")">
+                            <a role="menuitem" class="ta-menu-with-icon" href="@($"portfolios/{portfolio.PortfolioId}")"><Icon Name="open" />Open</a>
+                            <button type="button" role="menuitem" class="ta-menu-danger ta-menu-with-icon" disabled="@(Busy || !OnDelete.HasDelegate)" @onclick="() => confirming = portfolio.PortfolioId"><Icon Name="delete" />Delete</button>
+                        </ItemMenu>
+                    </span>
+                </li>
+            }
+            @foreach (var account in Accounts)
+            {
+                var shown = account.In(Currency ?? account.Currency);
+                var named = account.Name + (account.Number is { } number ? $" {number}" : "");
+                <li @key="account.AccountId" class="ta-member">
+                    @if (confirming == account.AccountId)
+                    {
+                        <Confirm Name="@named" Busy="Busy" OnDelete="() => DeleteAsync(account.AccountId)" OnCancel="() => confirming = null" />
+                    }
+                    else
+                    {
+                        <a class="ta-member-link" href="@($"accounts/{account.AccountId}")" title="@account.Institution">
+                            <span class="ta-member-kind"><NodeIcon Kind="Account" /></span>
+                            <span class="ta-member-name">@named</span>
+                            <span class="ta-member-value">@Currencies.Format(shown.MarketValue, shown.Currency, Places)</span>
+                        </a>
+                    }
+                    <span class="ta-member-tools">
+                        @if (Stars)
+                        {
+                            <button type="button" class="ta-member-star" aria-pressed="@(account.IsFavorite ? "true" : "false")"
+                                    aria-label="@((account.IsFavorite ? "Unstar " : "Star ") + named)"
+                                    title="@(account.IsFavorite ? "On your dashboard: unstar to take it off" : "Star to show it on your dashboard")"
+                                    disabled="@(Busy || !OnStar.HasDelegate)" @onclick="() => OnStar.InvokeAsync(new StarChange(account.AccountId, !account.IsFavorite))">@(account.IsFavorite ? "★" : "☆")</button>
+                        }
+                        <ItemMenu Label="@($"Actions for {named}")">
+                            <a role="menuitem" class="ta-menu-with-icon" href="@($"accounts/{account.AccountId}")"><Icon Name="open" />Open</a>
+                            <button type="button" role="menuitem" class="ta-menu-danger ta-menu-with-icon" disabled="@(Busy || !OnDelete.HasDelegate)" @onclick="() => confirming = account.AccountId"><Icon Name="delete" />Delete</button>
+                        </ItemMenu>
+                    </span>
+                </li>
+            }
+            @foreach (var chart in Charts)
+            {
+                <li @key="chart.ChartId" class="ta-member">
+                    @if (confirming == chart.ChartId)
+                    {
+                        <Confirm Name="@chart.Name" Busy="Busy" OnDelete="() => DeleteAsync(chart.ChartId)" OnCancel="() => confirming = null" />
+                    }
+                    else
+                    {
+                        <a class="ta-member-link" href="@($"charts/{chart.ChartId}")">
+                            <span class="ta-member-kind"><NodeIcon Kind="Chart" /></span>
+                            <span class="ta-member-name" title="@chart.Name">@chart.Name</span>
+                        </a>
+                    }
+                    <span class="ta-member-tools">
+                        @if (Stars)
+                        {
+                            <button type="button" class="ta-member-star" aria-pressed="@(chart.IsFavorite ? "true" : "false")"
+                                    aria-label="@((chart.IsFavorite ? "Unstar " : "Star ") + chart.Name)"
+                                    title="@(chart.IsFavorite ? "On your dashboard: unstar to take it off" : "Star to show it on your dashboard")"
+                                    disabled="@(Busy || !OnStar.HasDelegate)" @onclick="() => OnStar.InvokeAsync(new StarChange(chart.ChartId, !chart.IsFavorite))">@(chart.IsFavorite ? "★" : "☆")</button>
+                        }
+                        <ItemMenu Label="@($"Actions for {chart.Name}")">
+                            <a role="menuitem" class="ta-menu-with-icon" href="@($"charts/{chart.ChartId}")"><Icon Name="open" />Open</a>
+                            <button type="button" role="menuitem" class="ta-menu-danger ta-menu-with-icon" disabled="@(Busy || !OnDelete.HasDelegate)" @onclick="() => confirming = chart.ChartId"><Icon Name="delete" />Delete</button>
+                        </ItemMenu>
+                    </span>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    /// <summary>The portfolios at this level, in the household's order.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<PortfolioView> Portfolios { get; set; } = [];
+
+    /// <summary>The accounts at this level (not in its portfolios).</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<AccountView> Accounts { get; set; } = [];
+
+    /// <summary>The charts at this level.</summary>
+    [Parameter] public IReadOnlyList<ChartView> Charts { get; set; } = [];
+
+    /// <summary>The currency the values are in (a portfolio page's); null shows each member in its own.</summary>
+    [Parameter] public string? Currency { get; set; }
+
+    /// <summary>Decimal places for the values: to the penny on the dashboard, whole dollars on a portfolio's page.</summary>
+    [Parameter] public int Places { get; set; } = 2;
+
+    /// <summary>Whether each row has its star (the dashboard).</summary>
+    [Parameter] public bool Stars { get; set; }
+
+    /// <summary>Stars or unstars a member.</summary>
+    [Parameter] public EventCallback<StarChange> OnStar { get; set; }
+
+    /// <summary>While a star is being saved.</summary>
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>Where "+ New" puts it, in words: "at the top level", "in Joe 10".</summary>
+    [Parameter, EditorRequired] public string Place { get; set; } = "";
+
+    [Parameter, EditorRequired] public string NewPortfolioHref { get; set; } = "portfolios/new";
+
+    [Parameter, EditorRequired] public string NewAccountHref { get; set; } = "accounts/new";
+
+    [Parameter, EditorRequired] public string NewChartHref { get; set; } = "charts/new";
+
+    /// <summary>A line under the heading, when there is something to say (no accounts linked yet).</summary>
+    [Parameter] public string? Caption { get; set; }
+
+    /// <summary>Deletes a member (closes it), once the person has confirmed.</summary>
+    [Parameter] public EventCallback<Guid> OnDelete { get; set; }
+
+    /// <summary>The member whose delete is being confirmed.</summary>
+    private Guid? confirming;
+
+    private async Task DeleteAsync(Guid nodeId)
+    {
+        confirming = null;
+        await OnDelete.InvokeAsync(nodeId);
+    }
+
+    /// <summary>What is in a portfolio, in words: "1 account", "2 portfolios and 3 accounts".</summary>
+    private static string Members(PortfolioView portfolio)
+    {
+        static string Count(int count, string what) => $"{count} {what}{(count == 1 ? "" : "s")}";
+        var parts = new List<string>();
+        if (portfolio.Portfolios.Count > 0)
+        {
+            parts.Add(Count(portfolio.Portfolios.Count, "portfolio"));
+        }
+
+        if (portfolio.Accounts.Count > 0)
+        {
+            parts.Add(Count(portfolio.Accounts.Count, "account"));
+        }
+
+        if (portfolio.Charts is { Count: > 0 } charts)
+        {
+            parts.Add(Count(charts.Count, "chart"));
+        }
+
+        return parts.Count <= 2 ? string.Join(" and ", parts) : string.Join(", ", parts[..^1]) + " and " + parts[^1];
+    }
+}

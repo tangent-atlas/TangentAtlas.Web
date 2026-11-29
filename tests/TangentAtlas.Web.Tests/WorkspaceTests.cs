@@ -1,0 +1,172 @@
+using TangentAtlas.Web.Ledger;
+
+namespace TangentAtlas.Web.Tests;
+
+/// <summary>The portfolio workspace: its search, its tiles by asset class, and the dashboard's bar by asset class.</summary>
+public class WorkspaceTests
+{
+    private static readonly SecurityChoice[] Choices =
+    [
+        new("NVDA", "NVIDIA Corporation", AssetClass.Stocks, "PMD", "semiconductors graphics chips", 55_728m),
+        new("AAPL", "Apple Inc.", AssetClass.Stocks, "PMD", "consumer electronics", 50_658m),
+        new("AMD", "Advanced Micro Devices Inc.", AssetClass.Stocks, "PMD", "semiconductors processors", 0m),
+        new("SMH", "VanEck Semiconductor ETF", AssetClass.Funds, "PMD", null, 0m),
+        new("SPY", "SPDR S&P 500 ETF Trust", AssetClass.Funds, "PMD", null, 484_489m),
+        new("PMD", "Play Money Dollar", AssetClass.Cash, "PMD"),
+    ];
+
+    [Fact]
+    public void AnExactTickerComesFirstThenATickerThatStartsWithItThenAWordOfTheName()
+    {
+        Assert.Equal("AMD", SecuritySearch.Find("amd", Choices)[0].Symbol);
+        Assert.Equal("SPY", SecuritySearch.Find("spy", Choices)[0].Symbol);
+        Assert.Equal(["AAPL", "AMD"], SecuritySearch.Find("a", Choices).Take(2).Select(choice => choice.Symbol));   // ticker prefixes; ties to the larger
+        Assert.Equal("AAPL", SecuritySearch.Find("apple", Choices).Single().Symbol);                                // a word of the name
+    }
+
+    [Fact]
+    public void EveryWordMustMatchTheTickerTheNameTheClassOrTheDescription()
+    {
+        // "semi": SMH's name, then NVDA and AMD by description, NVDA the larger.
+        Assert.Equal(["SMH", "NVDA", "AMD"], SecuritySearch.Find("semi", Choices).Select(choice => choice.Symbol));
+        Assert.Equal(["SMH"], SecuritySearch.Find("semi fund", Choices).Select(choice => choice.Symbol));           // both words
+        Assert.Equal(["SPY", "SMH"], SecuritySearch.Find("etf", Choices).Select(choice => choice.Symbol));          // the class's words
+        Assert.Empty(SecuritySearch.Find("  ", Choices));
+        Assert.Empty(SecuritySearch.Find("bitcoin", Choices));
+        Assert.Equal(SecuritySearch.MostResults, SecuritySearch.Find("x", Enumerable.Range(0, 20).Select(index => new SecurityChoice($"X{index:00}", "X", AssetClass.Stocks, "PMD"))).Count);
+    }
+
+    [Fact]
+    public void TheTilesAreByAssetClassCashFirstEachLargestFirst()
+    {
+        var groups = Workspace.Groups(Joe10(), [], new HashSet<string>());
+
+        Assert.Equal([AssetClass.Cash, AssetClass.Stocks, AssetClass.Funds], groups.Select(group => group.Class));
+        Assert.Equal(["NVDA", "AAPL"], groups[1].Lines.Select(line => line.Symbol));
+        Assert.Equal(0.6m, groups[0].Share);
+        Assert.Equal(0.10m, groups[1].Lines[0].Target);
+        Assert.False(groups[0].Lines.Single().IsRemovable);   // cash is the remainder
+        Assert.True(groups[1].Lines[0].IsRemovable);
+    }
+
+    [Fact]
+    public void AnAddedSecurityIsALineWithNoWeightInItsOwnClassAndARemovedOneGoes()
+    {
+        var removed = new HashSet<string> { Workspace.KeyOf("AAPL", "PMD") };
+        var groups = Workspace.Groups(Joe10(), [Choices[2], Choices[0]], removed);
+
+        var stocks = groups.Single(group => group.Class == AssetClass.Stocks);
+        Assert.Equal(["NVDA", "AMD"], stocks.Lines.Select(line => line.Symbol));   // NVDA held already: not added twice
+        Assert.True(stocks.Lines[1].IsAdded);
+        Assert.Equal(0m, stocks.Lines[1].Value);
+    }
+
+    [Fact]
+    public void ATileSortsByTickerNameSharesOrValueEitherWay()
+    {
+        var lines = Workspace.Groups(Joe10(), [], new HashSet<string>())[1].Lines;
+
+        Assert.Equal(["AAPL", "NVDA"], Workspace.Sort(lines, TileSort.Ticker, descending: false).Select(line => line.Symbol));
+        Assert.Equal(["NVDA", "AAPL"], Workspace.Sort(lines, TileSort.Ticker, descending: true).Select(line => line.Symbol));
+        Assert.Equal(["AAPL", "NVDA"], Workspace.Sort(lines, TileSort.Shares, descending: true).Select(line => line.Symbol));
+        Assert.Equal(["AAPL", "NVDA"], Workspace.Sort(lines, TileSort.Value, descending: false).Select(line => line.Symbol));
+        Assert.True(Workspace.StartsDescending(TileSort.Value));
+        Assert.False(Workspace.StartsDescending(TileSort.Name));
+    }
+
+    [Fact]
+    public void TheDashboardsBarIsByAssetClassInWholePercentCashLast()
+    {
+        var bar = PortfolioCards.Classes(Joe10());
+
+        Assert.Equal(["Stocks", "Funds", "Cash"], bar.Select(segment => segment.Label));
+        Assert.Equal(["30%", "10%", "60%"], bar.Select(segment => segment.Amount));
+        Assert.Equal(["ta-class-stocks", "ta-class-funds", "ta-class-cash"], bar.Select(segment => segment.CssClass));
+        Assert.Equal(30m, bar[0].Width);
+        Assert.Empty(PortfolioCards.Classes(Joe10() with { Holdings = [] }));
+    }
+
+    [Fact]
+    public void ARestrictedSecurityIsADeadTileInItsPlaceAndOnlyItsOwnPortfolioCanAllowIt()
+    {
+        var joe10 = Joe10();
+        var portfolio = joe10 with
+        {
+            Restrictions =
+            [
+                new RestrictionView("Ticker", "NVDA", joe10.PortfolioId, "Joe 10", false),
+                new RestrictionView("Ticker", "TSLA", Guid.NewGuid(), "Household", true),
+            ],
+        };
+
+        var groups = Workspace.Groups(portfolio, [], new HashSet<string>(), classes: new Dictionary<string, AssetClass> { ["TSLA"] = AssetClass.Stocks });
+        var stocks = groups.Single(group => group.Class == AssetClass.Stocks).Lines;
+
+        Assert.Equal(["NVDA", "AAPL", "TSLA"], stocks.Select(line => line.Symbol));   // NVDA, restricted but held, keeps its place
+        Assert.True(stocks[0].IsRestricted && stocks[0].CanAllow && !stocks[0].IsRemovable);
+        Assert.False(stocks[1].IsRestricted);
+        Assert.True(stocks[2].IsRestricted && !stocks[2].CanAllow);                      // a parent's: a hard no here
+        Assert.Equal(0m, stocks[2].Value);                                              // restricted and not held
+    }
+
+    [Fact]
+    public void TheHouseholdsSecuritiesComeFirstWithTheListsNamesThenTheList()
+    {
+        SecurityChoice[] household = [new("MSFT", "MSFT", AssetClass.Stocks, "PMD", null, 561_000m), new("PMD", "Play Money Dollar", AssetClass.Cash, "PMD")];
+        SecurityChoice[] listed = [new("MSFT", "Microsoft Corporation", AssetClass.Stocks, "PMD", "NASDAQ"), new("MU", "Micron Technology Inc", AssetClass.Stocks, "PMD", "NASDAQ")];
+
+        var merged = SecuritySearch.Merge(household, listed);
+
+        Assert.Equal(["MSFT", "PMD", "MU"], merged.Select(choice => choice.Symbol));
+        Assert.Equal("Microsoft Corporation", merged[0].Name);   // the household knew only the ticker
+        Assert.Equal(["MSFT", "MU"], SecuritySearch.Find("micro", merged).Select(choice => choice.Symbol));   // held first
+        Assert.Equal(["AB", "ABNB"], SecuritySearch.Find("ab", [new("ABNB", "Airbnb Inc", AssetClass.Stocks, "PMD"), new("AB", "AllianceBernstein", AssetClass.Stocks, "PMD")]).Select(choice => choice.Symbol));
+    }
+
+    [Fact]
+    public void PlayMoneyIsWrittenWithTheDollarSignAndShownWithTheUsFlag()
+    {
+        Assert.Equal("$", Currencies.Symbol("PMD"));
+        Assert.Equal("$", Currencies.Symbol("USD"));
+        Assert.Equal("EUR", Currencies.Symbol("EUR"));
+        Assert.Equal("$", TangentAtlas.Web.Pictures.PictureLibrary.Letters("PMD"));
+
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(folder.FullName, "ticker_icons"));
+            Directory.CreateDirectory(Path.Combine(folder.FullName, "forex_icons"));
+            File.WriteAllBytes(Path.Combine(folder.FullName, "forex_icons", "USD.png"), [0]);
+            var library = new TangentAtlas.Web.Pictures.PictureLibrary(new TangentAtlas.Web.Pictures.PictureOptions { Path = folder.FullName });
+            Assert.Equal("/pictures/currency/USD.png", library.Address(TangentAtlas.Web.Pictures.PictureKind.Currency, "PMD"));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    /// <summary>A Play Money portfolio worth $1,000,000: NVDA $200,000, AAPL $100,000, SPY $100,000 and $600,000 in cash.</summary>
+    private static PortfolioView Joe10() => new(
+        Guid.NewGuid(),
+        "Joe 10",
+        1_000_000m,
+        [
+            new HoldingView("NVDA", "NVDA", "NVIDIA Corporation", 1_000m, 200m, 200_000m, 0.2m, null, false, "PMD", 1m, AssetClass.Stocks),
+            new HoldingView("AAPL", "AAPL", "Apple Inc.", 2_000m, 50m, 100_000m, 0.1m, null, false, "PMD", 1m, AssetClass.Stocks),
+            new HoldingView("SPY", "SPY", "SPDR S&P 500 ETF Trust", 150m, 666.67m, 100_000m, 0.1m, null, false, "PMD", 1m, AssetClass.Funds),
+            new HoldingView("Play Money", "PMD", "Play Money Dollar", 600_000m, 1m, 600_000m, 0.6m, null, true, "PMD"),
+        ],
+        null,
+        1_000_000m,
+        [],
+        [],
+        true,
+        [],
+        "Joe 10",
+        false,
+        [],
+        Currency: "PMD",
+        BaseCurrency: "PMD",
+        Model: new ModelView("Joe 10", AtlasLedger.Model.ModelKind.FixedWeights, AtlasLedger.Model.CashRule.None, null, null, [new ModelLineView("NVDA", "PMD", AssetClass.Stocks, 0.10m)], false));
+}
