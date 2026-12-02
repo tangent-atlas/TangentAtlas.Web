@@ -1,79 +1,14 @@
+// <copyright file="NewPortfolios.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
+namespace TangentAtlas.Web.Ledger;
+
 using System.Globalization;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using AtlasLedger.Model;
 using AtlasLedger.Model.Replica;
-
-namespace TangentAtlas.Web.Ledger;
-
-/// <summary>One holding of a new portfolio: a ticker and its percent of what is invested.</summary>
-/// <param name="Ticker">The ticker, as the market feed and the market history know it (SPY, AAPL).</param>
-/// <param name="Percent">Its share of what is invested, in percent (60 for 60%).</param>
-/// <param name="Kind">What it is, for a ticker the ledger doesn't know yet: a fund or a company's stock.</param>
-public sealed record NewHolding(string Ticker, decimal Percent, AssetType Kind = AssetType.Equity);
-
-/// <summary>
-/// A new portfolio, as the person sets it up: what it holds (chosen holdings by percent: fixed weights, rebalanced), how
-/// much is invested (fully, or under a volatility target, the thermostat), its name and place in the tree, and the Play
-/// Money it starts with.
-/// </summary>
-/// <param name="VolatilityTarget">The volatility to hold, a year (0.15 for 15%); null to stay fully invested.</param>
-/// <param name="ParentId">The household (a portfolio at the first level) or a portfolio to put it in.</param>
-/// <param name="StartingCash">The Play Money (PMD) deposited into its account.</param>
-/// <param name="Star">Whether to star it, so it shows on the person's dashboard.</param>
-/// <param name="Description">An optional note shown under its name.</param>
-public sealed record NewPortfolioPlan(
-    Guid TenantId,
-    string Name,
-    Guid ParentId,
-    IReadOnlyList<NewHolding> Holdings,
-    decimal? VolatilityTarget,
-    decimal StartingCash,
-    bool Star,
-    string? Description = null);
-
-/// <summary>A place a new portfolio can go: the household (the first level), or a portfolio, with its depth in the tree.</summary>
-public sealed record PortfolioPlace(Guid NodeId, string Name, int Depth);
-
-/// <summary>A portfolio's measured volatility, to set a new one's target from by hand.</summary>
-public sealed record MeasuredVolatility(Guid PortfolioId, string Name, decimal Volatility);
-
-/// <summary>
-/// What a new portfolio needs from the person's tenant: where it can go, what is already there (tickers, account numbers,
-/// positions in the tree, the person's stars), and the Play Money broker and the Play Money its account holds.
-/// </summary>
-/// <param name="Tickers">The tickers the household knows, and what each is (a fund or a stock).</param>
-/// <param name="PlayMoneyListings">The household's Play Money listings (PMD|SPY), by ticker: what a Play Money account holds.</param>
-/// <param name="PlayMoneyId">The Play Money cash asset, if the household has one yet.</param>
-public sealed record NewPortfolioContext(
-    Guid TenantId,
-    Guid HouseholdId,
-    IReadOnlyList<PortfolioPlace> Places,
-    IReadOnlyDictionary<Guid, int> NextPosition,
-    IReadOnlyDictionary<string, (Guid AssetId, AssetType Kind)> Tickers,
-    IReadOnlySet<string> AccountNumbers,
-    Guid? PlayMoneyBrokerId,
-    Guid? PlayMoneyId,
-    Guid? MyUserId,
-    int NextFavoritePosition,
-    IReadOnlyList<MeasuredVolatility> Volatilities,
-    IReadOnlyDictionary<string, Guid>? PlayMoneyListings = null);
-
-/// <summary>A script of rows for the ledger's batch endpoint: applied in one transaction, all or nothing.</summary>
-public sealed record LedgerScript(IReadOnlyList<LedgerScriptOperation> Operations);
-
-/// <summary>One operation: a row to insert (its key supplied here, as every key is), an update by key, or a delete by key
-/// with the version the row was read at.</summary>
-public sealed record LedgerScriptOperation(
-    string Action,
-    string Table,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Row,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Key = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? RowVersion = null);
-
-/// <summary>What the website writes for a new portfolio: the rows in one batch, then the Play Money deposit as one transaction.</summary>
-public sealed record NewPortfolioWrite(Guid PortfolioId, Guid AccountId, LedgerScript Rows, TransactionMessage Deposit);
 
 /// <summary>
 /// Builds the ledger writes for a new portfolio.  Everything is created as one script of rows whose keys are made here (the
@@ -143,6 +78,7 @@ public static partial class NewPortfolios
             var nextPosition = partition.Nodes
                 .Where(node => node.NodeType is NodeType.Household or NodeType.Portfolio)
                 .ToDictionary(node => node.NodeId, node => node.EdgesByParent.Select(edge => edge.Position).DefaultIfEmpty(-1).Max() + 1);
+
             // A model's weights name the dollar listing where there is one (the market's own); a Play Money account holds the
             // Play Money listing of the same ticker.
             var tickers = new Dictionary<string, (Guid, AssetType)>(StringComparer.OrdinalIgnoreCase);
@@ -319,10 +255,25 @@ public static partial class NewPortfolios
         return new NewPortfolioWrite(portfolioId, accountId, new LedgerScript(rows), transaction);
     }
 
+    /// <summary>A ticker as the ledger keeps it: trimmed, in capitals.</summary>
+    public static string Normalize(string? ticker) => (ticker ?? string.Empty).Trim().ToUpperInvariant();
+
+    /// <summary>"SPY at 15% volatility", "AAPL 60%, MSFT 40%, fully invested".</summary>
+    public static string Describe(IReadOnlyList<NewHolding> holdings, decimal? volatilityTarget)
+    {
+        ArgumentNullException.ThrowIfNull(holdings);
+        var mix = holdings.Count == 1
+            ? Normalize(holdings[0].Ticker)
+            : string.Join(", ", holdings.Select(holding => $"{Normalize(holding.Ticker)} {holding.Percent.ToString("0.##", CultureInfo.InvariantCulture)}%"));
+        return volatilityTarget is { } target
+            ? $"{mix} at {(target * 100m).ToString("0.##", CultureInfo.InvariantCulture)}% volatility"
+            : $"{mix}, fully invested";
+    }
+
     /// <summary>What is wrong with a name and a description: a name is required, and both have a limit.</summary>
     internal static void NameProblems(string? name, string? description, List<string> problems)
     {
-        var trimmed = name?.Trim() ?? "";
+        var trimmed = name?.Trim() ?? string.Empty;
         if (trimmed.Length == 0)
         {
             problems.Add("Give it a name.");
@@ -389,21 +340,6 @@ public static partial class NewPortfolios
     /// <summary>Whether a ticker is written as the ledger takes one.</summary>
     internal static bool IsTicker(string ticker) => TickerPattern().IsMatch(ticker);
 
-    /// <summary>A ticker as the ledger keeps it: trimmed, in capitals.</summary>
-    public static string Normalize(string? ticker) => (ticker ?? "").Trim().ToUpperInvariant();
-
-    /// <summary>"SPY at 15% volatility", "AAPL 60%, MSFT 40%, fully invested".</summary>
-    public static string Describe(IReadOnlyList<NewHolding> holdings, decimal? volatilityTarget)
-    {
-        ArgumentNullException.ThrowIfNull(holdings);
-        var mix = holdings.Count == 1
-            ? Normalize(holdings[0].Ticker)
-            : string.Join(", ", holdings.Select(holding => $"{Normalize(holding.Ticker)} {holding.Percent.ToString("0.##", CultureInfo.InvariantCulture)}%"));
-        return volatilityTarget is { } target
-            ? $"{mix} at {(target * 100m).ToString("0.##", CultureInfo.InvariantCulture)}% volatility"
-            : $"{mix}, fully invested";
-    }
-
     /// <summary>The next Play Money account number: PAPER- and six digits, after the highest the household has.</summary>
     internal static string NextAccountNumber(IReadOnlySet<string> taken)
     {
@@ -429,13 +365,4 @@ public static partial class NewPortfolios
 
     [GeneratedRegex("^PAPER-(\\d{6})$", RegexOptions.IgnoreCase)]
     private static partial Regex PaperNumber();
-}
-
-/// <summary>The exchange's clock: trading days are New York's.</summary>
-internal static class LedgerPageTime
-{
-    public static readonly TimeZoneInfo NewYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
-
-    /// <summary>Today's date in New York, where the market's days are counted.</summary>
-    public static DateOnly Today() => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, NewYork).DateTime);
 }

@@ -1,9 +1,13 @@
+// <copyright file="AccountEndpoints.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
+namespace TangentAtlas.Web.Identity;
+
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
-
-namespace TangentAtlas.Web.Identity;
 
 /// <summary>
 /// Sign-in, sign-up and sign-out.  Each hands the person to the external tenant's user flow and back; the pages
@@ -20,7 +24,8 @@ public static class AccountEndpoints
 
         account.MapGet("/signin", (string? returnUrl, IdentityProviderOptions provider) =>
             provider.IsConfigured
-                ? Results.Challenge(new AuthenticationProperties { RedirectUri = LocalOrHome(returnUrl) },
+                ? Results.Challenge(
+                    new AuthenticationProperties { RedirectUri = LocalOrHome(returnUrl) },
                     [OpenIdConnectDefaults.AuthenticationScheme])
                 : Results.LocalRedirect("/account/unavailable"));
 
@@ -31,10 +36,12 @@ public static class AccountEndpoints
             {
                 return Results.LocalRedirect("/signup");
             }
+
             if (!provider.IsConfigured)
             {
                 return Results.LocalRedirect("/account/unavailable");
             }
+
             var properties = new AuthenticationProperties { RedirectUri = SignedInHome };
             properties.Items[SiteSignIn.SignUpProperty] = "true";
             return Results.Challenge(properties, [OpenIdConnectDefaults.AuthenticationScheme]);
@@ -46,9 +53,11 @@ public static class AccountEndpoints
             {
                 return Results.BadRequest();
             }
+
             var properties = new AuthenticationProperties { RedirectUri = "/" };
             return provider.IsConfigured
-                ? Results.SignOut(properties,
+                ? Results.SignOut(
+                    properties,
                     [CookieAuthenticationDefaults.AuthenticationScheme, OpenIdConnectDefaults.AuthenticationScheme])
                 : Results.SignOut(properties, [CookieAuthenticationDefaults.AuthenticationScheme]);
         });
@@ -58,7 +67,7 @@ public static class AccountEndpoints
 
     /// <summary>A return address on this site, or the signed-in home: never another site's address.</summary>
     public static string LocalOrHome(string? returnUrl) =>
-        !string.IsNullOrEmpty(returnUrl) && returnUrl.StartsWith('/') && !returnUrl.StartsWith("//") && !returnUrl.StartsWith("/\\")
+        !string.IsNullOrEmpty(returnUrl) && returnUrl.StartsWith('/') && !returnUrl.StartsWith("//", StringComparison.Ordinal) && !returnUrl.StartsWith("/\\", StringComparison.Ordinal)
             ? returnUrl
             : SignedInHome;
 }

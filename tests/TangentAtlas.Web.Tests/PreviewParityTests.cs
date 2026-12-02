@@ -1,10 +1,14 @@
+// <copyright file="PreviewParityTests.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
+namespace TangentAtlas.Web.Tests;
+
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using AtlasLedger.Model;
 using Jint;
 using TangentAtlas.Web.Ledger;
-
-namespace TangentAtlas.Web.Tests;
 
 /// <summary>
 /// The five-year preview is worked out twice: by the shared C# (the ledger's thermostat and statistics) and by the browser's
@@ -65,6 +69,47 @@ public class PreviewParityTests
         Assert.Equal(expected.Values.Count, actual.GetProperty("values").GetArrayLength());
     }
 
+    /// <summary>
+    /// The portfolio card's Five Year History (December 1) is worked out on our server from the same returns the browser
+    /// gets, and gives the shared function's figures exactly.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Settings))]
+    public void TheCardsFiveYearHistoryIsTheSharedPreview(string mix, double? target)
+    {
+        var holdings = mix.Split(',').Select(item => item.Split(':')).Select(parts => (Ticker: parts[0], Percent: decimal.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture))).ToArray();
+        var histories = new[] { History("SPY", 1, 0.011), History("QQQ", 2, 0.015), History("NVDA", 3, 0.03) }.ToDictionary(history => history.Ticker);
+        var rates = new Dictionary<DateOnly, decimal> { [Start] = 0.0012m, [Start.AddYears(2)] = 0.0425m, [Start.AddYears(4)] = 0.0381m };
+        var through = histories["SPY"].Closes.Keys.Max();
+        var from = through.AddYears(-MarketReturns.Years);
+        var expected = Preview.Run(holdings.Select(holding => (histories[holding.Ticker], holding.Percent)).ToArray(), (decimal?)target, 21, rates, from, 1_000_000m);
+        var data = new PreviewData(
+            from.DayNumber,
+            through.DayNumber,
+            21,
+            rates.Select(rate => new[] { (double)rate.Key.DayNumber, (double)rate.Value }).ToArray(),
+            histories.Values.ToDictionary(history => history.Ticker, history => MarketReturns.Digest(Answer(history))),
+            []);
+
+        var actual = FiveYearHistory.Run(data, holdings, (decimal?)target)!;
+
+        Assert.Null(actual.Problem);
+        Assert.Equal((expected.From, expected.Through, expected.Figures.Returns), (actual.From, actual.Through, actual.Figures.Returns));
+        Assert.Equal(FiveYearHistory.Figures(expected), FiveYearHistory.Figures(actual));
+        Assert.InRange(actual.EndingValue!.Value, expected.EndingValue!.Value - 0.02m, expected.EndingValue.Value + 0.02m);
+    }
+
+    [Fact]
+    public void TheCardsFiveYearHistoryIsDashesWithoutEveryHoldingsReturns()
+    {
+        var data = new PreviewData(0, 0, 21, [], new Dictionary<string, TickerReturns> { ["SPY"] = MarketReturns.Digest(Answer(History("SPY", 1, 0.01))) }, []);
+
+        Assert.Null(FiveYearHistory.Run(data, [("SPY", 50m), ("QQQ", 50m)], 0.15m));
+        Assert.Null(FiveYearHistory.Run(data, [], 0.15m));
+        Assert.Equal(["Annual return", "Volatility", "Sharpe ratio", "Worst drop", "$1,000,000 grew to"], FiveYearHistory.Empty.Select(figure => figure.Label));
+        Assert.All(FiveYearHistory.Empty, figure => Assert.Equal("—", figure.Value));
+    }
+
     [Fact]
     public void ATickerNotLoadedYetIsAskedFor()
     {
@@ -88,7 +133,7 @@ public class PreviewParityTests
         engine.Execute(File.ReadAllText(ScriptPath()));
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);   // as Blazor sends it to the browser
         var call = $"JSON.stringify(tangentPreview.compute({JsonSerializer.Serialize(data, json)}, {JsonSerializer.Serialize(holdings.Select(holding => new { ticker = holding.Ticker, percent = holding.Percent }), json)}, {(target is { } value ? value.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : "null")}, {startingValue.ToString(System.Globalization.CultureInfo.InvariantCulture)}))";
-        return JsonDocument.Parse(engine.Evaluate(call).AsString()).RootElement.Clone();
+        return JsonElement.Parse(engine.Evaluate(call).AsString());
     }
 
     private static string ScriptPath([CallerFilePath] string here = "") =>

@@ -1,0 +1,38 @@
+@* The ⋯ at the right of a member's own card (founder, November 29; Simplifi's and the Azure portal's paradigm, in place of
+   a gear): Settings, which opens its Settings page, and Delete, which asks in place ("Delete Joe 10", Cancel) and, once
+   done, leaves for the page above it.  No Open: you're on it.  The same items, with Open first, are in Members. *@
+@if (confirming)
+{
+    <Confirm Name="@Name" Busy="Busy" Problem="@Problem" OnDelete="DeleteAsync" OnCancel="() => confirming = false" />
+}
+else
+{
+    <ItemMenu Label="@($"Actions for {Name}")">
+        <a role="menuitem" class="ta-menu-with-icon" href="@SettingsHref"><Icon Name="settings" />Settings</a>
+        <button type="button" role="menuitem" class="ta-menu-danger ta-menu-with-icon" disabled="@(Busy || !OnDelete.HasDelegate)" @onclick="() => confirming = true"><Icon Name="delete" />Delete</button>
+    </ItemMenu>
+}
+
+@code {
+    private bool confirming;
+
+    /// <summary>The member's name: "Delete Joe 10".</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    /// <summary>Its Settings page.</summary>
+    [Parameter, EditorRequired] public string SettingsHref { get; set; } = "";
+
+    /// <summary>Why it can't be deleted yet (a portfolio with something in it); null when it can.</summary>
+    [Parameter] public string? Problem { get; set; }
+
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>Deletes (closes) it, once the person has confirmed; the page then leaves for the one above.</summary>
+    [Parameter] public EventCallback OnDelete { get; set; }
+
+    private async Task DeleteAsync()
+    {
+        await OnDelete.InvokeAsync();
+        confirming = false;
+    }
+}

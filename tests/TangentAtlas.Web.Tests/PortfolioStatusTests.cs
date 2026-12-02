@@ -1,7 +1,11 @@
+// <copyright file="PortfolioStatusTests.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
+namespace TangentAtlas.Web.Tests;
+
 using AtlasLedger.Model;
 using TangentAtlas.Web.Ledger;
-
-namespace TangentAtlas.Web.Tests;
 
 /// <summary>
 /// A portfolio's status in plain words (founder, November 28): every sentence it can say, from the ledger's facts; true now,
@@ -12,40 +16,20 @@ public class PortfolioStatusTests
     private static readonly ModelLineView[] TenCompanies =
         [.. new[] { "NVDA", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "AVGO", "TSLA", "BRK.B", "JPM" }.Select(symbol => new ModelLineView(symbol, "PMD", AssetClass.Stocks, 0.1m))];
 
-    private static PortfolioView Portfolio(string name, ModelView? model, decimal cash = 710_000m, decimal stocks = 290_000m, params string[] restricted) =>
-        new(
-            Guid.NewGuid(),
-            name,
-            cash + stocks,
-            [new HoldingView("Play Money Dollar", "PMD", null, cash, 1m, cash, null, null, true, "PMD"), new HoldingView("NVIDIA", "NVDA", null, 100m, stocks / 100m, stocks, null, null, false, "PMD", Kind: AssetClass.Stocks)],
-            null,
-            0m,
-            [],
-            [],
-            false,
-            [],
-            model?.Name,
-            false,
-            restricted,
-            Currency: "PMD",
-            Model: model,
-            Restrictions: [.. restricted.Select(code => new RestrictionView(SymbolScheme.Ticker, code, Guid.Empty, "Joe 10", false))]);
-
-    private static ModelView Thermostat(string name, IReadOnlyList<ModelLineView> lines, decimal? share, decimal? volatility, string? reason = null) =>
-        new(name, ModelKind.FixedWeights, CashRule.VolatilityTarget, 0.15m, null, lines, false, Guid.NewGuid(), [new ThermostatView("PMD", share, volatility, new DateOnly(2026, 11, 27), reason)]);
-
     [Fact]
     public void TheThermostatSettingInTheModelsOwnTerms()
     {
         Assert.Equal(
-            "Constant weights, targeting 15% volatility.",
+            "Target weights, with a 15% volatility target.",
             PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, 0.288462m, 0.52m))));
         Assert.Equal(
-            "Constant weights, targeting 15% volatility.",
+            "Target weights, with a 15% volatility target.",
             PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, 1m, 0.12m), cash: 0m, stocks: 1_000_000m)));
+
+        // Nothing about measuring: the figures use whatever prices there are (founder, December 2).
         Assert.Equal(
-            "Constant weights, targeting 15% volatility. Gathering a month of prices to measure it.",
-            PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, null, null, "Its volatility needs 21 daily returns of every holding; there are 3."))));
+            "Target weights, with a 15% volatility target.",
+            PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, null, null, "Its volatility needs 2 daily returns of every holding; there is 1."))));
     }
 
     [Fact]
@@ -58,23 +42,31 @@ public class PortfolioStatusTests
     }
 
     [Fact]
-    public void ARestrictedCompanyOfItsOwnIsNamed()
+    public void RestrictionsAreADetailItLeavesOut()
     {
-        Assert.EndsWith(" AAPL is restricted.", PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, 0.288462m, 0.52m), restricted: "AAPL")));
-        Assert.EndsWith(" AAPL and META are restricted.", PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, 0.288462m, 0.52m), restricted: ["META", "AAPL"])));
-        Assert.EndsWith(" 3 companies are restricted.", PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, 0.288462m, 0.52m), restricted: ["META", "AAPL", "JPM"])));
-
-        // A restriction on a company it doesn't hold isn't its news.
-        Assert.DoesNotContain("restricted", PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, 0.288462m, 0.52m), restricted: "XOM")), StringComparison.Ordinal);
+        // Founder, December 2: what is restricted is shown on the portfolio's page, not in its status.
+        Assert.Equal("Target weights, with a 15% volatility target.", PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, 0.288462m, 0.52m), restricted: "AAPL")));
+        Assert.Equal("Target weights, with a 15% volatility target.", PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, 0.288462m, 0.52m), restricted: ["META", "AAPL", "JPM"])));
     }
 
     [Fact]
     public void WithoutARiskSettingOrAModel()
     {
         Assert.Equal(
-            "Constant weights.",
+            "Target weights.",
             PortfolioStatus.Of(Portfolio("Joe 10", new ModelView("Joe 10", ModelKind.FixedWeights, CashRule.None, null, null, TenCompanies, false))));
         Assert.Null(PortfolioStatus.Of(Portfolio("Banking", null)));
+    }
+
+    [Fact]
+    public void APersonalIndexByItsCompanies()
+    {
+        static ModelView Index(int companies, CashRule rule) =>
+            new("Joe 10", ModelKind.ConstantWeightIndex, rule, rule == CashRule.VolatilityTarget ? 0.15m : null, companies, [], false, Guid.NewGuid(), [new ThermostatView("PMD", 0.3m, 0.5m, new DateOnly(2026, 11, 27), null)]);
+
+        Assert.Equal("Personal index of 10 companies, with a 15% volatility target.", PortfolioStatus.Of(Portfolio("Joe 10", Index(10, CashRule.VolatilityTarget))));
+        Assert.Equal("Personal index of 1 company.", PortfolioStatus.Of(Portfolio("Joe 1", Index(1, CashRule.None))));
+        Assert.Equal("Personal index of 10 companies, with a 15% volatility target.", PortfolioStatus.Of(Portfolio("Joe 10", Index(10, CashRule.VolatilityTarget), restricted: "XOM")));
     }
 
     [Fact]
@@ -107,4 +99,26 @@ public class PortfolioStatusTests
         var expected = Math.Round((decimal)(Math.Sqrt(Enumerable.Range(19, 21).Select(index => index % 2 == 0 ? 0.01 : -0.01).Select(value => value + (0.01 / 21)).Sum(value => value * value) / 20) * Math.Sqrt(252)), 6);
         Assert.Equal(expected, PortfolioCards.TrailingVolatility(days));
     }
+
+    private static PortfolioView Portfolio(string name, ModelView? model, decimal cash = 710_000m, decimal stocks = 290_000m, params string[] restricted) =>
+        new(
+            Guid.NewGuid(),
+            name,
+            cash + stocks,
+            [new HoldingView("Play Money Dollar", "PMD", null, cash, 1m, cash, null, null, true, "PMD"), new HoldingView("NVIDIA", "NVDA", null, 100m, stocks / 100m, stocks, null, null, false, "PMD", Kind: AssetClass.Stocks)],
+            null,
+            0m,
+            [],
+            [],
+            false,
+            [],
+            model?.Name,
+            false,
+            restricted,
+            Currency: "PMD",
+            Model: model,
+            Restrictions: [.. restricted.Select(code => new RestrictionView(SymbolScheme.Ticker, code, Guid.Empty, "Joe 10", false))]);
+
+    private static ModelView Thermostat(string name, IReadOnlyList<ModelLineView> lines, decimal? share, decimal? volatility, string? reason = null) =>
+        new(name, ModelKind.FixedWeights, CashRule.VolatilityTarget, 0.15m, null, lines, false, Guid.NewGuid(), [new ThermostatView("PMD", share, volatility, new DateOnly(2026, 11, 27), reason)]);
 }

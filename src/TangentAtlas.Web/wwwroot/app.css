@@ -2588,6 +2588,107 @@ a.ta-icon-btn {
         text-align: right;
     }
 
+/* A member's Settings (founder, November 29; Simplifi's paradigm): its sections on the left, one section on the right. */
+.ta-settings {
+    display: grid;
+    grid-template-columns: 192px minmax(0, 720px);
+    gap: 24px;
+    align-items: start;
+}
+
+.ta-settings-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+    .ta-settings-nav a {
+        padding: 8px 12px;
+        border-radius: 8px;
+        color: var(--ta-text-muted);
+        text-decoration: none;
+    }
+
+        .ta-settings-nav a:hover {
+            color: var(--ta-text);
+            background: var(--ta-bg-secondary);
+        }
+
+        .ta-settings-nav a[aria-current="page"] {
+            color: var(--ta-text);
+            font-weight: 500;
+            background: var(--ta-green-light);
+        }
+
+.ta-settings-section .ta-card-title {
+    margin: 0 0 16px;
+}
+
+.ta-settings-section .ta-form-actions {
+    margin-top: 16px;
+    align-items: center;
+}
+
+.ta-settings-section .ta-problems {
+    padding: 12px 16px;
+}
+
+/* Facts that aren't set here: an account's type and number; its connection. */
+.ta-settings-facts {
+    margin: 8px 0 0;
+    font-size: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+    .ta-settings-facts div {
+        display: grid;
+        grid-template-columns: 184px 1fr;
+        gap: 12px;
+    }
+
+    .ta-settings-facts dt {
+        color: var(--ta-text-muted);
+    }
+
+    .ta-settings-facts dd {
+        margin: 0;
+    }
+
+@media (max-width: 720px) {
+    .ta-settings {
+        grid-template-columns: 1fr;
+    }
+
+    .ta-settings-nav {
+        flex-direction: row;
+        overflow-x: auto;
+    }
+}
+
+/* "Managed as" (founder, November 29): the mode, its settings, and, in target weights, "Add a holding". */
+.ta-managed .ta-search .ta-caption {
+    display: block;
+    margin-top: 8px;
+}
+
+.ta-managed .ta-search-result {
+    gap: 8px;
+}
+
+/* The ⋯ at the right of a member's card (Settings, Delete), after its value; Delete asks in its place. */
+.ta-portfolio-card-end {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+    .ta-portfolio-card-end .ta-member-confirm {
+        flex: 0 1 auto;
+        min-height: 32px;
+    }
+
 .ta-commit:disabled {
     opacity: 0.55;
     cursor: not-allowed;
@@ -2744,10 +2845,44 @@ a.ta-icon-btn {
     cursor: grab;
 }
 
+/* Added and not yet committed: a light wash; a tile also has its border dashed (the list and details have no border of
+   their own to dash; founder, December 2: no dashed lines there). */
 .ta-line-added {
     background: var(--ta-bg-secondary);
+}
+
+.ta-holding-tile.ta-line-added {
     border-style: dashed;
 }
+
+/* A class's holdings scroll within the card past about 25 details lines (founder, December 2), and never past most of the
+   window, so other cards can follow below.  The details' headings stay in view as it scrolls. */
+.ta-class-scroll {
+    max-height: min(1300px, 80vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+    .ta-class-scroll .ta-class-details thead th {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: var(--ta-bg);
+    }
+
+/* The details' headings line up with their figures: a heading's text sits at the cell's edge as the figures do. */
+.ta-class-details thead .ta-sort-btn {
+    padding: 0;
+}
+
+.ta-class-details th,
+.ta-class-details td {
+    white-space: nowrap;
+}
+
+    .ta-class-details th:first-child {
+        white-space: normal;
+    }
 
 .ta-line-remove {
     position: absolute;
@@ -2795,15 +2930,17 @@ a.ta-icon-btn {
             height: 24px;
         }
 
+/* The whole ticker always shows; the weight beside it gives way first. */
 .ta-class-list-symbol {
     font-weight: 500;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex-shrink: 0;
     white-space: nowrap;
 }
 
 .ta-class-list li .ta-muted {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
 }
 
@@ -2969,6 +3106,36 @@ a.ta-icon-btn {
         filter: grayscale(1);
         opacity: 0.45;
     }
+
+/* A restricted tile (founder, December 1): the tile as it is, faded, under a charcoal "do not" sign over the whole tile;
+   its ⋯ menu stays above the sign, so Unrestrict is on the tile. */
+.ta-class-icons .ta-holding-tile { position: relative; }
+
+.ta-holding-tile.ta-line-restricted { background: var(--ta-bg); }
+
+    .ta-holding-tile.ta-line-restricted > .ta-picture,
+    .ta-holding-tile.ta-line-restricted > .ta-holding-symbol,
+    .ta-holding-tile.ta-line-restricted > .ta-holding-shares {
+        opacity: 0.45;
+    }
+
+    .ta-holding-tile.ta-line-restricted > .ta-picture { filter: none; }
+
+.ta-restricted-sign {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 88px;
+    height: 88px;
+    transform: translate(-50%, -50%);
+    fill: none;
+    stroke: var(--ta-text);
+    stroke-width: 10;
+    opacity: 0.9;
+    pointer-events: none;
+}
+
+.ta-class-icons .ta-line-actions { z-index: 1; }
 
 tr.ta-line-restricted th,
 tr.ta-line-restricted td {
@@ -3280,18 +3447,27 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 
 /* Dragging a dashboard card to move it among the others (founder, November 28). */
 
-/* A portfolio's status, in a sentence or two under its name (founder, November 28): plain, black, unhurried. */
-.ta-portfolio-status { margin: 8px 0 16px; font-size: 15px; line-height: 1.5; color: #000; max-width: 62ch; }
+/* Under a portfolio's name (founder, November 29): the person's description first, in their words and in plain text (on the
+   dashboard one line, cut short with "…", whole on hover); then Tangent Atlas's line, the thermostat's setting, smaller and
+   grey, so it never reads as a second description. */
+.ta-portfolio-reminder { margin: 8px 0 0; font-size: 15px; line-height: 1.5; color: #000; max-width: 62ch; overflow-wrap: anywhere; }
+.ta-portfolio-reminder-short { max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.ta-portfolio-status { margin: 8px 0 16px; font-size: 13px; line-height: 1.5; color: var(--ta-text-muted); max-width: 62ch; }
+.ta-portfolio-reminder + .ta-portfolio-status { margin-top: 4px; }
+.ta-portfolio-reminder:not(:has(+ .ta-portfolio-status)) { margin-bottom: 16px; }
 
 /* The dashboard's cards, dragged into order by their grips (founder, November 28; Atlassian's and Chrome's guidance): the
-   grip at the card's top left, shown when the pointer is over the card (always on a touch screen); a grab cursor on the
-   grip only, so the rest of the card stays a link and its text selectable.  While dragging: the card follows the pointer,
-   lifted; where it will land is a dashed gap; the others slide aside. */
+   grip is the card's whole left margin, top to bottom (founder, November 29: it is the whole card that moves), its dots in
+   the middle, shown when the pointer is over the card (always on a touch screen); a grab cursor on the grip only, so the
+   rest of the card stays a link and its text selectable.  While dragging: the card follows the pointer, lifted; where it
+   will land is a dashed gap; the others slide aside. */
 .ta-dashboard-cards { display: flex; flex-direction: column; gap: 24px; }
-.ta-card-grip-menu { position: absolute; top: 16px; left: 0; z-index: 3; }
+.ta-card-grip-menu { position: absolute; top: 0; bottom: 0; left: 0; width: 24px; z-index: 3; display: block; }
 .ta-card-grip {
     width: 24px;
-    height: 32px;
+    height: 100%;
+    box-sizing: border-box;
+    border-radius: 16px 0 0 16px;
     color: var(--ta-text-muted);
     cursor: grab;
     touch-action: none;
@@ -3305,9 +3481,99 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
     .ta-card-draggable:focus-within .ta-card-grip,
     .ta-card-grip-menu[open] > .ta-card-grip { opacity: 1; }
 @media (hover: none) { .ta-card-grip { opacity: 1; } }
-.ta-card-grip-menu > .ta-item-menu-list { left: 0; right: auto; min-width: 184px; }
+.ta-card-grip-menu > .ta-item-menu-list { top: 16px; left: calc(100% + 4px); right: auto; min-width: 184px; }
 .ta-dragging, .ta-dragging * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
 .ta-card-ghost { opacity: 1; background: transparent; border: 2px dashed var(--ta-green-dark); }
     .ta-card-ghost > * { visibility: hidden; }
 .ta-card-lifted { opacity: 0.95 !important; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18); }
     .ta-card-lifted .ta-card-grip { opacity: 1; }
+
+/* The thermostat's dials (Dial.razor; founder, December 1): analog knobs side by side in "Managed as". */
+.ta-dials {
+    display: flex;
+    justify-content: space-around;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.ta-dial {
+    position: relative;
+    width: 200px;
+}
+
+.ta-dial-face {
+    display: block;
+    width: 200px;
+    height: auto;
+    touch-action: none;           /* a drag turns the dial, never scrolls the page */
+    user-select: none;
+    cursor: grab;
+    border-radius: 16px;
+}
+
+    .ta-dial-face:active { cursor: grabbing; }
+
+    /* Focus (founder, December 2): no box; reached by the keyboard, a soft green ring round the knob, in the arc's green.
+       A press or drag with the mouse shows nothing. */
+    .ta-dial-face:focus { outline: none; }
+
+.ta-dial-focus { fill: none; stroke: var(--ta-green-dark); stroke-width: 3; opacity: 0; transition: opacity 120ms; }
+
+.ta-dial-face:focus-visible .ta-dial-focus { opacity: 0.55; }
+
+.ta-dial-track { fill: none; stroke: #e5e7eb; stroke-width: 8; stroke-linecap: round; }
+.ta-dial-level { fill: none; stroke: var(--ta-green-dark); stroke-width: 8; stroke-linecap: round; }
+.ta-dial-tick { stroke: #c7c9cc; stroke-width: 1; }
+.ta-dial-mark { stroke: var(--ta-text-muted); stroke-width: 1.6; }
+.ta-dial-mark-label { font: 11px var(--ta-sans, system-ui); fill: var(--ta-text-muted); }
+.ta-dial-knob { stroke: #d6d3cc; }
+.ta-dial-knurl { stroke: #d6d3cc; stroke-width: 1; }
+.ta-dial-pointer { stroke: var(--ta-green-dark); stroke-width: 4; stroke-linecap: round; }
+.ta-dial-value { font-family: var(--ta-serif); font-size: 34px; fill: var(--ta-text); pointer-events: none; }
+.ta-dial-unit { font: 11px var(--ta-sans, system-ui); fill: var(--ta-text-muted); pointer-events: none; }
+.ta-dial-label { font: 600 13px var(--ta-sans, system-ui); fill: var(--ta-text-body); }
+
+.ta-dial-entry {
+    position: absolute;
+    left: 56px;
+    top: 80px;
+    width: 88px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.ta-dial-disabled .ta-dial-face { cursor: default; opacity: 0.6; }
+.ta-dial-disabled .ta-dial-level,
+.ta-dial-disabled .ta-dial-pointer { stroke: var(--ta-text-muted); }
+
+/* The portfolio card on its own page: Actual, then Five Year History, each its own headings, the figures one size. */
+.ta-stat-section { padding-top: 0; }
+.ta-stat-section + .ta-stat-section { padding-top: 16px; }
+
+.ta-stat-title {
+    margin: 0 0 8px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ta-text);
+}
+
+.ta-stat-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.25fr);
+    gap: 16px 12px;
+}
+
+    .ta-stat-row .ta-plan-stat:nth-child(3) .ta-plan-value { font-weight: 600; }   /* the Sharpe ratio, the score */
+
+.ta-stat-changed .ta-stat-title,
+.ta-stat-changed .ta-plan-value { color: var(--ta-green-dark); }
+
+@media (max-width: 640px) {
+    .ta-stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* A stock held that a personal index's dial leaves out: sold at the rebalance once committed. */
+.ta-holding-tile.ta-line-leaving {
+    border-style: dashed;
+    opacity: 0.55;
+}

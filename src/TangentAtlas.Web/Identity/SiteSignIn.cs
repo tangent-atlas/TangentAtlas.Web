@@ -1,30 +1,17 @@
-using Microsoft.Extensions.DependencyInjection.Extensions;
+// <copyright file="SiteSignIn.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
+namespace TangentAtlas.Web.Identity;
+
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Identity.Web;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using TangentAtlas.Web.Ledger;
-
-namespace TangentAtlas.Web.Identity;
-
-/// <summary>
-/// The external tenant people sign in to (Entra External ID).  Identifiers only: TangentAtlas.Platform's
-/// Deploy-EntraApplications.ps1 sets them as the web app's settings (IdentityProvider__Authority, IdentityProvider__ClientId)
-/// and, on a developer's computer, writes them to %APPDATA%\TangentAtlas\website.json.
-/// </summary>
-public sealed class IdentityProviderOptions
-{
-    public const string SectionName = "IdentityProvider";
-
-    /// <summary>The tenant's issuer, https://&lt;tenant ID&gt;.ciamlogin.com/&lt;tenant ID&gt;/v2.0.</summary>
-    public string? Authority { get; set; }
-
-    /// <summary>The client ID of the 'Tangent Atlas Website' registration.</summary>
-    public string? ClientId { get; set; }
-
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(Authority) && !string.IsNullOrWhiteSpace(ClientId);
-}
 
 /// <summary>
 /// Sign-in for the website: OpenID Connect against the external tenant's sign-up-and-sign-in user flow, kept in a cookie.
@@ -42,7 +29,10 @@ public static class SiteSignIn
     /// <summary>The claim every signed-in person must carry: their object ID in the external tenant (bind on oid, never sub).</summary>
     public const string ObjectIdClaim = "oid";
 
-    /// <summary>Where Deploy-EntraApplications.ps1 writes the identifiers on a developer's computer.</summary>
+    /// <summary>When this website started: its in-memory token cache holds nothing older.</summary>
+    private static readonly DateTimeOffset Started = DateTimeOffset.UtcNow;
+
+    /// <summary>Gets where Deploy-EntraApplications.ps1 writes the identifiers on a developer's computer.</summary>
     public static string DeveloperSettingsPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TangentAtlas", "website.json");
 
@@ -65,7 +55,8 @@ public static class SiteSignIn
         {
             // With the ledger: the sign-in returns a code, which the site redeems with its credential for the person's
             // access token to the ledger (delegated Ledger.Read) and keeps in its token cache (in memory: after a restart
-            // the person signs in again, silently while their session at the identity provider lasts).
+            // the person signs in again, silently while their session at the identity provider lasts; a cookie from before
+            // the restart is set aside at once, ForgetSignInsFromBeforeStartAsync).
             authentication.AddMicrosoftIdentityWebApp(
                     identity =>
                     {
@@ -77,7 +68,11 @@ public static class SiteSignIn
                         identity.ClientId = provider.ClientId;
                         identity.ClientCredentials = [ledger.Credential()];
                     },
-                    ConfigureCookie,
+                    cookie =>
+                    {
+                        ConfigureCookie(cookie);
+                        cookie.Events.OnValidatePrincipal = ForgetSignInsFromBeforeStartAsync;
+                    },
                     OpenIdConnectDefaults.AuthenticationScheme,
                     CookieAuthenticationDefaults.AuthenticationScheme)
                 .EnableTokenAcquisitionToCallDownstreamApi([.. ledger.Scopes])
@@ -87,6 +82,7 @@ public static class SiteSignIn
                 ConfigureOpenIdConnect(options);
                 options.Scope.Add("email");
             });
+
             // The signed-in pages' live ledgers.  A sync request waits up to 30 seconds for a change (a long poll), so the
             // client waits longer than that before it calls the ledger unreachable.
             services.AddHttpClient(LiveLedgers.HttpClientName, client =>
@@ -125,6 +121,31 @@ public static class SiteSignIn
         return services;
     }
 
+    /// <summary>
+    /// Whether a sign-in cookie was issued before the website started (or says nothing of when it was issued), so that the
+    /// in-memory token cache can't hold the person's ledger token.
+    /// </summary>
+    public static bool IsFromBeforeStart(AuthenticationProperties properties, DateTimeOffset started)
+    {
+        ArgumentNullException.ThrowIfNull(properties);
+        return properties.IssuedUtc is not { } issued || issued < started;
+    }
+
+    /// <summary>
+    /// The quiet test for a restart: a cookie from before it can't have a token in the cache, so it is set aside at once and
+    /// the person signs in again (silently, while their session at the identity provider lasts), rather than the site asking
+    /// MSAL for a token it can't have, which Microsoft.Identity.Web logs as a failure (MsalUiRequiredException, user_null).
+    /// The pages' own catch stays for a token lost any other way.
+    /// </summary>
+    private static async Task ForgetSignInsFromBeforeStartAsync(CookieValidatePrincipalContext context)
+    {
+        if (IsFromBeforeStart(context.Properties, Started))
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        }
+    }
+
     private static void ConfigureCookie(CookieAuthenticationOptions options)
     {
         options.Cookie.Name = "TangentAtlas.SignIn";
@@ -133,6 +154,7 @@ public static class SiteSignIn
         options.Cookie.SameSite = SameSiteMode.Lax;
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
         options.SlidingExpiration = true;
+
         // Reached only when sign-in is not configured: the challenge falls back to the cookie scheme.
         options.LoginPath = "/account/unavailable";
         options.AccessDeniedPath = "/account/unavailable";
@@ -147,6 +169,7 @@ public static class SiteSignIn
         {
             handler.MapInboundClaims = false;     // Microsoft.Identity.Web puts in a handler of its own, which maps them
         }
+
         options.TokenValidationParameters.NameClaimType = "name";
         options.CallbackPath = "/signin-oidc";
         options.SignedOutCallbackPath = "/signout-callback-oidc";
@@ -158,6 +181,7 @@ public static class SiteSignIn
             {
                 context.ProtocolMessage.Prompt = "create";   // open the user flow on its sign-up page
             }
+
             await redirect(context);
         };
         var validated = options.Events.OnTokenValidated;

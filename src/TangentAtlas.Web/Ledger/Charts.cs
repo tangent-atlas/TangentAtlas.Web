@@ -1,28 +1,11 @@
-using System.Globalization;
-using AtlasLedger.Model;
-
+// <copyright file="Charts.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
 namespace TangentAtlas.Web.Ledger;
 
-/// <summary>A new chart, as the person describes it.  It goes where "+ New" was chosen and starts unstarred (founder,
-/// November 28: "Items are always added at the level in the hierarchy where the option appears. Items are always
-/// unstarred until the user stars them.").</summary>
-/// <param name="ParentId">Where "+ New" was chosen: the household (the top level) or a portfolio.</param>
-/// <param name="MemberIds">What it compares, in order: portfolios at that same level.</param>
-public sealed record NewChartPlan(Guid TenantId, string Name, string? Description, Guid ParentId, IReadOnlyList<Guid> MemberIds);
-
-/// <summary>One member's line on a chart: the growth of $1,000,000 at each close, and its figures over the period.</summary>
-/// <param name="Points">The value at each close, from the chart's start; none for a member with no measured close yet.</param>
-/// <param name="Figures">Its figures over the same days.</param>
-public sealed record ChartLine(Guid NodeId, string Name, IReadOnlyList<(DateOnly Date, decimal Value)> Points, PerformanceFigures? Figures);
-
-/// <summary>A chart, drawn: each member's line from the same start, the later of its members' first closes.</summary>
-/// <param name="From">The start: the close every line starts at $1,000,000 from; with nothing measured, the period's start.</param>
-/// <param name="Through">The last close any member has; with nothing measured, today.</param>
-public sealed record ChartPicture(DateOnly? From, DateOnly Through, IReadOnlyList<ChartLine> Lines)
-{
-    /// <summary>Whether any line has something to draw.</summary>
-    public bool HasData => Lines.Any(line => line.Points.Count > 1);
-}
+using System.Globalization;
+using AtlasLedger.Model;
 
 /// <summary>
 /// Charts (founder, November 28): a node of its own in the household's tree, added and deleted like a portfolio; what it
@@ -44,7 +27,7 @@ public static class Charts
     /// <summary>The most members a chart compares (each one a line; more can't be told apart).</summary>
     public const int MostMembers = 8;
 
-    /// <summary>The periods, with their labels, in the order investment sites show them.</summary>
+    /// <summary>Gets the periods, with their labels, in the order investment sites show them.</summary>
     public static IReadOnlyList<(ChartPeriod Period, string Label)> Periods { get; } =
     [
         (ChartPeriod.OneMonth, "1M"),
@@ -251,10 +234,6 @@ public static class Charts
         return new ChartPicture(from, through, lines);
     }
 
-    /// <summary>The close before a member's first return: its first close, where its value starts.</summary>
-    private static DateOnly FirstClose(IReadOnlyList<DayView> days, DateOnly firstReturn) =>
-        days.Where(day => day.Date < firstReturn).Select(day => day.Date).DefaultIfEmpty(firstReturn.AddDays(-1)).Max();
-
     /// <summary>A line's figures for the table, as the portfolio cards write them.</summary>
     public static IReadOnlyList<CardFigure> FiguresOf(ChartLine line, bool hasRiskFree)
     {
@@ -269,35 +248,11 @@ public static class Charts
             new CardFigure("Volatility", Percent(figures?.Volatility)),
             new CardFigure("Sharpe ratio", hasRiskFree && figures?.SharpeRatio is { } sharpe ? sharpe.ToString("0.00", english) : "—"),
             new CardFigure("Worst drop", figures?.MaximumDrawdown is { } drop ? (drop == 0m ? "0%" : "−" + drop.ToString("P1", english)) : "—"),
-            new CardFigure("$1M grew to", line.Points.Count > 1 ? Currencies.Short(line.Points[^1].Value, Currencies.Dollar) : "—"),
+            new CardFigure("$1M grew to", line.Points.Count > 1 ? Currencies.Abbreviate(line.Points[^1].Value, Currencies.Dollar) : "—"),
         ];
     }
-}
 
-/// <summary>The risk-free rate the chart's Sharpe ratios are measured against.</summary>
-public static class ChartRates
-{
-    /// <summary>
-    /// Each day's risk-free return, from the ledger's market history (the same cache the five-year preview uses); empty
-    /// when it can't be had, and the Sharpe ratios are dashes.
-    /// </summary>
-    public static async Task<IReadOnlyDictionary<DateOnly, double>> RiskFreeAsync(MarketReturns returns, LiveLedgerLease lease, LedgerView? view, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(returns);
-        ArgumentNullException.ThrowIfNull(lease);
-        if (view?.TenantIds.FirstOrDefault() is not { } tenantId || tenantId == Guid.Empty)
-        {
-            return new Dictionary<DateOnly, double>();
-        }
-
-        try
-        {
-            var data = await returns.GetAsync((tickers, token) => lease.GetMarketHistoryAsync(tenantId, tickers, token), ["SPY"], cancellationToken);
-            return data.RiskFree.GroupBy(pair => (int)pair[0]).ToDictionary(group => DateOnly.FromDayNumber(group.Key), group => group.Last()[1]);
-        }
-        catch (Exception exception) when (exception is LedgerUnavailableException or HttpRequestException or TaskCanceledException)
-        {
-            return new Dictionary<DateOnly, double>();
-        }
-    }
+    /// <summary>The close before a member's first return: its first close, where its value starts.</summary>
+    private static DateOnly FirstClose(IReadOnlyList<DayView> days, DateOnly firstReturn) =>
+        days.Where(day => day.Date < firstReturn).Select(day => day.Date).DefaultIfEmpty(firstReturn.AddDays(-1)).Max();
 }

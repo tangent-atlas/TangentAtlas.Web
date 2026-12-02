@@ -1,0 +1,193 @@
+@page "/portfolios/{MemberId:guid}/settings"
+@page "/portfolios/{MemberId:guid}/settings/{Section}"
+@page "/accounts/{MemberId:guid}/settings"
+@page "/accounts/{MemberId:guid}/settings/{Section}"
+@attribute [Authorize]
+@layout TangentAtlas.Web.Components.Layout.AppLayout
+@inherits LedgerPage
+@* A member's Settings (founder, November 29; Simplifi's paradigm): one page for a portfolio, a simulated account and,
+   later, a linked one, opened by the gear on its own page.  On the left, its sections; on the right, one section, saved on
+   its own.  Which sections there are depends on what it is:
+   - General, for every member: its name and description; a portfolio's base currency; an account's type and number.
+   - Connection, for an account: where it is held, how it is connected (Play Money is simulated; Schwab and Plaid later,
+     with Refresh, Reconnect and "Make manual", and the connection's own settings a level up, since one sign-in covers
+     several accounts), and whether it is traded.
+   How a portfolio is managed stays on its own page: settings are what is set once. *@
+<PageTitle>@($"{Name ?? "Settings"} settings · Tangent Atlas")</PageTitle>
+<SectionContent SectionName="app-title"><Breadcrumb Trail="Trail" Current="Settings" /></SectionContent>
+
+<div class="ta-dashboard-main">
+    @if (LedgerProblem is not null)
+    {
+        <div class="ta-status" role="status"><span class="ta-chip ta-chip-warning">Ledger</span><span>@LedgerProblem</span></div>
+    }
+
+    @if (Name is null)
+    {
+        if (LedgerProblem is null)
+        {
+            <section class="ta-card">
+                <h1 class="ta-card-title">Not one of yours</h1>
+                <p class="ta-card-sub">This isn't among the portfolios and accounts you can see.</p>
+            </section>
+        }
+    }
+    else
+    {
+        var current = Current;
+        <div class="ta-settings">
+            <nav class="ta-settings-nav" aria-label="@($"{Name} settings")">
+                @foreach (var section in Sections)
+                {
+                    <a href="@($"{Base}/settings/{section.Slug}")" aria-current="@(section == current ? "page" : null)">@section.Label</a>
+                }
+            </nav>
+
+            <section class="ta-card ta-settings-section" aria-labelledby="section-heading">
+                <h1 id="section-heading" class="ta-card-title">@current.Label</h1>
+                @if (current == General)
+                {
+                    Fill();
+                    <form class="ta-form" @onsubmit="SaveGeneralAsync" @onsubmit:preventDefault>
+                        <label class="ta-field">
+                            <span>Name</span>
+                            <input class="ta-input" maxlength="@NewPortfolios.MaximumNameLength" @bind="name" @bind:event="oninput" disabled="@(saving || !RendererInfo.IsInteractive)" />
+                        </label>
+                        <label class="ta-field">
+                            <span>Description <span class="ta-hint">(optional)</span></span>
+                            <textarea class="ta-input ta-input-description" rows="2" maxlength="@NewPortfolios.MaximumDescriptionLength" @bind="description" @bind:event="oninput" disabled="@(saving || !RendererInfo.IsInteractive)"></textarea>
+                        </label>
+                        @if (Portfolio is { } portfolio)
+                        {
+                            <label class="ta-field">
+                                <span>Base currency</span>
+                                <select class="ta-input" @bind="currency" disabled="@(saving || !RendererInfo.IsInteractive)">
+                                    @foreach (var choice in portfolio.Choices)
+                                    {
+                                        <option value="@choice">@Currencies.Name(choice)</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+                        else if (Account is { } account)
+                        {
+                            <dl class="ta-settings-facts">
+                                <div><dt>Type</dt><dd>@account.Type</dd></div>
+                                @if (account.Number is { } number)
+                                {
+                                    <div><dt>Number</dt><dd>@number</dd></div>
+                                }
+                            </dl>
+                        }
+                        @if (problem is not null)
+                        {
+                            <p class="ta-problems" role="alert">@problem</p>
+                        }
+                        <div class="ta-form-actions">
+                            <button type="submit" class="ta-btn ta-btn-primary" disabled="@(saving || !Changed || !RendererInfo.IsInteractive)">@(saving ? "Saving…" : "Save")</button>
+                            <button type="button" class="ta-btn ta-btn-outline" disabled="@(saving || !Changed)" @onclick="Reset">Cancel</button>
+                            @if (saved && !Changed)
+                            {
+                                <span class="ta-hint" role="status">Saved.</span>
+                            }
+                        </div>
+                    </form>
+                }
+                else if (current == Connection && Account is { } account)
+                {
+                    <dl class="ta-settings-facts">
+                        <div><dt>Held at</dt><dd>@account.Institution</dd></div>
+                        <div><dt>Connection</dt><dd>@(account.IsPlayMoney ? "Simulated (Play Money)" : "Not connected")</dd></div>
+                        <div><dt>Trading</dt><dd>@(account.IsTradable ? "Traded by its portfolio" : "Read-only: counted, never traded")</dd></div>
+                    </dl>
+                }
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>A section of a member's settings: its place in the address, and its name.</summary>
+    private sealed record SettingsSection(string Slug, string Label);
+
+    private static readonly SettingsSection General = new("general", "General");
+    private static readonly SettingsSection Connection = new("connection", "Connection");
+
+    [Parameter] public Guid MemberId { get; set; }
+
+    /// <summary>The section in the address; General when none (or one it doesn't have) is named.</summary>
+    [Parameter] public string? Section { get; set; }
+
+    private string name = "";
+    private string? description;
+    private string currency = Currencies.Dollar;
+    private bool filled;
+    private bool saving;
+    private bool saved;
+    private string? problem;
+
+    private PortfolioView? Portfolio => LedgerProjection.FindPortfolio(Ledger, MemberId);
+
+    /// <summary>The account, in its own currency: settings are about it, not about the figures shown.</summary>
+    private AccountView? Account => Portfolio is null ? LedgerAccounts.FirstOrDefault(account => account.AccountId == MemberId) : null;
+
+    private string? Name => Portfolio?.Name ?? Account?.Name;
+
+    private string? Description => Portfolio is { } portfolio ? portfolio.Description : Account?.Description;
+
+    /// <summary>Its own page's address: what the sections hang off.</summary>
+    private string Base => Portfolio is null ? $"accounts/{MemberId}" : $"portfolios/{MemberId}";
+
+    /// <summary>The portfolios above it, then it, then Settings.</summary>
+    private IReadOnlyList<Crumb> Trail => [.. LedgerProjection.TrailTo(Ledger, MemberId), new Crumb((Name ?? "…") + (Account?.Number is { } number ? $" {number}" : ""), Base)];
+
+    /// <summary>Its sections: every member has General; an account has Connection too.</summary>
+    private IReadOnlyList<SettingsSection> Sections => Account is null ? [General] : [General, Connection];
+
+    private SettingsSection Current => Sections.FirstOrDefault(section => section.Slug.Equals(Section, StringComparison.OrdinalIgnoreCase)) ?? General;
+
+    private bool Changed =>
+        name.Trim() != Name || NewPortfolios.DescriptionOf(description) != Description || (Portfolio is { } portfolio && currency != portfolio.BaseCurrency);
+
+    /// <summary>The form, as the member is, once it is known (the ledger may arrive after the page).</summary>
+    private void Fill()
+    {
+        if (!filled && Name is { } known)
+        {
+            (name, description, currency, filled) = (known, Description, Portfolio?.BaseCurrency ?? Currencies.Dollar, true);
+        }
+    }
+
+    private void Reset()
+    {
+        filled = false;
+        problem = null;
+        Fill();
+    }
+
+    private async Task SaveGeneralAsync()
+    {
+        if (Lease is null || saving || !Changed)
+        {
+            return;
+        }
+
+        saving = true;
+        saved = false;
+        problem = null;
+        try
+        {
+            await Lease.SetGeneralAsync(MemberId, name, description, Portfolio is null ? null : currency, CancellationToken.None);
+            saved = true;
+            Reset();
+        }
+        catch (LedgerWriteException exception)
+        {
+            problem = exception.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

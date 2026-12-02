@@ -1,47 +1,10 @@
-using System.Globalization;
-using AtlasLedger.Model;
-
+// <copyright file="NewAccounts.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
 namespace TangentAtlas.Web.Ledger;
 
-/// <summary>
-/// The kinds of Play Money account a person can add: a brokerage account (it trades, under its portfolio's model), and
-/// read-only checking, savings, credit card and loan accounts whose balances are entered by hand.
-/// </summary>
-public enum NewAccountKind
-{
-    /// <summary>A brokerage account: it trades.</summary>
-    Brokerage,
-
-    /// <summary>A checking account: read-only, its balance entered by hand.</summary>
-    Checking,
-
-    /// <summary>A savings account: read-only, its balance entered by hand.</summary>
-    Savings,
-
-    /// <summary>A credit card: read-only, what is owed entered by hand.</summary>
-    CreditCard,
-
-    /// <summary>A loan: read-only, what is owed entered by hand.</summary>
-    Loan,
-}
-
-/// <summary>A new Play Money account, as the person sets it up.</summary>
-/// <param name="PortfolioId">The portfolio it goes in, or the household for the top level.</param>
-/// <param name="Kind">What kind of account.</param>
-/// <param name="Name">Its name (up to 32 characters).</param>
-/// <param name="Description">An optional note shown under its name.</param>
-/// <param name="Amount">For a brokerage account, checking or savings, the Play Money in it; for a card or a loan, what is
-/// owed.  In Play Money (PMD), zero or more.</param>
-public sealed record NewAccountPlan(
-    Guid TenantId,
-    Guid PortfolioId,
-    NewAccountKind Kind,
-    string Name,
-    string? Description,
-    decimal Amount);
-
-/// <summary>What the website writes for a new account: its rows in one batch, then its opening balance (if any).</summary>
-public sealed record NewAccountWrite(Guid AccountId, LedgerScript Rows, TransactionMessage? Balance);
+using AtlasLedger.Model;
 
 /// <summary>
 /// Builds the ledger writes for a new Play Money account in a portfolio: its node, account (at the Play Money broker, added

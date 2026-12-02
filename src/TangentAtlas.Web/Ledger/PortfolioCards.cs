@@ -1,19 +1,10 @@
-using System.Globalization;
-
+// <copyright file="PortfolioCards.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
 namespace TangentAtlas.Web.Ledger;
 
-/// <summary>One segment of a portfolio card's holdings bar.</summary>
-/// <param name="Label">What it shows in bold: a ticker, "N more" or "Cash".</param>
-/// <param name="Amount">Its value, short ("$110k").</param>
-/// <param name="Width">Its share of the bar, in percent.</param>
-/// <param name="CssClass">Its colour.</param>
-/// <param name="Title">What hovering over it shows: each holding in it, in full.</param>
-/// <param name="Parts">For "N more", each holding's share of the segment, in percent, largest first (one division each);
-/// empty for any other segment.</param>
-public sealed record HoldingsSegment(string Label, string Amount, decimal Width, string CssClass, string Title, IReadOnlyList<decimal> Parts);
-
-/// <summary>One figure in a portfolio card's row: a label and its value.</summary>
-public sealed record CardFigure(string Label, string Value);
+using System.Globalization;
 
 /// <summary>
 /// The dashboard's portfolio cards, in the layout of Ken's portfolios on Your plan: the holdings bar, then the row of figures
@@ -29,6 +20,9 @@ public static class PortfolioCards
 {
     /// <summary>The share of the portfolio that earns a holding a segment of its own on the bar.</summary>
     public const decimal OwnSegment = 0.04m;
+
+    /// <summary>The market days the card's volatility looks back over: the thermostat's own window.</summary>
+    public const int VolatilityDays = 21;
 
     private static readonly string[] Colours = ["ta-holdings-c1", "ta-holdings-c3", "ta-holdings-c2", "ta-holdings-c4"];
 
@@ -140,24 +134,6 @@ public static class PortfolioCards
         return Figures(account.Performance, account.Days, account.NetContributions, account.MarketValue, account.Currency);
     }
 
-    private static IReadOnlyList<CardFigure> Figures(PerformanceView? performance, IReadOnlyList<DayView> days, decimal netFlows, decimal? marketValue, string currency)
-    {
-        var english = CultureInfo.GetCultureInfo("en-US");
-        string Percent(decimal? value, string format = "P1") => value is { } number ? number.ToString(format, english) : "—";
-        var yearOrMore = performance is { Returns: >= 252 };
-        return
-        [
-            yearOrMore ? new CardFigure("Annual return", Percent(performance!.AnnualizedReturn)) : new CardFigure("Return", Percent(performance?.TotalReturn)),
-            new CardFigure("Volatility", Percent(TrailingVolatility(days))),
-            new CardFigure("Sharpe ratio", performance?.SharpeRatio is { } sharpe ? sharpe.ToString("0.00", english) : "—"),
-            new CardFigure("Worst drop", performance?.MaximumDrawdown is { } drop ? (drop == 0m ? "0%" : "−" + drop.ToString("P1", english)) : "—"),
-            new CardFigure($"{Currencies.Format(netFlows, currency)} grew to", Currencies.Short(marketValue, currency)),
-        ];
-    }
-
-    /// <summary>The market days the card's volatility looks back over: the thermostat's own window.</summary>
-    public const int VolatilityDays = 21;
-
     /// <summary>
     /// The card's volatility (founder, November 28): the trailing 21 days, the window the thermostat targets, so the figure
     /// sits beside the setting it answers to; with fewer days, whatever there are (a standard deviation needs two).  The
@@ -185,8 +161,23 @@ public static class PortfolioCards
         portfolio.Performance?.From is { } from ? $"Since {from.ToString("MMMM d, yyyy", CultureInfo.GetCultureInfo("en-US"))}" : null;
 
     /// <summary>A dollar amount, short: $830k, $1,054k; under $10,000 in full.</summary>
-    public static string Short(decimal? value) => Currencies.Short(value, Currencies.Dollar);
+    public static string Abbreviate(decimal? value) => Currencies.Abbreviate(value, Currencies.Dollar);
+
+    private static IReadOnlyList<CardFigure> Figures(PerformanceView? performance, IReadOnlyList<DayView> days, decimal netFlows, decimal? marketValue, string currency)
+    {
+        var english = CultureInfo.GetCultureInfo("en-US");
+        string Percent(decimal? value, string format = "P1") => value is { } number ? number.ToString(format, english) : "—";
+        var yearOrMore = performance is { Returns: >= 252 };
+        return
+        [
+            yearOrMore ? new CardFigure("Annual return", Percent(performance!.AnnualizedReturn)) : new CardFigure("Return", Percent(performance?.TotalReturn)),
+            new CardFigure("Volatility", Percent(TrailingVolatility(days))),
+            new CardFigure("Sharpe ratio", performance?.SharpeRatio is { } sharpe ? sharpe.ToString("0.00", english) : "—"),
+            new CardFigure("Worst drop", performance?.MaximumDrawdown is { } drop ? (drop == 0m ? "0%" : "−" + drop.ToString("P1", english)) : "—"),
+            new CardFigure($"{Currencies.Format(netFlows, currency)} grew to", Currencies.Abbreviate(marketValue, currency)),
+        ];
+    }
 
     private static HoldingsSegment Segment(string label, decimal value, decimal total, string css, string currency, string title, IReadOnlyList<decimal> parts) =>
-        new(label, Currencies.Short(value, currency), Math.Round(value / total * 100m, 2), css, title, parts);
+        new(label, Currencies.Abbreviate(value, currency), Math.Round(value / total * 100m, 2), css, title, parts);
 }

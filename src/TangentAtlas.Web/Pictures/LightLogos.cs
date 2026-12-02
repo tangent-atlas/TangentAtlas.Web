@@ -1,7 +1,11 @@
+// <copyright file="LightLogos.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
+namespace TangentAtlas.Web.Pictures;
+
 using System.Buffers.Binary;
 using System.IO.Compression;
-
-namespace TangentAtlas.Web.Pictures;
 
 /// <summary>
 /// Makes the icon set's logos fit the site's pages.  They are 250 pixels square and shown at most at 56, so they are
@@ -12,8 +16,8 @@ namespace TangentAtlas.Web.Pictures;
 /// </summary>
 public static class LightLogos
 {
-    /// <summary>The ink white is redrawn in: the site's darkest text colour.</summary>
-    private static readonly (byte R, byte G, byte B) Ink = (31, 42, 42);
+    /// <summary>The largest a picture is served: twice the largest it is shown (a tile's 56 pixels), for sharp screens.</summary>
+    public const int LargestSide = 112;
 
     /// <summary>A pixel is white if each of its channels is at least this.</summary>
     private const int White = 216;
@@ -21,10 +25,21 @@ public static class LightLogos
     /// <summary>A logo is white if at least this share of its visible pixels are.</summary>
     private const double WhiteLogo = 0.5;
 
-    private static ReadOnlySpan<byte> Signature => [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    /// <summary>The ink white is redrawn in: the site's darkest text colour.</summary>
+    private static readonly (byte R, byte G, byte B) Ink = (31, 42, 42);
 
-    /// <summary>The largest a picture is served: twice the largest it is shown (a tile's 56 pixels), for sharp screens.</summary>
-    public const int LargestSide = 112;
+    private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(n =>
+    {
+        var c = (uint)n;
+        for (var k = 0; k < 8; k++)
+        {
+            c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+        }
+
+        return c;
+    }).ToArray();
+
+    private static ReadOnlySpan<byte> Signature => [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
     /// <summary>
     /// The picture to show on a light page: no larger than <see cref="LargestSide"/> (the set's are 250 pixels square,
@@ -68,7 +83,7 @@ public static class LightLogos
                 {
                     for (var sx = left; sx < right; sx++)
                     {
-                        var i = (sy * image.Width + sx) * 4;
+                        var i = ((sy * image.Width) + sx) * 4;
                         double alpha = source[i + 3];
                         r += source[i] * alpha;
                         g += source[i + 1] * alpha;
@@ -77,7 +92,7 @@ public static class LightLogos
                     }
                 }
 
-                var o = (y * width + x) * 4;
+                var o = ((y * width) + x) * 4;
                 var count = (bottom - top) * (right - left);
                 if (a > 0)
                 {
@@ -92,46 +107,6 @@ public static class LightLogos
 
         return new Image(width, height, result);
     }
-
-    /// <summary>A picture's pixels: red, green, blue and opacity, a byte each, row by row.</summary>
-    public sealed record Image(int Width, int Height, byte[] Rgba);
-
-    private static bool Recolor(Image image)
-    {
-        int visible = 0, white = 0;
-        var pixels = image.Rgba;
-        for (var i = 0; i < pixels.Length; i += 4)
-        {
-            if (pixels[i + 3] < 128)
-            {
-                continue;
-            }
-
-            visible++;
-            if (IsWhite(pixels, i))
-            {
-                white++;
-            }
-        }
-
-        if (visible == 0 || white < visible * WhiteLogo)
-        {
-            return false;
-        }
-
-        // Every white pixel, the soft edges included (their transparency is kept).
-        for (var i = 0; i < pixels.Length; i += 4)
-        {
-            if (pixels[i + 3] > 0 && IsWhite(pixels, i))
-            {
-                (pixels[i], pixels[i + 1], pixels[i + 2]) = Ink;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool IsWhite(byte[] pixels, int i) => pixels[i] >= White && pixels[i + 1] >= White && pixels[i + 2] >= White;
 
     /// <summary>A PNG's pixels, or null if it isn't one this reads.</summary>
     public static Image? Decode(byte[] png)
@@ -202,7 +177,7 @@ public static class LightLogos
         for (var y = 0; y < height; y++)
         {
             var filter = raw[y * (stride + 1)];
-            var source = raw.AsSpan(y * (stride + 1) + 1, stride);
+            var source = raw.AsSpan((y * (stride + 1)) + 1, stride);
             var row = rows.AsSpan(y * stride, stride);
             var above = y > 0 ? rows.AsSpan((y - 1) * stride, stride) : new byte[stride];
             for (var x = 0; x < stride; x++)
@@ -237,12 +212,6 @@ public static class LightLogos
         return new Image(width, height, rgba);
     }
 
-    private static int Paeth(int a, int b, int c)
-    {
-        int p = a + b - c, pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
-        return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-    }
-
     /// <summary>Pixels as a PNG.</summary>
     public static byte[] Encode(Image image)
     {
@@ -271,6 +240,49 @@ public static class LightLogos
         return png.ToArray();
     }
 
+    private static bool Recolor(Image image)
+    {
+        int visible = 0, white = 0;
+        var pixels = image.Rgba;
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            if (pixels[i + 3] < 128)
+            {
+                continue;
+            }
+
+            visible++;
+            if (IsWhite(pixels, i))
+            {
+                white++;
+            }
+        }
+
+        if (visible == 0 || white < visible * WhiteLogo)
+        {
+            return false;
+        }
+
+        // Every white pixel, the soft edges included (their transparency is kept).
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            if (pixels[i + 3] > 0 && IsWhite(pixels, i))
+            {
+                (pixels[i], pixels[i + 1], pixels[i + 2]) = Ink;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsWhite(byte[] pixels, int i) => pixels[i] >= White && pixels[i + 1] >= White && pixels[i + 2] >= White;
+
+    private static int Paeth(int a, int b, int c)
+    {
+        int p = a + b - c, pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
+        return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+    }
+
     private static void Chunk(Stream png, string type, ReadOnlySpan<byte> body)
     {
         Span<byte> number = stackalloc byte[4];
@@ -284,17 +296,6 @@ public static class LightLogos
         png.Write(number);
     }
 
-    private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(n =>
-    {
-        var c = (uint)n;
-        for (var k = 0; k < 8; k++)
-        {
-            c = (c & 1) != 0 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-        }
-
-        return c;
-    }).ToArray();
-
     private static uint Crc(ReadOnlySpan<byte> bytes)
     {
         var c = 0xFFFFFFFFu;
@@ -305,4 +306,7 @@ public static class LightLogos
 
         return c ^ 0xFFFFFFFFu;
     }
+
+    /// <summary>A picture's pixels: red, green, blue and opacity, a byte each, row by row.</summary>
+    public sealed record Image(int Width, int Height, byte[] Rgba);
 }

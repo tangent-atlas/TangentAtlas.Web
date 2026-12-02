@@ -2,7 +2,7 @@
    the accounts in no portfolio, and its charts.  On a portfolio's page, what is in it: its portfolios, its accounts and its
    charts.  A row opens the member's page; "+ New" adds a portfolio, an account or a chart at this level.  Each row has its
    star, which puts the member on the dashboard as a card (founder, November 28: any member, at any depth, a chart too).
-   At the row's right: its star, then its ⋯ menu (Open, Delete), as the Azure portal does.  Delete asks
+   At the row's right: its star, then its ⋯ menu (Open, Settings, Delete; a chart has no Settings), as the Azure portal does.  Delete asks
    in the row first; a portfolio only when it is empty (founder, November 27), and asking about one that isn't says what
    is in it and opens it.  "+ New" asks which; New account then asks where the account is. *@
 <section class="ta-card ta-members" aria-labelledby="members-heading">
@@ -50,6 +50,7 @@
                         }
                         <ItemMenu Label="@($"Actions for {portfolio.Name}")">
                             <a role="menuitem" class="ta-menu-with-icon" href="@($"portfolios/{portfolio.PortfolioId}")"><Icon Name="open" />Open</a>
+                            <a role="menuitem" class="ta-menu-with-icon" href="@($"portfolios/{portfolio.PortfolioId}/settings")"><Icon Name="settings" />Settings</a>
                             <button type="button" role="menuitem" class="ta-menu-danger ta-menu-with-icon" disabled="@(Busy || !OnDelete.HasDelegate)" @onclick="() => confirming = portfolio.PortfolioId"><Icon Name="delete" />Delete</button>
                         </ItemMenu>
                     </span>
@@ -82,6 +83,7 @@
                         }
                         <ItemMenu Label="@($"Actions for {named}")">
                             <a role="menuitem" class="ta-menu-with-icon" href="@($"accounts/{account.AccountId}")"><Icon Name="open" />Open</a>
+                            <a role="menuitem" class="ta-menu-with-icon" href="@($"accounts/{account.AccountId}/settings")"><Icon Name="settings" />Settings</a>
                             <button type="button" role="menuitem" class="ta-menu-danger ta-menu-with-icon" disabled="@(Busy || !OnDelete.HasDelegate)" @onclick="() => confirming = account.AccountId"><Icon Name="delete" />Delete</button>
                         </ItemMenu>
                     </span>
