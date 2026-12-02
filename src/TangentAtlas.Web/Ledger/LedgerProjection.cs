@@ -1,7 +1,11 @@
+// <copyright file="LedgerProjection.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
+namespace TangentAtlas.Web.Ledger;
+
 using AtlasLedger.Model;
 using AtlasLedger.Model.Replica;
-
-namespace TangentAtlas.Web.Ledger;
 
 /// <summary>
 /// The pages' view model, as a query over the person's Replica: the rows the ledger keeps (accounts, positions, prices,
@@ -96,7 +100,7 @@ public static class LedgerProjection
                 {
                     var (subject, href) = alert.Node switch
                     {
-                        { NodeType: NodeType.Account } node when byId.TryGetValue(node.NodeId, out var account) => (account.Name + (account.Number is { } number ? $" {number}" : ""), $"accounts/{node.NodeId}"),
+                        { NodeType: NodeType.Account } node when byId.TryGetValue(node.NodeId, out var account) => (account.Name + (account.Number is { } number ? $" {number}" : string.Empty), $"accounts/{node.NodeId}"),
                         { NodeType: NodeType.Portfolio } node => (NameOf(node), $"portfolios/{node.NodeId}"),
                         { NodeType: NodeType.Chart } node => (NameOf(node), $"charts/{node.NodeId}"),
                         { NodeType: NodeType.Asset } node => (SymbolOf(node), (string?)null),
@@ -119,6 +123,100 @@ public static class LedgerProjection
         }
 
         return new LedgerView(tenantIds, asOf, accounts, portfolios, unfiled, favorites, charts, [.. alerts.OrderBy(alert => alert.Rank).ThenBy(alert => alert.Subject, StringComparer.CurrentCulture).ThenBy(alert => alert.Message, StringComparer.CurrentCulture)]);
+    }
+
+    /// <summary>A chart, wherever it is in the person's tree.</summary>
+    public static ChartView? FindChart(LedgerView? view, Guid chartId) =>
+        view?.TopCharts.Concat(view.Portfolios.SelectMany(Flatten).SelectMany(portfolio => portfolio.Charts ?? [])).FirstOrDefault(chart => chart.ChartId == chartId);
+
+    /// <summary>A portfolio and every portfolio in it, at any depth.</summary>
+    public static IEnumerable<PortfolioView> Flatten(PortfolioView portfolio) => portfolio.Portfolios.SelectMany(Flatten).Prepend(portfolio);
+
+    /// <summary>A portfolio, wherever it is in the person's tree.</summary>
+    public static PortfolioView? FindPortfolio(LedgerView? view, Guid portfolioId) =>
+        view?.Portfolios.SelectMany(Flatten).FirstOrDefault(portfolio => portfolio.PortfolioId == portfolioId);
+
+    /// <summary>
+    /// The portfolios above a portfolio or an account, from the top down, as links: the breadcrumb trail between the
+    /// dashboard and the page (founder, November 27).  Empty at the top level, or when the view doesn't have it.
+    /// </summary>
+    public static IReadOnlyList<Crumb> TrailTo(LedgerView? view, Guid nodeId)
+    {
+        var path = new List<PortfolioView>();
+        return view is not null && view.Portfolios.Any(portfolio => Find(portfolio, nodeId, path))
+            ? [.. path.Select(portfolio => new Crumb(portfolio.Name, $"portfolios/{portfolio.PortfolioId}"))]
+            : [];
+
+        // Depth first: the path holds the portfolios above the node once found.
+        static bool Find(PortfolioView portfolio, Guid nodeId, List<PortfolioView> path)
+        {
+            if (portfolio.PortfolioId == nodeId)
+            {
+                return true;
+            }
+
+            path.Add(portfolio);
+            if (portfolio.Accounts.Any(account => account.AccountId == nodeId) || (portfolio.Charts ?? []).Any(chart => chart.ChartId == nodeId) || portfolio.Portfolios.Any(child => Find(child, nodeId, path)))
+            {
+                return true;
+            }
+
+            path.RemoveAt(path.Count - 1);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The nearest portfolio above a portfolio that has a model of its own: the one it is managed as when it has none (its
+    /// name, for "As …" in "Managed as"); null when no portfolio above it has one.
+    /// </summary>
+    public static string? ParentManaging(LedgerView? view, Guid portfolioId)
+    {
+        var trail = TrailTo(view, portfolioId);
+        for (var index = trail.Count - 1; index >= 0; index--)
+        {
+            var id = Guid.TryParse(trail[index].Href.AsSpan("portfolios/".Length), out var parsed) ? parsed : Guid.Empty;
+            if (FindPortfolio(view, id) is { Model: { IsInherited: false } } parent)
+            {
+                return parent.Name;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Every account in a portfolio, at any depth.</summary>
+    public static IEnumerable<AccountView> AllAccounts(PortfolioView portfolio) => portfolio.Accounts.Concat(portfolio.Portfolios.SelectMany(AllAccounts));
+
+    /// <summary>
+    /// Holdings added up across accounts, security by security: the largest first, cash last.  A security's currency is part
+    /// of its name, so SPY at the Play Money broker and SPY at Schwab are two lines.  Cash is a line for each account it is
+    /// in, named by the account (checking's cash and the card's balance are two lines, never netted into one).
+    /// </summary>
+    public static HoldingView[] AddUp(IEnumerable<HoldingView> holdings)
+    {
+        var lines = holdings
+            .GroupBy(holding => (holding.Symbol, holding.SecurityCurrency, holding.IsCash, Account: holding.IsCash ? holding.Name : null))
+            .Select(group =>
+            {
+                var first = group.First();
+                decimal? value = group.Any(holding => holding.MarketValue is null) ? null : group.Sum(holding => holding.MarketValue!.Value);
+                return first with
+                {
+                    Quantity = group.Sum(holding => holding.Quantity),
+                    MarketValue = value,
+                    TargetWeight = null,
+                };
+            })
+            .ToArray();
+        var gross = Gross(lines.Select(line => line.MarketValue));
+        return lines
+            .Select(line => line with { Weight = WeightOf(line.MarketValue, gross) })
+            .OrderBy(holding => holding.IsCash)
+            .ThenByDescending(holding => holding.MarketValue ?? 0m)
+            .ThenBy(holding => holding.Symbol, StringComparer.Ordinal)
+            .ThenBy(holding => holding.Name, StringComparer.Ordinal)
+            .ToArray();
     }
 
     /// <summary>A node's children, in the household's order (position, then name).</summary>
@@ -164,15 +262,15 @@ public static class LedgerProjection
             // The ledger writes a portfolio's statistics row before it has measured a close (no From, nothing paid in yet):
             // until it has one, there are no statistics to show.
             var statistics = node.Portfolio?.PortfolioStatistics.FirstOrDefault(statistic => statistic.Currency == currency) is { From: not null } measured ? measured : null;
+            var performance = statistics is null ? null : new PerformanceView(statistics.From, statistics.Through, statistics.Returns, statistics.TotalReturn, statistics.AnnualizedReturn, statistics.Volatility, statistics.SharpeRatio, statistics.MaximumDrawdown, statistics.IsRanked);
+
+            // Before its first measured close the books have no total yet: what its accounts have had paid in so far.
             return new PortfolioView(
                 node.NodeId,
                 string.IsNullOrWhiteSpace(node.DisplayName) ? "Portfolio" : node.DisplayName,
                 worth,
                 AddUp(counted.SelectMany(account => account.Holdings.Select(holding => holding.IsCash ? holding with { Name = account.Name } : holding))),
-                statistics is null
-                    ? null
-                    : new PerformanceView(statistics.From, statistics.Through, statistics.Returns, statistics.TotalReturn, statistics.AnnualizedReturn, statistics.Volatility, statistics.SharpeRatio, statistics.MaximumDrawdown, statistics.IsRanked),
-                // Before its first measured close the books have no total yet: what its accounts have had paid in so far.
+                performance,
                 statistics?.NetFlows ?? counted.Sum(account => account.NetContributions),
                 portfolios,
                 direct,
@@ -210,47 +308,6 @@ public static class LedgerProjection
             DescriptionOf(node),
             node.Chart?.Period ?? Charts.DefaultPeriod);
 
-    /// <summary>A chart, wherever it is in the person's tree.</summary>
-    public static ChartView? FindChart(LedgerView? view, Guid chartId) =>
-        view?.TopCharts.Concat(view.Portfolios.SelectMany(Flatten).SelectMany(portfolio => portfolio.Charts ?? [])).FirstOrDefault(chart => chart.ChartId == chartId);
-
-    /// <summary>A portfolio and every portfolio in it, at any depth.</summary>
-    public static IEnumerable<PortfolioView> Flatten(PortfolioView portfolio) => portfolio.Portfolios.SelectMany(Flatten).Prepend(portfolio);
-
-    /// <summary>A portfolio, wherever it is in the person's tree.</summary>
-    public static PortfolioView? FindPortfolio(LedgerView? view, Guid portfolioId) =>
-        view?.Portfolios.SelectMany(Flatten).FirstOrDefault(portfolio => portfolio.PortfolioId == portfolioId);
-
-    /// <summary>
-    /// The portfolios above a portfolio or an account, from the top down, as links: the breadcrumb trail between the
-    /// dashboard and the page (founder, November 27).  Empty at the top level, or when the view doesn't have it.
-    /// </summary>
-    public static IReadOnlyList<Crumb> TrailTo(LedgerView? view, Guid nodeId)
-    {
-        var path = new List<PortfolioView>();
-        return view is not null && view.Portfolios.Any(portfolio => Find(portfolio, nodeId, path))
-            ? [.. path.Select(portfolio => new Crumb(portfolio.Name, $"portfolios/{portfolio.PortfolioId}"))]
-            : [];
-
-        // Depth first: the path holds the portfolios above the node once found.
-        static bool Find(PortfolioView portfolio, Guid nodeId, List<PortfolioView> path)
-        {
-            if (portfolio.PortfolioId == nodeId)
-            {
-                return true;
-            }
-
-            path.Add(portfolio);
-            if (portfolio.Accounts.Any(account => account.AccountId == nodeId) || (portfolio.Charts ?? []).Any(chart => chart.ChartId == nodeId) || portfolio.Portfolios.Any(child => Find(child, nodeId, path)))
-            {
-                return true;
-            }
-
-            path.RemoveAt(path.Count - 1);
-            return false;
-        }
-    }
-
     /// <summary>A node and its parents, nearest first, stopping before a loop comes round.</summary>
     private static IEnumerable<Node> Lineage(Node node)
     {
@@ -285,47 +342,15 @@ public static class LedgerProjection
             model.CashRule,
             model.CashRule == CashRule.VolatilityTarget ? model.VolatilityTarget : null,
             model.IndexModel?.Companies,
-            [.. model.Weights
+            [
+                .. model.Weights
                 .Select(weight => new ModelLineView(SymbolOf(weight.Asset.Node), weight.Asset.QuoteCurrency, AssetClasses.Of(weight.Asset.AssetType), weight.Fraction, weight.AssetId, weight.RowVersion))
                 .OrderByDescending(line => line.Fraction ?? -1m)
-                .ThenBy(line => line.Symbol, StringComparer.Ordinal)],
+                .ThenBy(line => line.Symbol, StringComparer.Ordinal),
+            ],
             inherited,
             model.ModelId,
             [.. model.ModelThermostats.OrderBy(thermostat => thermostat.Currency, StringComparer.Ordinal).Select(thermostat => new ThermostatView(thermostat.Currency, thermostat.InvestedShare, thermostat.Volatility, thermostat.Through, thermostat.Reason))]);
-
-    /// <summary>Every account in a portfolio, at any depth.</summary>
-    public static IEnumerable<AccountView> AllAccounts(PortfolioView portfolio) => portfolio.Accounts.Concat(portfolio.Portfolios.SelectMany(AllAccounts));
-
-    /// <summary>
-    /// Holdings added up across accounts, security by security: the largest first, cash last.  A security's currency is part
-    /// of its name, so SPY at the Play Money broker and SPY at Schwab are two lines.  Cash is a line for each account it is
-    /// in, named by the account (checking's cash and the card's balance are two lines, never netted into one).
-    /// </summary>
-    public static HoldingView[] AddUp(IEnumerable<HoldingView> holdings)
-    {
-        var lines = holdings
-            .GroupBy(holding => (holding.Symbol, holding.SecurityCurrency, holding.IsCash, Account: holding.IsCash ? holding.Name : null))
-            .Select(group =>
-            {
-                var first = group.First();
-                decimal? value = group.Any(holding => holding.MarketValue is null) ? null : group.Sum(holding => holding.MarketValue!.Value);
-                return first with
-                {
-                    Quantity = group.Sum(holding => holding.Quantity),
-                    MarketValue = value,
-                    TargetWeight = null,
-                };
-            })
-            .ToArray();
-        var gross = Gross(lines.Select(line => line.MarketValue));
-        return lines
-            .Select(line => line with { Weight = WeightOf(line.MarketValue, gross) })
-            .OrderBy(holding => holding.IsCash)
-            .ThenByDescending(holding => holding.MarketValue ?? 0m)
-            .ThenBy(holding => holding.Symbol, StringComparer.Ordinal)
-            .ThenBy(holding => holding.Name, StringComparer.Ordinal)
-            .ToArray();
-    }
 
     /// <summary>
     /// What weights are measured against: the sum of the lines' values regardless of sign, so what is owed (a card's balance)
@@ -376,6 +401,7 @@ public static class LedgerProjection
             var isKnown = otherBooks.All(other => HistoryRate(other, currency, partition) == 0m);
             var contributions = flows.Where(flow => flow.Currency == currency).Sum(flow => flow.NetContributions);
             var statistics = isKnown ? books.FirstOrDefault(book => book.Currency == currency) : null;
+            var performance = statistics is null ? null : new PerformanceView(statistics.From, statistics.Through, statistics.Returns, statistics.TotalReturn, statistics.AnnualizedReturn, statistics.Volatility, statistics.SharpeRatio, statistics.MaximumDrawdown, statistics.IsRanked);
             var holdings = valued
                 .OrderBy(item => item.Position.AssetType == AssetType.Cash)
                 .ThenByDescending(item => item.Value ?? 0m)
@@ -410,7 +436,7 @@ public static class LedgerProjection
                 account.AccountId,
                 string.IsNullOrWhiteSpace(account.Node.DisplayName) ? "Account" : account.Node.DisplayName,
                 account.AccountType.ToString(),
-                institution?.Name ?? "",
+                institution?.Name ?? string.Empty,
                 account.ExternalAccountId is { Length: > 0 } external ? "••" + external[Math.Max(0, external.Length - 4)..] : null,
                 worth,
                 valued.Where(item => item.Position.AssetType == AssetType.Cash).Sum(item => item.Value ?? 0m),
@@ -418,9 +444,7 @@ public static class LedgerProjection
                 isKnown ? worth - contributions : null,
                 model?.Name,
                 holdings,
-                statistics is null
-                    ? null
-                    : new PerformanceView(statistics.From, statistics.Through, statistics.Returns, statistics.TotalReturn, statistics.AnnualizedReturn, statistics.Volatility, statistics.SharpeRatio, statistics.MaximumDrawdown, statistics.IsRanked),
+                performance,
                 days,
                 DescriptionOf(account.Node),
                 institution?.Source == EventSource.Simulator,

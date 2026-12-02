@@ -1,53 +1,12 @@
+// <copyright file="HoldingEdits.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
+namespace TangentAtlas.Web.Ledger;
+
 using System.Globalization;
 using AtlasLedger.Model;
 using AtlasLedger.Model.Replica;
-
-namespace TangentAtlas.Web.Ledger;
-
-/// <summary>A holding of the account being edited, as the person's Replica has it.</summary>
-/// <param name="Symbol">Its ticker.</param>
-/// <param name="Price">Its latest price, if there is one.</param>
-public sealed record EditableHolding(Guid AssetId, string Symbol, AssetType Kind, decimal Quantity, decimal? Price);
-
-/// <summary>
-/// What editing a Play Money account's holdings needs from the person's tenant: the account, its holdings and cash, and the
-/// tickers the household already knows.
-/// </summary>
-/// <param name="IsPlayMoney">Whether the account is at the Play Money broker: only those are edited by hand.</param>
-/// <param name="IsReadOnly">Whether it is read-only (checking, savings, a card, a loan): its cash is its balance.</param>
-/// <param name="Cash">Its cash, in <paramref name="Currency"/> (negative for what is owed).</param>
-/// <param name="Tickers">The tickers the household knows, and what each is (a fund or a stock): its listing in the
-/// account's currency where there is one.</param>
-/// <param name="CashId">The cash it holds, in its currency; null when the household has none yet (Play Money is added).</param>
-/// <param name="IsGoverned">Whether a model governs it: the model trades it back at its next rebalance.</param>
-/// <param name="Currency">The currency of the broker: Play Money at the Play Money broker.  Cash is entered in it, and a
-/// security the household hasn't listed in it yet is added in it (PMD|SPY).</param>
-/// <param name="Listings">The household's listings in that currency, by ticker.</param>
-public sealed record HoldingsEditContext(
-    Guid TenantId,
-    Guid AccountId,
-    bool IsPlayMoney,
-    bool IsReadOnly,
-    IReadOnlyList<EditableHolding> Holdings,
-    decimal Cash,
-    IReadOnlyDictionary<string, (Guid AssetId, AssetType Kind)> Tickers,
-    Guid? CashId,
-    bool IsGoverned,
-    string Currency = Currencies.PlayMoney,
-    IReadOnlyDictionary<string, Guid>? Listings = null);
-
-/// <summary>One holding as the person wants it: a ticker and its shares (zero removes it).</summary>
-/// <param name="Kind">What it is, for a ticker the household doesn't know yet: a fund or a company's stock.</param>
-public sealed record HoldingTarget(string Ticker, decimal Quantity, AssetType Kind = AssetType.Equity);
-
-/// <summary>
-/// The holdings a person wants a Play Money account to have: every holding they want (one left out is removed), and its
-/// cash.
-/// </summary>
-public sealed record HoldingsEditPlan(Guid TenantId, Guid AccountId, IReadOnlyList<HoldingTarget> Holdings, decimal Cash);
-
-/// <summary>What the website writes: rows for any new ticker, then the changes as one transaction (null if nothing changed).</summary>
-public sealed record HoldingsEditWrite(LedgerScript Rows, TransactionMessage? Changes);
 
 /// <summary>
 /// Turns the holdings a person wants into ledger events for a Play Money account.  Shares come in and go out as transfers

@@ -1,0 +1,101 @@
+# Naming conventions, enforced on every build (EnforceCodeStyleInBuild in Directory.Build.props).
+# They follow the .NET Framework Design Guidelines and StyleCop; see "Naming" in README.md for the full guideline.
+root = true
+
+[*.cs]
+
+# Report naming violations (IDE1006) during builds; each rule below sets its own severity.
+dotnet_diagnostic.IDE1006.severity = warning
+
+# Interfaces start with I.
+dotnet_naming_rule.interfaces_start_with_i.symbols = interfaces
+dotnet_naming_rule.interfaces_start_with_i.style = begins_with_i
+dotnet_naming_rule.interfaces_start_with_i.severity = warning
+
+# Methods marked async end with Async.
+dotnet_naming_rule.async_methods_end_with_async.symbols = async_methods
+dotnet_naming_rule.async_methods_end_with_async.style = ends_with_async
+dotnet_naming_rule.async_methods_end_with_async.severity = warning
+
+# Constants, including local constants, are PascalCase.
+dotnet_naming_rule.constants_are_pascal_case.symbols = constants
+dotnet_naming_rule.constants_are_pascal_case.style = pascal_case
+dotnet_naming_rule.constants_are_pascal_case.severity = warning
+
+# Static readonly fields are PascalCase (StyleCop SA1311).
+dotnet_naming_rule.static_readonly_fields_are_pascal_case.symbols = static_readonly_fields
+dotnet_naming_rule.static_readonly_fields_are_pascal_case.style = pascal_case
+dotnet_naming_rule.static_readonly_fields_are_pascal_case.severity = warning
+
+# Other private fields are camelCase, without underscores (StyleCop SA1306, SA1309).
+dotnet_naming_rule.private_fields_are_camel_case.symbols = private_fields
+dotnet_naming_rule.private_fields_are_camel_case.style = camel_case
+dotnet_naming_rule.private_fields_are_camel_case.severity = warning
+
+# Parameters and locals are camelCase.
+dotnet_naming_rule.parameters_and_locals_are_camel_case.symbols = parameters_and_locals
+dotnet_naming_rule.parameters_and_locals_are_camel_case.style = camel_case
+dotnet_naming_rule.parameters_and_locals_are_camel_case.severity = warning
+
+# Types, members (including local functions, which are methods), and namespaces are PascalCase.
+dotnet_naming_rule.types_and_members_are_pascal_case.symbols = types_and_members
+dotnet_naming_rule.types_and_members_are_pascal_case.style = pascal_case
+dotnet_naming_rule.types_and_members_are_pascal_case.severity = warning
+
+dotnet_naming_symbols.interfaces.applicable_kinds = interface
+dotnet_naming_symbols.async_methods.applicable_kinds = method, local_function
+dotnet_naming_symbols.async_methods.required_modifiers = async
+dotnet_naming_symbols.constants.applicable_kinds = field, local
+dotnet_naming_symbols.constants.required_modifiers = const
+dotnet_naming_symbols.static_readonly_fields.applicable_kinds = field
+dotnet_naming_symbols.static_readonly_fields.required_modifiers = static, readonly
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_symbols.parameters_and_locals.applicable_kinds = parameter, local
+dotnet_naming_symbols.types_and_members.applicable_kinds = namespace, class, struct, enum, interface, delegate, method, local_function, property, event
+
+dotnet_naming_style.begins_with_i.required_prefix = I
+dotnet_naming_style.begins_with_i.capitalization = pascal_case
+dotnet_naming_style.ends_with_async.required_suffix = Async
+dotnet_naming_style.ends_with_async.capitalization = pascal_case
+dotnet_naming_style.pascal_case.capitalization = pascal_case
+dotnet_naming_style.camel_case.capitalization = camel_case
+
+# Code analysis (December 1, 2026): StyleCop Analyzers with every default rule, and .NET's recommended analyzers
+# (AnalysisLevel latest-recommended in Directory.Build.props), reported as errors.  StyleCop's settings are in stylecop.json.
+# The house style keeps StyleCop's defaults that some teams switch off: members are qualified with this. (SA1101), using
+# directives go inside the namespace (SA1200), every file starts with the copyright header (SA1633), and a file holds one
+# class (SA1402).  The editor's own code-style options below agree with them, so the editor never suggests the opposite.
+[*.cs]
+dotnet_style_qualification_for_field = true:warning
+dotnet_style_qualification_for_property = true:warning
+dotnet_style_qualification_for_method = true:warning
+dotnet_style_qualification_for_event = true:warning
+csharp_using_directive_placement = inside_namespace:warning
+# A using directive nothing needs is removed (the editor greys it; the build agrees).
+dotnet_diagnostic.IDE0005.severity = warning
+dotnet_sort_system_directives_first = true
+file_header_template = <copyright file="{fileName}" company="Tangent Atlas">\nCopyright © Tangent Atlas. All rights reserved.\n</copyright>
+
+# Documentation comments are required on the public API of a library that others consume (a package on nuget.org);
+# everywhere else a comment is welcome but not required, and when there is one, a summary is enough.
+dotnet_diagnostic.SA1600.severity = none
+dotnet_diagnostic.SA1601.severity = none
+dotnet_diagnostic.SA1602.severity = none
+dotnet_diagnostic.SA1611.severity = none
+dotnet_diagnostic.SA1612.severity = none
+dotnet_diagnostic.SA1615.severity = none
+dotnet_diagnostic.SA1618.severity = none
+dotnet_diagnostic.CS1591.severity = none
+dotnet_diagnostic.CS1573.severity = none
+
+# Entity Framework's migrations are generated by its tools; they are left as the tools write them.
+[**/Migrations/**.cs]
+generated_code = true
+
+# Test methods are named for what they show; an async test doesn't end in Async.
+[tests/**.cs]
+dotnet_naming_rule.async_methods_end_with_async.severity = none
+
+# A test's arrays are its data, read once, beside the assertion they belong to; a static field for each would separate them.
+dotnet_diagnostic.CA1861.severity = none

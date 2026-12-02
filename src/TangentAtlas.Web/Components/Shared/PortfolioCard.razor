@@ -1,6 +1,6 @@
 @using AtlasLedger.Model
-@* A portfolio in Ken's layout from Your plan: its name and worth, its status in a sentence or two (PortfolioStatus: why it
-   holds what it holds, and what is restricted; founder, November 28), the bar of its asset classes (stocks, funds, cash, each in
+@* A portfolio in Ken's layout from Your plan: its name and worth, the person's description, then its status (PortfolioStatus: its
+   setting, and what is restricted; founder, November 28 and 29), the bar of its asset classes (stocks, funds, cash, each in
    whole percent: the summary; its page shows each holding), and the row of figures (no "since" line: the founder, November
    27).  On the dashboard the whole card opens the portfolio's page (its name is the link, stretched over the card).  Its figures are in its currency (its base currency
    unless the page chose another).  The card doesn't name it: dollars and Play Money are both written with "$", and the
@@ -16,15 +16,25 @@
         {
             <span class="ta-holdings-name">@Portfolio.Name</span>
         }
-        <span class="ta-portfolio-card-worth">@Currencies.Format(Portfolio.MarketValue, Portfolio.Currency, Places)</span>
+        @if (Tools is null)
+        {
+            <span class="ta-portfolio-card-worth">@Currencies.Format(Portfolio.MarketValue, Portfolio.Currency, Places)</span>
+        }
+        else
+        {
+            <span class="ta-portfolio-card-end"><span class="ta-portfolio-card-worth">@Currencies.Format(Portfolio.MarketValue, Portfolio.Currency, Places)</span>@Tools</span>
+        }
     </div>
+    @* Two lines under the name (founder, November 29): first the person's own description, the reminder only they can
+       write (on the dashboard one line, cut short with "…" and whole on hover; on its own page whole); then Tangent Atlas's
+       line, smaller and grey, the thermostat's setting (PortfolioStatus), so our words are never taken for theirs. *@
+    @if (!string.IsNullOrWhiteSpace(Portfolio.Description))
+    {
+        <p class="ta-portfolio-reminder@(Link ? " ta-portfolio-reminder-short" : "")" title="@(Link ? Portfolio.Description : null)">@Portfolio.Description</p>
+    }
     @if (PortfolioStatus.Of(Portfolio) is { } status)
     {
         <p class="ta-portfolio-status">@status</p>
-    }
-    @if (!Link && Portfolio.Description is { } description)
-    {
-        <p class="ta-portfolio-card-description">@description</p>
     }
     @if (ShowBar && bar.Count > 0)
     {
@@ -49,12 +59,39 @@
             }
         </div>
     }
-    <div class="ta-plan-stats">
-        @foreach (var figure in PortfolioCards.Figures(Portfolio))
-        {
-            <div class="ta-plan-stat"><span>@figure.Label</span><span class="ta-plan-value">@figure.Value</span></div>
-        }
-    </div>
+    @if (History is null)
+    {
+        <div class="ta-plan-stats">
+            @foreach (var figure in PortfolioCards.Figures(Portfolio))
+            {
+                <div class="ta-plan-stat"><span>@figure.Label</span><span class="ta-plan-value">@figure.Value</span></div>
+            }
+        </div>
+    }
+    else
+    {
+        @* On its own page (founder, December 1): two sections, each its own headings and figures at the same size: Actual,
+           the portfolio's own record, and Five Year History, what the dials' settings would have done (green while a turn
+           isn't committed).  No copy after the headings: the dials say what the history is of. *@
+        <section class="ta-stat-section" aria-label="Actual">
+            <h3 class="ta-stat-title">Actual</h3>
+            <div class="ta-stat-row">
+                @foreach (var figure in PortfolioCards.Figures(Portfolio))
+                {
+                    <div class="ta-plan-stat"><span>@figure.Label</span><span class="ta-plan-value">@figure.Value</span></div>
+                }
+            </div>
+        </section>
+        <section class="ta-stat-section@(HistoryChanged ? " ta-stat-changed" : "")" aria-label="Five Year History">
+            <h3 class="ta-stat-title">Five Year History</h3>
+            <div class="ta-stat-row" aria-live="polite">
+                @foreach (var figure in History)
+                {
+                    <div class="ta-plan-stat"><span>@figure.Label</span><span class="ta-plan-value">@figure.Value</span></div>
+                }
+            </div>
+        </section>
+    }
 </div>
 
 @code {
@@ -68,6 +105,15 @@
 
     /// <summary>Decimal places for its value: whole dollars on the dashboard, to the penny on its own page.</summary>
     [Parameter] public int Places { get; set; }
+
+    /// <summary>The Five Year History's figures, on the portfolio's own page; null on the dashboard (one row, as before).</summary>
+    [Parameter] public IReadOnlyList<CardFigure>? History { get; set; }
+
+    /// <summary>Whether the history is of settings turned on the page and not yet committed.</summary>
+    [Parameter] public bool HistoryChanged { get; set; }
+
+    /// <summary>Buttons at the head's right, after its value: the portfolio page's ⋯ (Settings, Delete).</summary>
+    [Parameter] public RenderFragment? Tools { get; set; }
 
     private static string Percent(decimal value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
 }

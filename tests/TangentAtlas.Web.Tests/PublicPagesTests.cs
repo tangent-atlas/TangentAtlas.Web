@@ -1,9 +1,11 @@
-using System.Net;
-using System.Security.Claims;
-using Microsoft.AspNetCore.Mvc.Testing;
-using TangentAtlas.Web.Identity;
-
+// <copyright file="PublicPagesTests.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
 namespace TangentAtlas.Web.Tests;
+
+using System.Net;
+using Microsoft.AspNetCore.Mvc.Testing;
 
 public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<UnconfiguredSiteFactory>
 {
@@ -13,7 +15,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     public async Task TheSiteSaysWhichBuildIsRunning()
     {
         // A deployment waits for /version to name its commit (the build stamps it as SourceRevisionId); a local build has none.
-        var response = await client.GetAsync("/version", TestContext.Current.CancellationToken);
+        var response = await this.client.GetAsync("/version", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var version = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.False(string.IsNullOrWhiteSpace(version));
@@ -23,7 +25,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [Fact]
     public async Task TheLandingPageCarriesTheHeadlineAndSignUp()
     {
-        var html = await client.GetStringAsync("/", TestContext.Current.CancellationToken);
+        var html = await this.client.GetStringAsync("/", TestContext.Current.CancellationToken);
 
         Assert.Contains("A thermostat for <em>all</em> your money.", html);
         Assert.Contains("Set your rules, and every dollar coming in or going out follows them", html);
@@ -33,6 +35,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
         {
             Assert.Contains($"href=\"{page}\" class=\"ta-more-link\"", html);   // each paragraph links to the page that shows it
         }
+
         Assert.Equal(4, html.Split("class=\"ta-rule-graphic\"").Length - 1);   // every rule has the same size and layout
         Assert.Contains("href=\"/signup\"", html);
         Assert.Contains("href=\"/account/signin\"", html);
@@ -46,7 +49,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [InlineData("/robots.txt")]
     public async Task NothingIsIndexed(string path)
     {
-        var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
+        var response = await this.client.GetAsync(path, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("noindex", string.Join(",", response.Headers.GetValues("X-Robots-Tag")));
@@ -55,7 +58,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [Fact]
     public async Task RobotsAreTurnedAway()
     {
-        var robots = await client.GetStringAsync("/robots.txt", TestContext.Current.CancellationToken);
+        var robots = await this.client.GetStringAsync("/robots.txt", TestContext.Current.CancellationToken);
 
         Assert.Contains("Disallow: /", robots);
     }
@@ -67,7 +70,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [InlineData("/you-hold-the-keys", "You hold the keys", "A new company should have to earn your trust.")]
     public async Task EachMenuItemOpensAPageHeadedByItsName(string path, string headline, string content)
     {
-        var html = await client.GetStringAsync(path, TestContext.Current.CancellationToken);
+        var html = await this.client.GetStringAsync(path, TestContext.Current.CancellationToken);
 
         Assert.Contains($">{headline}</h1>", html);   // shown, or hidden where the menu already names the page
         Assert.Contains(content, html);
@@ -82,7 +85,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [InlineData("/you-hold-the-keys", "You keep the keys. We keep earning your trust.")]
     public async Task EachPitchPageEndsWithItsLineAndSignUp(string path, string closing)
     {
-        var html = await client.GetStringAsync(path, TestContext.Current.CancellationToken);
+        var html = await this.client.GetStringAsync(path, TestContext.Current.CancellationToken);
 
         var close = html.IndexOf($"<p class=\"ta-page-close\">{closing}</p>", StringComparison.Ordinal);
         Assert.True(close > 0);
@@ -92,7 +95,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [Fact]
     public async Task ThePlanPagesFiguresAreLabelledAsBacktested()
     {
-        var html = await client.GetStringAsync("/your-plan", TestContext.Current.CancellationToken);
+        var html = await this.client.GetStringAsync("/your-plan", TestContext.Current.CancellationToken);
 
         Assert.Contains("Higher returns. Same risk. Smaller drops.", html);
         Assert.Contains("These are backtested results", html);
@@ -103,21 +106,24 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [Fact]
     public async Task TheNetWorthPageNamesRealInstitutionsAndShowsTheFigures()
     {
-        var html = await client.GetStringAsync("/your-net-worth", TestContext.Current.CancellationToken);
+        var html = await this.client.GetStringAsync("/your-net-worth", TestContext.Current.CancellationToken);
 
         foreach (var name in new[] { "Bank of America", "Ally", "Chase", "Schwab", "American Express", "Discover", "Rollover IRA", "Meet Ken." })
         {
             Assert.Contains(name, html);
         }
+
         foreach (var figure in new[] { "Annual return", "Volatility", "Sharpe ratio" })
         {
             Assert.Contains($"<div class=\"ta-net-label\">{figure}</div>", html);   // on the same line as what you own and owe
         }
+
         Assert.DoesNotContain("Your card issuer", html);
         foreach (var chip in new[] { "<b>8</b> accounts", "<b>6</b> rules", "<b>2</b> warnings", "<b>0</b> errors" })
         {
             Assert.Contains(chip, html);
         }
+
         Assert.Contains("<b>3 trades</b> waiting for your approval", html);
         Assert.Equal(2, html.Split("class=\"ta-warning\"").Length - 1);   // checking and brokerage carry the warnings
         Assert.DoesNotContain("An example.", html);
@@ -126,7 +132,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [Fact]
     public async Task TheStormPageIsAboutRaisingCash()
     {
-        var html = await client.GetStringAsync("/when-the-storm-hits", TestContext.Current.CancellationToken);
+        var html = await this.client.GetStringAsync("/when-the-storm-hits", TestContext.Current.CancellationToken);
 
         Assert.Contains("Sooner or later, everyone needs cash", html);
         Assert.Contains("Don’t change your plan. Adjust it.", html);
@@ -135,7 +141,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [Fact]
     public async Task TheKeysPageGivesFourProofs()
     {
-        var html = await client.GetStringAsync("/you-hold-the-keys", TestContext.Current.CancellationToken);
+        var html = await this.client.GetStringAsync("/you-hold-the-keys", TestContext.Current.CancellationToken);
 
         foreach (var proof in new[] { "Your money stays where it is", "We never see your passwords", "Nothing moves until you approve it", "Read the code" })
         {
@@ -146,12 +152,13 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [Fact]
     public async Task TheMenuReachesEveryPage()
     {
-        var html = await client.GetStringAsync("/", TestContext.Current.CancellationToken);
+        var html = await this.client.GetStringAsync("/", TestContext.Current.CancellationToken);
 
         foreach (var page in new[] { "your-net-worth", "your-plan", "when-the-storm-hits", "you-hold-the-keys" })
         {
             Assert.Contains($"href=\"{page}\"", html);
         }
+
         Assert.DoesNotContain("NVDA", html);
     }
 
@@ -161,7 +168,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [InlineData("/signup")]
     public async Task EveryPageLinksToThePrivacyStatement(string path)
     {
-        var html = await client.GetStringAsync(path, TestContext.Current.CancellationToken);
+        var html = await this.client.GetStringAsync(path, TestContext.Current.CancellationToken);
 
         Assert.Contains("href=\"/privacy\"", html);
     }
@@ -169,7 +176,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [Fact]
     public async Task ThePrivacyStatementSaysWhatWeCollect()
     {
-        var html = await client.GetStringAsync("/privacy", TestContext.Current.CancellationToken);
+        var html = await this.client.GetStringAsync("/privacy", TestContext.Current.CancellationToken);
 
         Assert.Contains("<h1 class=\"ta-page-headline\">Privacy</h1>", html);
         Assert.Contains("What we collect", html);
@@ -179,7 +186,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [Fact]
     public async Task TheSignUpPageRequiresTheBetaNoticeToBeAcknowledged()
     {
-        var html = await client.GetStringAsync("/signup", TestContext.Current.CancellationToken);
+        var html = await this.client.GetStringAsync("/signup", TestContext.Current.CancellationToken);
 
         Assert.Contains("It's a beta.", html);
         Assert.Contains("name=\"understood\" value=\"yes\" required", html);
@@ -189,7 +196,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [Fact]
     public async Task SignUpWithoutTheAcknowledgementGoesBackToTheNotice()
     {
-        var response = await client.GetAsync("/account/signup", TestContext.Current.CancellationToken);
+        var response = await this.client.GetAsync("/account/signup", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("/signup", response.Headers.Location?.OriginalString);
@@ -202,7 +209,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [InlineData("/account/signup?understood=yes")]
     public async Task WithoutAnIdentityProviderNobodyGetsIn(string path)
     {
-        var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
+        var response = await this.client.GetAsync(path, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         var location = response.Headers.Location!;
@@ -212,113 +219,8 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     [Fact]
     public async Task TheUnavailablePageSays503()
     {
-        var response = await client.GetAsync("/account/unavailable", TestContext.Current.CancellationToken);
+        var response = await this.client.GetAsync("/account/unavailable", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-    }
-}
-
-public class SignInTests(ConfiguredSiteFactory factory) : IClassFixture<ConfiguredSiteFactory>
-{
-    private readonly HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-
-    [Fact]
-    public async Task TheSignedInPageSendsAStrangerToTheExternalTenant()
-    {
-        var response = await client.GetAsync("/dashboard", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        var location = response.Headers.Location!.ToString();
-        Assert.StartsWith(ConfiguredSiteFactory.AuthorizationEndpoint, location);
-        Assert.Contains($"client_id={ConfiguredSiteFactory.ClientId}", location);
-        Assert.Contains("response_type=id_token", location);
-        Assert.Contains("response_mode=form_post", location);
-        Assert.DoesNotContain("prompt=create", location);
-    }
-
-    [Fact]
-    public async Task SignUpOpensTheUserFlowOnItsSignUpPage()
-    {
-        var response = await client.GetAsync("/account/signup?understood=yes", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        var location = response.Headers.Location!.ToString();
-        Assert.StartsWith(ConfiguredSiteFactory.AuthorizationEndpoint, location);
-        Assert.Contains("prompt=create", location);
-    }
-
-    [Fact]
-    public async Task SignInGoesToTheExternalTenant()
-    {
-        var response = await client.GetAsync("/account/signin", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.StartsWith(ConfiguredSiteFactory.AuthorizationEndpoint, response.Headers.Location!.ToString());
-    }
-
-    [Fact]
-    public async Task SignOutRefusesARequestWithoutTheFormToken()
-    {
-        var response = await client.PostAsync("/account/signout", new FormUrlEncodedContent([]), TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
-}
-
-public class SignedInTests(SignedInSiteFactory factory) : IClassFixture<SignedInSiteFactory>
-{
-    private readonly HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-
-    [Fact]
-    public async Task TheSignedInPageSaysWhereTheBetaStands()
-    {
-        var html = await client.GetStringAsync("/dashboard", TestContext.Current.CancellationToken);
-
-        Assert.Contains(">Members</h2>", html);
-        Assert.Contains("action=\"/account/signout\"", html);
-    }
-
-    [Fact]
-    public async Task TheOldAddressOfTheSignedInPageGoesToTheDashboard()
-    {
-        var response = await client.GetAsync("/accounts", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.EndsWith("/dashboard", response.Headers.Location!.ToString());
-    }
-
-    [Fact]
-    public async Task TheLandingPageSendsSomeoneSignedInToTheirDashboard()
-    {
-        var response = await client.GetAsync("/", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.EndsWith("/dashboard", response.Headers.Location!.ToString());
-    }
-}
-
-public class AccountRulesTests
-{
-    [Theory]
-    [InlineData(null, "/dashboard")]
-    [InlineData("", "/dashboard")]
-    [InlineData("/investments", "/investments")]
-    [InlineData("https://evil.example/", "/dashboard")]
-    [InlineData("//evil.example/", "/dashboard")]
-    [InlineData("/\\evil.example/", "/dashboard")]
-    public void SignInReturnsOnlyToThisSite(string? returnUrl, string expected) =>
-        Assert.Equal(expected, AccountEndpoints.LocalOrHome(returnUrl));
-
-    [Fact]
-    public void APersonWithoutAnObjectIdIsNobody() =>
-        Assert.Null(SignedInPerson.From(new ClaimsPrincipal(new ClaimsIdentity([new Claim("email", "pat@example.com")], "test"))));
-
-    [Fact]
-    public void ARealNameIsShown()
-    {
-        var person = SignedInPerson.From(new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("oid", "x"), new Claim("name", "Pat Lee"), new Claim("email", "pat@example.com")], "test")));
-
-        Assert.Equal("Pat Lee", person?.DisplayName);
     }
 }

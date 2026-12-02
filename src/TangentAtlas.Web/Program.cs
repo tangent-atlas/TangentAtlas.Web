@@ -1,3 +1,7 @@
+// <copyright file="Program.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
 using System.Reflection;
 using TangentAtlas.Web.Components;
 using TangentAtlas.Web.Identity;
@@ -21,16 +25,18 @@ var app = builder.Build();
 
 if (!app.Services.GetRequiredService<IdentityProviderOptions>().IsConfigured)
 {
-    app.Logger.LogWarning("IdentityProvider:Authority and IdentityProvider:ClientId are not set: nobody can sign in, and the signed-in pages are refused.");
+    Program.LogNoIdentityProvider(app.Logger);
 }
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
+
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
+
 // Partner preview: the site is shared by link only, so no page, file or redirect is to be indexed (decisions, October 22).
 app.Use(async (context, next) =>
 {
@@ -62,4 +68,9 @@ app.MapRazorComponents<App>()
 app.Run();
 
 /// <summary>Visible to the tests' WebApplicationFactory.</summary>
-public partial class Program;
+/// <summary>The website's entry point; partial so the tests can start it.</summary>
+public partial class Program
+{
+    [LoggerMessage(Level = LogLevel.Warning, Message = "IdentityProvider:Authority and IdentityProvider:ClientId are not set: nobody can sign in, and the signed-in pages are refused.")]
+    private static partial void LogNoIdentityProvider(ILogger logger);
+}

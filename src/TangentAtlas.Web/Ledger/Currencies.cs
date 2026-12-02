@@ -1,6 +1,10 @@
-using System.Globalization;
-
+// <copyright file="Currencies.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
 namespace TangentAtlas.Web.Ledger;
+
+using System.Globalization;
 
 /// <summary>
 /// Currencies, as the pages show them (<c>currency-design.md</c>).  The design is currency-agnostic: Play Money (PMD) is a
@@ -42,7 +46,7 @@ public static class Currencies
     }
 
     /// <summary>An amount, short, for a card: $830k (dollars or Play Money), 1,054k EUR; under 10,000 in full.</summary>
-    public static string Short(decimal? value, string currency)
+    public static string Abbreviate(decimal? value, string currency)
     {
         if (value is not { } amount)
         {

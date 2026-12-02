@@ -1,6 +1,10 @@
-using TangentAtlas.Web.Ledger;
-
+// <copyright file="WorkspaceTests.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
 namespace TangentAtlas.Web.Tests;
+
+using TangentAtlas.Web.Ledger;
 
 /// <summary>The portfolio workspace: its search, its tiles by asset class, and the dashboard's bar by asset class.</summary>
 public class WorkspaceTests
@@ -107,6 +111,21 @@ public class WorkspaceTests
         Assert.False(stocks[1].IsRestricted);
         Assert.True(stocks[2].IsRestricted && !stocks[2].CanAllow);                      // a parent's: a hard no here
         Assert.Equal(0m, stocks[2].Value);                                              // restricted and not held
+    }
+
+    [Fact]
+    public void ARestrictedCompanyOfUnknownClassIsAStockNeverCash()
+    {
+        var joe10 = Joe10();
+        var portfolio = joe10 with { Restrictions = [new RestrictionView("Ticker", "META", joe10.PortfolioId, "Joe 10", false)] };
+
+        // Found on December 1: the class list didn't know META, and the fallback read Cash (the type's default).
+        foreach (var classes in new IReadOnlyDictionary<string, AssetClass>?[] { null, new Dictionary<string, AssetClass> { ["SPY"] = AssetClass.Funds } })
+        {
+            var groups = Workspace.Groups(portfolio, [], new HashSet<string>(), classes: classes);
+            Assert.Contains(groups.Single(group => group.Class == AssetClass.Stocks).Lines, line => line.Symbol == "META" && line.IsRestricted);
+            Assert.DoesNotContain(groups.Where(group => group.Class == AssetClass.Cash).SelectMany(group => group.Lines), line => line.Symbol == "META");
+        }
     }
 
     [Fact]

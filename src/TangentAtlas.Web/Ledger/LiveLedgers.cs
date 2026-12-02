@@ -1,3 +1,9 @@
+// <copyright file="LiveLedgers.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
+namespace TangentAtlas.Web.Ledger;
+
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Json;
@@ -8,8 +14,6 @@ using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Identity.Web;
 using TangentAtlas.Web.Identity;
 
-namespace TangentAtlas.Web.Ledger;
-
 /// <summary>
 /// Keeps each signed-in person's tenants live for the pages that show them.  One Replica per person, shared by every page
 /// they have open and kept a few minutes after the last one closes (<see cref="LedgerOptions.KeepAlive"/>), so moving
@@ -18,7 +22,7 @@ namespace TangentAtlas.Web.Ledger;
 /// request made with the person's own token (delegated Ledger.Read).  The ledger decides what they may see; the website
 /// only asks for the tables its pages read.
 /// </summary>
-public sealed class LiveLedgers(
+public sealed partial class LiveLedgers(
     IHttpClientFactory httpClients,
     IServiceScopeFactory scopes,
     LedgerOptions options,
@@ -32,13 +36,16 @@ public sealed class LiveLedgers(
     /// table the site writes must be here too: a write waits until it comes back by the sync.
     /// </summary>
     public static readonly IReadOnlyList<string> Tables =
-        ["Position", "EffectivePrice", "CurrencyRate", "AccountFlow", "AccountDay", "AccountStatistic", "Weight", "Symbol", "Institution", "Edge", "Portfolio", "PortfolioDay", "PortfolioStatistic", "Favorite", "Restriction", "Chart", "ChartMember", "Alert", "ModelThermostat"];
+        ["Position", "EffectivePrice", "CurrencyRate", "AccountFlow", "AccountDay", "AccountStatistic", "Weight", "Symbol", "Institution", "Edge", "Portfolio", "PortfolioDay", "PortfolioStatistic", "Favorite", "Restriction", "Chart", "ChartMember", "Alert", "ModelThermostat", "IndexModel"];
 
     /// <summary>The ledger's JSON: web names, enums as their names.</summary>
     internal static readonly JsonSerializerOptions Json = CreateJson();
 
     private readonly Lock gate = new();
     private readonly Dictionary<string, LiveLedger> ledgers = [];
+
+    /// <summary>What has gone wrong with the ledger, shared by every person's live ledger: one outage is one line, not one per person.</summary>
+    private readonly RepeatedProblems problems = new();
 
     /// <summary>
     /// Leases the person's live ledger, starting it if it isn't running: returns once it holds a snapshot of every one of
@@ -55,12 +62,12 @@ public sealed class LiveLedgers(
         }
 
         LiveLedger ledger;
-        lock (gate)
+        lock (this.gate)
         {
-            if (!ledgers.TryGetValue(key, out var found) || found.IsStopped)
+            if (!this.ledgers.TryGetValue(key, out var found) || found.IsStopped)
             {
-                found = new LiveLedger(key, user, options.Scopes, options.TenantRefresh, httpClients.CreateClient(HttpClientName), scopes.CreateScope(), logger, Fail);
-                ledgers[key] = found;
+                found = new LiveLedger(key, user, options.Scopes, options.TenantRefresh, httpClients.CreateClient(HttpClientName), scopes.CreateScope(), logger, this.problems, this.Fail);
+                this.ledgers[key] = found;
             }
 
             ledger = found;
@@ -74,23 +81,23 @@ public sealed class LiveLedgers(
         }
         catch
         {
-            Release(ledger);
+            this.Release(ledger);
             throw;
         }
 
-        return new LiveLedgerLease(ledger, Release);
+        return new LiveLedgerLease(ledger, this.Release);
     }
 
     public ValueTask DisposeAsync()
     {
-        lock (gate)
+        lock (this.gate)
         {
-            foreach (var ledger in ledgers.Values)
+            foreach (var ledger in this.ledgers.Values)
             {
                 ledger.Stop();
             }
 
-            ledgers.Clear();
+            this.ledgers.Clear();
         }
 
         return ValueTask.CompletedTask;
@@ -112,7 +119,7 @@ public sealed class LiveLedgers(
     private void Release(LiveLedger ledger)
     {
         int generation;
-        lock (gate)
+        lock (this.gate)
         {
             if (--ledger.Leases > 0)
             {
@@ -122,22 +129,22 @@ public sealed class LiveLedgers(
             generation = ++ledger.Generation;
             if (options.KeepAlive <= TimeSpan.Zero || !ledger.Ready.IsCompletedSuccessfully || ledger.Problem is not null)
             {
-                Remove(ledger);
+                this.Remove(ledger);
                 return;
             }
         }
 
-        _ = StopLaterAsync(ledger, generation);
+        _ = this.StopLaterAsync(ledger, generation);
     }
 
     private async Task StopLaterAsync(LiveLedger ledger, int generation)
     {
         await Task.Delay(options.KeepAlive).ConfigureAwait(false);
-        lock (gate)
+        lock (this.gate)
         {
             if (ledger.Leases == 0 && ledger.Generation == generation)
             {
-                Remove(ledger);
+                this.Remove(ledger);
             }
         }
     }
@@ -145,17 +152,17 @@ public sealed class LiveLedgers(
     /// <summary>A ledger that stopped following (its token refused, the ledger and the website out of step): the next page starts afresh.</summary>
     private void Fail(LiveLedger ledger)
     {
-        lock (gate)
+        lock (this.gate)
         {
-            Remove(ledger);
+            this.Remove(ledger);
         }
     }
 
     private void Remove(LiveLedger ledger)
     {
-        if (ledgers.TryGetValue(ledger.Key, out var current) && ReferenceEquals(current, ledger))
+        if (this.ledgers.TryGetValue(ledger.Key, out var current) && ReferenceEquals(current, ledger))
         {
-            ledgers.Remove(ledger.Key);
+            this.ledgers.Remove(ledger.Key);
         }
 
         ledger.Stop();
@@ -166,7 +173,8 @@ public sealed class LiveLedgers(
     /// list of tenants read again every <see cref="LedgerOptions.TenantRefresh"/>, so a tenant the person joins appears on
     /// their pages, and one they leave goes, without a reload.
     /// </summary>
-    internal sealed class LiveLedger
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA1001:Types that own disposable fields should be disposable", Justification = "The stopping source has no timer to release; it is cancelled when the ledger stops and collected with it.")]
+    internal sealed partial class LiveLedger
     {
         private readonly AtlasLedger.Model.Ledger replica = new();
         private readonly CancellationTokenSource stopping = new();
@@ -176,6 +184,7 @@ public sealed class LiveLedgers(
         private readonly IReadOnlyList<string> ledgerScopes;
         private readonly TimeSpan tenantRefresh;
         private readonly ILogger logger;
+        private readonly RepeatedProblems problems;
         private readonly Action<LiveLedger> fail;
         private readonly Lock viewGate = new();
         private readonly Dictionary<Guid, Follower> followers = [];
@@ -185,22 +194,23 @@ public sealed class LiveLedgers(
         private volatile LedgerView? view;
         private volatile string? problem;
 
-        public LiveLedger(string key, ClaimsPrincipal user, IReadOnlyList<string> ledgerScopes, TimeSpan tenantRefresh, HttpClient http, IServiceScope scope, ILogger logger, Action<LiveLedger> fail)
+        public LiveLedger(string key, ClaimsPrincipal user, IReadOnlyList<string> ledgerScopes, TimeSpan tenantRefresh, HttpClient http, IServiceScope scope, ILogger logger, RepeatedProblems problems, Action<LiveLedger> fail)
         {
-            Key = key;
+            this.Key = key;
             this.user = user;
             this.ledgerScopes = ledgerScopes;
             this.tenantRefresh = tenantRefresh;
             this.http = http;
             this.scope = scope;
             this.logger = logger;
+            this.problems = problems;
             this.fail = fail;
 
             // On the thread pool, not under the caller's lock; and without the caller's context: the ledger outlives the
             // request that starts it, so nothing of that request (its HttpContext) should travel with its loops.
             using (ExecutionContext.SuppressFlow())
             {
-                Ready = Task.Run(StartAsync);
+                this.Ready = Task.Run(this.StartAsync);
             }
         }
 
@@ -208,16 +218,16 @@ public sealed class LiveLedgers(
 
         public string Key { get; }
 
-        /// <summary>Completes when every tenant has its first snapshot; fails with why it couldn't start.</summary>
+        /// <summary>Gets completes when every tenant has its first snapshot; fails with why it couldn't start.</summary>
         public Task Ready { get; }
 
-        /// <summary>The pages' view; null if the person belongs to no tenant.</summary>
-        public LedgerView? View => view;
+        /// <summary>Gets the pages' view; null if the person belongs to no tenant.</summary>
+        public LedgerView? View => this.view;
 
-        /// <summary>Why it stopped following the ledger, if it did: the view is then as it last was.</summary>
-        public string? Problem => problem;
+        /// <summary>Gets why it stopped following the ledger, if it did: the view is then as it last was.</summary>
+        public string? Problem => this.problem;
 
-        public bool IsStopped => stopping.IsCancellationRequested;
+        public bool IsStopped => this.stopping.IsCancellationRequested;
 
         // Guarded by the owner's gate.
         public int Leases { get; set; }
@@ -226,196 +236,19 @@ public sealed class LiveLedgers(
 
         public void Stop()
         {
-            if (stopping.IsCancellationRequested)
+            if (this.stopping.IsCancellationRequested)
             {
                 return;
             }
 
-            stopping.Cancel();
+            this.stopping.Cancel();
             Task[] tasks;
-            lock (viewGate)
+            lock (this.viewGate)
             {
-                tasks = [.. running];
+                tasks = [.. this.running];
             }
 
-            _ = Task.WhenAll(tasks).ContinueWith(_ => scope.Dispose(), TaskScheduler.Default);
-        }
-
-        private async Task StartAsync()
-        {
-            try
-            {
-                await ReconcileTenantsAsync(stopping.Token);
-            }
-            catch (LedgerSyncException exception)
-            {
-                throw new LedgerUnavailableException($"The ledger refused to share your accounts ({(int)exception.StatusCode}): {exception.Message}", exception);
-            }
-            catch (HttpRequestException exception)
-            {
-                throw new LedgerUnavailableException($"The ledger at {http.BaseAddress} can't be reached.", exception);
-            }
-            catch (Exception exception) when (exception is not (LedgerUnavailableException or MicrosoftIdentityWebChallengeUserException or Microsoft.Identity.Client.MsalUiRequiredException) && !stopping.IsCancellationRequested)
-            {
-                // Anything else (a timeout, a reply it can't read): the page shows the notice instead of the error page, and
-                // the next page load starts again.  Logged in full, since the person sees only the notice.
-                logger.LogError(exception, "Couldn't start a person's live ledger; their page shows the notice.");
-                throw new LedgerUnavailableException("Your accounts couldn't be loaded just now. Reload the page to try again.", exception);
-            }
-
-            lock (viewGate)
-            {
-                running.Add(WatchTenantsAsync());
-            }
-        }
-
-        /// <summary>
-        /// Makes the followed tenants the ones the ledger lists for the person: a snapshot of each new one (all at once),
-        /// then follows it; a tenant no longer listed is dropped.  The view changes once, after.
-        /// </summary>
-        private async Task ReconcileTenantsAsync(CancellationToken cancellationToken)
-        {
-            var listed = await GetTenantsAsync(cancellationToken);
-            Guid[] gone;
-            lock (viewGate)
-            {
-                gone = [.. followers.Keys.Where(tenantId => !listed.Contains(tenantId))];
-            }
-
-            var joined = listed.Where(tenantId => !IsFollowed(tenantId)).Select(tenantId => new LedgerSyncClient(http, replica, tenantId, Tables, AuthorizeAsync, Json)).ToArray();
-            var mine = joined.Select(client => GetMyUserIdAsync(client.TenantId, cancellationToken)).ToArray();
-            await Task.WhenAll(joined.Select(client => client.SyncAsync(TimeSpan.Zero, cancellationToken)));
-            var found = await Task.WhenAll(mine);
-            if (joined.Length == 0 && gone.Length == 0 && tenantIds.Count > 0)
-            {
-                return;
-            }
-
-            lock (viewGate)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                foreach (var tenantId in gone)
-                {
-                    Drop(tenantId);
-                }
-
-                var known = new Dictionary<Guid, Guid>(myUserIds.Where(pair => listed.Contains(pair.Key)));
-                foreach (var (tenantId, userId) in joined.Zip(found, (client, userId) => (client.TenantId, userId)))
-                {
-                    if (userId is { } id)
-                    {
-                        known[tenantId] = id;
-                    }
-                }
-
-                myUserIds = known;
-                foreach (var client in joined)
-                {
-                    var follower = new Follower(client, CancellationTokenSource.CreateLinkedTokenSource(stopping.Token));
-                    followers[client.TenantId] = follower;
-                    client.Synced += (_, _) => Refresh();
-                    running.Add(FollowAsync(follower));
-                }
-
-                tenantIds = listed;
-                view = listed.Count == 0 ? null : LedgerProjection.Project(listed, replica, myUserIds);
-            }
-
-            if (joined.Length > 0 || gone.Length > 0)
-            {
-                Changed?.Invoke();
-            }
-        }
-
-        private bool IsFollowed(Guid tenantId)
-        {
-            lock (viewGate)
-            {
-                return followers.ContainsKey(tenantId);
-            }
-        }
-
-        /// <summary>Stops following a tenant and forgets its rows (under the view's lock).</summary>
-        private void Drop(Guid tenantId)
-        {
-            if (followers.Remove(tenantId, out var follower))
-            {
-                follower.Stopping.Cancel();
-            }
-
-            replica.DiscardPartition(tenantId);
-        }
-
-        /// <summary>Reads the person's tenants again from time to time, until stopped.  A failed read is tried again next time.</summary>
-        private async Task WatchTenantsAsync()
-        {
-            while (!stopping.IsCancellationRequested)
-            {
-                try
-                {
-                    await Task.Delay(tenantRefresh, stopping.Token);
-                    await ReconcileTenantsAsync(stopping.Token);
-                }
-                catch (Exception) when (stopping.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception exception) when (exception is MicrosoftIdentityWebChallengeUserException or Microsoft.Identity.Client.MsalUiRequiredException)
-                {
-                    StopWith(exception, "Your sign-in has expired: reload the page to see your accounts as they are now.");
-                    return;
-                }
-                catch (Exception exception)
-                {
-                    logger.LogInformation(exception, "Couldn't read a person's tenants; trying again in {Interval}.", tenantRefresh);
-                }
-            }
-        }
-
-        /// <summary>
-        /// The person's own user key in a tenant (what their favorites are keyed by), as the ledger tells them; null if it
-        /// can't say.  Without it their dashboard shows no favorites, and nothing else is affected.
-        /// </summary>
-        private async Task<Guid?> GetMyUserIdAsync(Guid tenantId, CancellationToken cancellationToken)
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"v1/tenants/{tenantId}/me");
-            AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
-            await AuthorizeAsync(request, cancellationToken);
-            using var response = await http.SendAsync(request, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-            {
-                logger.LogWarning("The ledger answered {Status} to v1/tenants/{TenantId}/me: no favorites shown there.", (int)response.StatusCode, tenantId);
-                return null;
-            }
-
-            return (await response.Content.ReadFromJsonAsync<MyUser>(Json, cancellationToken))?.UserId;
-        }
-
-        /// <summary>The ledger's answer to "who am I in this tenant".</summary>
-        private sealed record MyUser(Guid UserId);
-
-        private async Task<IReadOnlyList<Guid>> GetTenantsAsync(CancellationToken cancellationToken)
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "v1/me/tenants");
-            AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
-            await AuthorizeAsync(request, cancellationToken);
-            using var response = await http.SendAsync(request, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new LedgerUnavailableException($"The ledger answered {(int)response.StatusCode} to v1/me/tenants.");
-            }
-
-            return await response.Content.ReadFromJsonAsync<Guid[]>(Json, cancellationToken) ?? [];
-        }
-
-        /// <summary>Signs a request in as the person: their access token to the ledger, from the site's token cache.</summary>
-        private async ValueTask AuthorizeAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            // The scheme that signed the person in and holds their token: the site's default scheme is the cookie, which
-            // Microsoft.Identity.Web can't take its settings from.
-            var tokens = scope.ServiceProvider.GetRequiredService<ITokenAcquisition>();
-            var token = await tokens.GetAccessTokenForUserAsync(ledgerScopes, authenticationScheme: OpenIdConnectDefaults.AuthenticationScheme, user: user);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            _ = Task.WhenAll(tasks).ContinueWith(_ => this.scope.Dispose(), TaskScheduler.Default);
         }
 
         /// <summary>
@@ -426,13 +259,13 @@ public sealed class LiveLedgers(
         {
             IReadOnlyList<Guid> listed;
             Dictionary<Guid, Guid> mine;
-            lock (viewGate)
+            lock (this.viewGate)
             {
-                (listed, mine) = (tenantIds, myUserIds);
+                (listed, mine) = (this.tenantIds, this.myUserIds);
             }
 
             return listed
-                .Select(tenantId => replica.FindPartition(tenantId) is { } partition ? NewPortfolios.ContextOf(partition, tenantId, mine.TryGetValue(tenantId, out var me) ? me : null) : null)
+                .Select(tenantId => this.replica.FindPartition(tenantId) is { } partition ? NewPortfolios.ContextOf(partition, tenantId, mine.TryGetValue(tenantId, out var me) ? me : null) : null)
                 .OfType<NewPortfolioContext>()
                 .ToArray();
         }
@@ -446,7 +279,7 @@ public sealed class LiveLedgers(
         public async Task<Guid> CreatePortfolioAsync(NewPortfolioPlan plan, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(plan);
-            if (NewPortfolioContexts().FirstOrDefault(context => context.TenantId == plan.TenantId) is not { } context)
+            if (this.NewPortfolioContexts().FirstOrDefault(context => context.TenantId == plan.TenantId) is not { } context)
             {
                 throw new LedgerWriteException("That household isn't one of yours.");
             }
@@ -457,12 +290,12 @@ public sealed class LiveLedgers(
             }
 
             var write = NewPortfolios.Build(plan, context, DateTimeOffset.UtcNow, () => Guid.CreateVersion7());
-            await PostAsync($"v1/tenants/{plan.TenantId}/batch", write.Rows, Json, "The ledger didn't take the new portfolio", cancellationToken);
-            await PostAsync($"v1/tenants/{plan.TenantId}/events", write.Deposit, EventMessages.Options, "The portfolio is there, but its Play Money deposit wasn't taken", cancellationToken);
+            await this.PostAsync($"v1/tenants/{plan.TenantId}/batch", write.Rows, Json, "The ledger didn't take the new portfolio", cancellationToken);
+            await this.PostAsync($"v1/tenants/{plan.TenantId}/events", write.Deposit, EventMessages.Options, "The portfolio is there, but its Play Money deposit wasn't taken", cancellationToken);
 
             // Its rows arrive by the sync; wait (briefly) so the page it opens already shows it.
             var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
-            while (DateTimeOffset.UtcNow < deadline && !Holds(plan.TenantId, write.PortfolioId, write.AccountId))
+            while (DateTimeOffset.UtcNow < deadline && !this.Holds(plan.TenantId, write.PortfolioId, write.AccountId))
             {
                 await Task.Delay(100, cancellationToken);
             }
@@ -475,7 +308,7 @@ public sealed class LiveLedgers(
         /// none of the person's tenants holds it.
         /// </summary>
         public NewPortfolioContext? NewPortfolioContextOf(Guid nodeId) =>
-            TenantOf(nodeId) is { } tenantId ? NewPortfolioContexts().FirstOrDefault(context => context.TenantId == tenantId) : null;
+            this.TenantOf(nodeId) is { } tenantId ? this.NewPortfolioContexts().FirstOrDefault(context => context.TenantId == tenantId) : null;
 
         /// <summary>
         /// Writes a new Play Money account to the ledger as the person: its rows in one batch, then its starting balance;
@@ -486,7 +319,7 @@ public sealed class LiveLedgers(
         public async Task<Guid> CreateAccountAsync(NewAccountPlan plan, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(plan);
-            if (NewPortfolioContexts().FirstOrDefault(context => context.TenantId == plan.TenantId) is not { } context)
+            if (this.NewPortfolioContexts().FirstOrDefault(context => context.TenantId == plan.TenantId) is not { } context)
             {
                 throw new LedgerWriteException("That household isn't one of yours.");
             }
@@ -497,20 +330,20 @@ public sealed class LiveLedgers(
             }
 
             var write = NewAccounts.Build(plan, context, DateTimeOffset.UtcNow, () => Guid.CreateVersion7());
-            await PostAsync($"v1/tenants/{plan.TenantId}/batch", write.Rows, Json, "The ledger didn't take the new account", cancellationToken);
+            await this.PostAsync($"v1/tenants/{plan.TenantId}/batch", write.Rows, Json, "The ledger didn't take the new account", cancellationToken);
             if (write.Balance is { } balance)
             {
-                await PostAsync($"v1/tenants/{plan.TenantId}/events", balance, EventMessages.Options, "The account is there, but its balance wasn't taken", cancellationToken);
+                await this.PostAsync($"v1/tenants/{plan.TenantId}/events", balance, EventMessages.Options, "The account is there, but its balance wasn't taken", cancellationToken);
             }
 
             // Until the Replica has the account, and its balance if it was given one, so the page that follows shows both.
-            await WaitUntilAsync(() => HasArrived(plan.TenantId, write.AccountId, write.Balance is not null), cancellationToken);
+            await this.WaitUntilAsync(() => this.HasArrived(plan.TenantId, write.AccountId, write.Balance is not null), cancellationToken);
             return write.AccountId;
         }
 
         /// <summary>What editing an account's holdings needs; null if none of the person's tenants holds the account.</summary>
         public HoldingsEditContext? HoldingsEditContextOf(Guid accountId) =>
-            TenantOf(accountId) is { } tenantId && replica.FindPartition(tenantId) is { } partition ? HoldingEdits.ContextOf(partition, tenantId, accountId) : null;
+            this.TenantOf(accountId) is { } tenantId && this.replica.FindPartition(tenantId) is { } partition ? HoldingEdits.ContextOf(partition, tenantId, accountId) : null;
 
         /// <summary>
         /// Writes a Play Money account's holdings as the person wants them: rows for any new ticker, then the changes as one
@@ -520,7 +353,7 @@ public sealed class LiveLedgers(
         public async Task EditHoldingsAsync(HoldingsEditPlan plan, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(plan);
-            if (HoldingsEditContextOf(plan.AccountId) is not { } context || context.TenantId != plan.TenantId)
+            if (this.HoldingsEditContextOf(plan.AccountId) is not { } context || context.TenantId != plan.TenantId)
             {
                 throw new LedgerWriteException("That account isn't one of yours.");
             }
@@ -533,15 +366,15 @@ public sealed class LiveLedgers(
             var write = HoldingEdits.Build(plan, context, DateTimeOffset.UtcNow, () => Guid.CreateVersion7());
             if (write.Rows.Operations.Count > 0)
             {
-                await PostAsync($"v1/tenants/{plan.TenantId}/batch", write.Rows, Json, "The ledger didn't take the new tickers", cancellationToken);
+                await this.PostAsync($"v1/tenants/{plan.TenantId}/batch", write.Rows, Json, "The ledger didn't take the new tickers", cancellationToken);
             }
 
             if (write.Changes is { } changes)
             {
-                await PostAsync($"v1/tenants/{plan.TenantId}/events", changes, EventMessages.Options, "The ledger didn't take the changes", cancellationToken);
+                await this.PostAsync($"v1/tenants/{plan.TenantId}/events", changes, EventMessages.Options, "The ledger didn't take the changes", cancellationToken);
                 var before = context.Holdings.Select(holding => (holding.AssetId, holding.Quantity)).Append((Guid.Empty, context.Cash)).ToArray();
-                await WaitUntilAsync(
-                    () => HoldingsEditContextOf(plan.AccountId) is { } now && !now.Holdings.Select(holding => (holding.AssetId, holding.Quantity)).Append((Guid.Empty, now.Cash)).SequenceEqual(before),
+                await this.WaitUntilAsync(
+                    () => this.HoldingsEditContextOf(plan.AccountId) is { } now && !now.Holdings.Select(holding => (holding.AssetId, holding.Quantity)).Append((Guid.Empty, now.Cash)).SequenceEqual(before),
                     cancellationToken);
             }
         }
@@ -555,7 +388,7 @@ public sealed class LiveLedgers(
         public async Task SetBaseCurrencyAsync(Guid portfolioId, string currency, CancellationToken cancellationToken)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(currency);
-            if (TenantOf(portfolioId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            if (this.TenantOf(portfolioId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
             {
                 throw new LedgerWriteException("That portfolio isn't one of yours.");
             }
@@ -577,8 +410,8 @@ public sealed class LiveLedgers(
             }
 
             var script = new LedgerScript([NewPortfolios.UpdateRow("Portfolio", new { row.PortfolioId }, row)]);
-            await PostAsync($"v1/tenants/{tenantId}/batch", script, Json, "The ledger didn't take the base currency", cancellationToken);
-            await WaitUntilAsync(
+            await this.PostAsync($"v1/tenants/{tenantId}/batch", script, Json, "The ledger didn't take the base currency", cancellationToken);
+            await this.WaitUntilAsync(
                 () =>
                 {
                     lock (partition.SyncRoot)
@@ -598,7 +431,7 @@ public sealed class LiveLedgers(
         /// ledger refused it.</exception>
         public async Task SetPrimaryAccountAsync(Guid portfolioId, Guid? accountId, CancellationToken cancellationToken)
         {
-            if (TenantOf(portfolioId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            if (this.TenantOf(portfolioId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
             {
                 throw new LedgerWriteException("That portfolio isn't one of yours.");
             }
@@ -620,13 +453,169 @@ public sealed class LiveLedgers(
             }
 
             var script = new LedgerScript([NewPortfolios.UpdateRow("Portfolio", new { row.PortfolioId }, row)]);
-            await PostAsync($"v1/tenants/{tenantId}/batch", script, Json, "The ledger didn't take the primary brokerage account", cancellationToken);
-            await WaitUntilAsync(
+            await this.PostAsync($"v1/tenants/{tenantId}/batch", script, Json, "The ledger didn't take the primary brokerage account", cancellationToken);
+            await this.WaitUntilAsync(
                 () =>
                 {
                     lock (partition.SyncRoot)
                     {
                         return partition.FindPortfolio(portfolioId)?.PrimaryAccountId == accountId;
+                    }
+                },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Saves how a portfolio is managed (founder, November 29: Manual, Target weights or Personal index; or as the
+        /// portfolio above it), with what was added and removed on its page, in one batch (<see cref="Management.Build"/>).
+        /// Returns once the person's Replica has it.
+        /// </summary>
+        /// <exception cref="LedgerWriteException">Not one of their portfolios, a plan with a problem, or the ledger refused it.</exception>
+        public async Task SetManagementAsync(Guid portfolioId, ManagementPlan plan, IReadOnlyList<SecurityChoice> added, IReadOnlyCollection<string> removed, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(plan);
+            ArgumentNullException.ThrowIfNull(added);
+            ArgumentNullException.ThrowIfNull(removed);
+            if (this.TenantOf(portfolioId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition || LedgerProjection.FindPortfolio(this.View, portfolioId) is not { } shown)
+            {
+                throw new LedgerWriteException("That portfolio isn't one of yours.");
+            }
+
+            IReadOnlyList<LedgerScriptOperation> rows;
+            lock (partition.SyncRoot)
+            {
+                if (partition.FindPortfolio(portfolioId) is not { } portfolio || partition.FindNode(portfolioId) is not { } node)
+                {
+                    throw new LedgerWriteException("That portfolio isn't one of yours.");
+                }
+
+                // The nearest active portfolio above it with a model: the one it follows when it has none of its own.
+                string? parent = null;
+                AtlasLedger.Model.Replica.Model? inherited = null;
+                var seen = new HashSet<Guid> { node.NodeId };
+                for (var above = node.EdgeByChild?.Parent; above is not null && seen.Add(above.NodeId); above = above.EdgeByChild?.Parent)
+                {
+                    if (above.NodeStatus == NodeStatus.Active && above.Portfolio is { Model: { } model })
+                    {
+                        (parent, inherited) = (above.DisplayName, model);
+                        break;
+                    }
+                }
+
+                var governing = portfolio.Model ?? inherited;
+                var context = new ManagementContext(
+                    new PortfolioDto { PortfolioId = portfolio.PortfolioId, ModelId = portfolio.ModelId, BaseCurrency = portfolio.BaseCurrency, PrimaryAccountId = portfolio.PrimaryAccountId, RowVersion = portfolio.RowVersion },
+                    node.DisplayName,
+                    governing is null ? null : new ModelDto { ModelId = governing.ModelId, Name = governing.Name, ModelKind = governing.ModelKind, CashRule = governing.CashRule, CashAmount = governing.CashAmount, VolatilityTarget = governing.VolatilityTarget, VolatilityWindow = governing.VolatilityWindow, VolatilityBand = governing.VolatilityBand, Band = governing.Band, RowVersion = governing.RowVersion, },
+                    portfolio.Model is not null,
+                    portfolio.Model?.IndexModel is { } index ? new IndexModelDto { ModelId = index.ModelId, Companies = index.Companies, IndexCode = index.IndexCode, RowVersion = index.RowVersion } : null,
+                    parent,
+                    [.. shown.Holdings.Where(holding => !holding.IsCash).Select(holding => new SecurityChoice(holding.Symbol, holding.Name, holding.Class, holding.SecurityCurrency))],
+                    ModelChanges.ListingsOf(partition));
+                if (Management.Problem(plan, parent) is { } problem)
+                {
+                    throw new LedgerWriteException(problem);
+                }
+
+                rows = Management.Build(plan, context, added, removed, () => Guid.CreateVersion7());
+            }
+
+            if (rows.Count == 0)
+            {
+                return;
+            }
+
+            var before = Management.Of(shown.Model);
+            var companies = shown.Model?.Companies;
+            await this.PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript(rows), Json, "The ledger didn't take the change", cancellationToken);
+            await this.WaitUntilAsync(
+                () => LedgerProjection.FindPortfolio(this.View, portfolioId) is { } now && (Management.Of(now.Model) != before || now.Model?.Companies != companies),
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Saves the General section of a member's Settings (founder, November 29: one Settings page for portfolios and
+        /// accounts alike, as Simplifi's): its name and description, and a portfolio's base currency, in one batch.  Returns
+        /// once the person's Replica has them.
+        /// </summary>
+        /// <param name="nodeId">The portfolio or account.</param>
+        /// <param name="name">Its name.</param>
+        /// <param name="description">Its description; blank for none.</param>
+        /// <param name="currency">A portfolio's base currency; null for an account, which has none.</param>
+        /// <param name="cancellationToken">Cancels the wait.</param>
+        /// <exception cref="LedgerWriteException">Not one of theirs, a name or description too long or missing, a currency the
+        /// household doesn't have, or the ledger refused it.</exception>
+        public async Task SetGeneralAsync(Guid nodeId, string name, string? description, string? currency, CancellationToken cancellationToken)
+        {
+            var problems = new List<string>();
+            NewPortfolios.NameProblems(name, description, problems);
+            if (problems.Count > 0)
+            {
+                throw new LedgerWriteException(string.Join(" ", problems));
+            }
+
+            if (this.TenantOf(nodeId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
+            {
+                throw new LedgerWriteException("That isn't one of yours.");
+            }
+
+            var trimmed = name.Trim();
+            var note = NewPortfolios.DescriptionOf(description);
+            var operations = new List<LedgerScriptOperation>();
+            lock (partition.SyncRoot)
+            {
+                if (partition.FindNode(nodeId) is not { NodeType: NodeType.Portfolio or NodeType.Account } node)
+                {
+                    throw new LedgerWriteException("That isn't one of yours.");
+                }
+
+                if (node.DisplayName != trimmed || node.Description != note)
+                {
+                    operations.Add(NewPortfolios.UpdateRow("Node", new { node.NodeId }, new NodeDto
+                    {
+                        NodeId = node.NodeId,
+                        DisplayName = trimmed,
+                        FullName = trimmed,
+                        Description = note,
+                        NodeType = node.NodeType,
+                        NodeStatus = node.NodeStatus,
+                        RowVersion = node.RowVersion,
+                    }));
+                }
+
+                if (currency is not null)
+                {
+                    if (partition.FindPortfolio(nodeId) is not { } portfolio)
+                    {
+                        throw new LedgerWriteException("Only a portfolio has a base currency.");
+                    }
+
+                    if (currency != Currencies.Dollar && !partition.Assets.Any(asset => asset.AssetType == AtlasLedger.Model.AssetType.Cash && asset.QuoteCurrency == currency))
+                    {
+                        throw new LedgerWriteException($"{currency} isn't a currency this household holds.");
+                    }
+
+                    var stored = currency == Currencies.Dollar ? null : currency;
+                    if (portfolio.BaseCurrency != stored)
+                    {
+                        operations.Add(NewPortfolios.UpdateRow("Portfolio", new { portfolio.PortfolioId }, new PortfolioDto { PortfolioId = portfolio.PortfolioId, ModelId = portfolio.ModelId, BaseCurrency = stored, PrimaryAccountId = portfolio.PrimaryAccountId, RowVersion = portfolio.RowVersion }));
+                    }
+                }
+            }
+
+            if (operations.Count == 0)
+            {
+                return;
+            }
+
+            await this.PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript(operations), Json, "The ledger didn't take the change", cancellationToken);
+            await this.WaitUntilAsync(
+                () =>
+                {
+                    lock (partition.SyncRoot)
+                    {
+                        return partition.FindNode(nodeId) is { } now && now.DisplayName == trimmed && now.Description == note
+                            && (currency is null || (partition.FindPortfolio(nodeId)?.BaseCurrency ?? Currencies.Dollar) == currency);
                     }
                 },
                 cancellationToken);
@@ -641,15 +630,15 @@ public sealed class LiveLedgers(
         /// household, or the ledger refused it.</exception>
         public async Task SetFavoriteAsync(Guid nodeId, bool starred, CancellationToken cancellationToken)
         {
-            if (TenantOf(nodeId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            if (this.TenantOf(nodeId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
             {
                 throw new LedgerWriteException("That isn't one of yours.");
             }
 
             Guid me;
-            lock (viewGate)
+            lock (this.viewGate)
             {
-                if (!myUserIds.TryGetValue(tenantId, out me))
+                if (!this.myUserIds.TryGetValue(tenantId, out me))
                 {
                     throw new LedgerWriteException("Your star can't be saved just now: the ledger hasn't said who you are in this household yet.");
                 }
@@ -681,8 +670,8 @@ public sealed class LiveLedgers(
                 return;   // already as asked
             }
 
-            await PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript([operation]), Json, starred ? "The ledger didn't take the star" : "The ledger didn't take the star off", cancellationToken);
-            await WaitUntilAsync(
+            await this.PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript([operation]), Json, starred ? "The ledger didn't take the star" : "The ledger didn't take the star off", cancellationToken);
+            await this.WaitUntilAsync(
                 () =>
                 {
                     lock (partition.SyncRoot)
@@ -702,15 +691,15 @@ public sealed class LiveLedgers(
         public async Task SetFavoriteOrderAsync(IReadOnlyList<Guid> nodeIds, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(nodeIds);
-            if (nodeIds.Count == 0 || TenantOf(nodeIds[0]) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            if (nodeIds.Count == 0 || this.TenantOf(nodeIds[0]) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
             {
                 return;
             }
 
             Guid me;
-            lock (viewGate)
+            lock (this.viewGate)
             {
-                if (!myUserIds.TryGetValue(tenantId, out me))
+                if (!this.myUserIds.TryGetValue(tenantId, out me))
                 {
                     throw new LedgerWriteException("The order can't be saved just now: the ledger hasn't said who you are in this household yet.");
                 }
@@ -739,8 +728,8 @@ public sealed class LiveLedgers(
             }
 
             var wanted = nodeIds.ToArray();
-            await PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript(operations), Json, "The ledger didn't take the cards' order", cancellationToken);
-            await WaitUntilAsync(
+            await this.PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript(operations), Json, "The ledger didn't take the cards' order", cancellationToken);
+            await this.WaitUntilAsync(
                 () =>
                 {
                     lock (partition.SyncRoot)
@@ -761,7 +750,7 @@ public sealed class LiveLedgers(
         public async Task<Guid> CreateChartAsync(NewChartPlan plan, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(plan);
-            if (NewPortfolioContexts().FirstOrDefault(context => context.TenantId == plan.TenantId) is not { } context || replica.FindPartition(plan.TenantId) is not { } partition)
+            if (this.NewPortfolioContexts().FirstOrDefault(context => context.TenantId == plan.TenantId) is not { } context || this.replica.FindPartition(plan.TenantId) is not { } partition)
             {
                 throw new LedgerWriteException("That household isn't one of yours.");
             }
@@ -773,8 +762,8 @@ public sealed class LiveLedgers(
 
             CheckMembers(partition, plan.ParentId, plan.MemberIds);
             var (chartId, rows) = Charts.Build(plan, context, DateTimeOffset.UtcNow, () => Guid.CreateVersion7());
-            await PostAsync($"v1/tenants/{plan.TenantId}/batch", new LedgerScript(rows), Json, "The ledger didn't take the new chart", cancellationToken);
-            await WaitUntilAsync(
+            await this.PostAsync($"v1/tenants/{plan.TenantId}/batch", new LedgerScript(rows), Json, "The ledger didn't take the new chart", cancellationToken);
+            await this.WaitUntilAsync(
                 () =>
                 {
                     lock (partition.SyncRoot)
@@ -795,7 +784,7 @@ public sealed class LiveLedgers(
         public async Task SetChartMembersAsync(Guid chartId, IReadOnlyList<Guid> memberIds, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(memberIds);
-            if (TenantOf(chartId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            if (this.TenantOf(chartId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
             {
                 throw new LedgerWriteException("That chart isn't one of yours.");
             }
@@ -823,8 +812,8 @@ public sealed class LiveLedgers(
             }
 
             var wanted = memberIds.Distinct().ToArray();
-            await PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript(rows), Json, "The ledger didn't take the chart's members", cancellationToken);
-            await WaitUntilAsync(
+            await this.PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript(rows), Json, "The ledger didn't take the chart's members", cancellationToken);
+            await this.WaitUntilAsync(
                 () =>
                 {
                     lock (partition.SyncRoot)
@@ -835,18 +824,6 @@ public sealed class LiveLedgers(
                 cancellationToken);
         }
 
-        /// <summary>A chart's members must be active portfolios at the chart's own level (founder, November 28).</summary>
-        private static void CheckMembers(LedgerPartition partition, Guid parentId, IReadOnlyList<Guid> memberIds)
-        {
-            lock (partition.SyncRoot)
-            {
-                if (memberIds.Any(nodeId => partition.FindNode(nodeId) is not { NodeType: NodeType.Portfolio, NodeStatus: NodeStatus.Active } node || node.EdgeByChild?.ParentNodeId != parentId))
-                {
-                    throw new LedgerWriteException("A chart compares the portfolios at its own level.");
-                }
-            }
-        }
-
         /// <summary>
         /// Remembers the window a chart shows (founder, November 28: "we should remember the window settings for the chart"),
         /// on the chart, for everyone who opens it.  Returns once the person's Replica has it.
@@ -854,7 +831,7 @@ public sealed class LiveLedgers(
         /// <exception cref="LedgerWriteException">Not one of their charts, or the ledger refused it.</exception>
         public async Task SetChartPeriodAsync(Guid chartId, ChartPeriod period, CancellationToken cancellationToken)
         {
-            if (TenantOf(chartId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            if (this.TenantOf(chartId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
             {
                 throw new LedgerWriteException("That chart isn't one of yours.");
             }
@@ -875,8 +852,8 @@ public sealed class LiveLedgers(
                 operation = Charts.PeriodChange(chartId, period, chart.Chart?.RowVersion);
             }
 
-            await PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript([operation]), Json, "The ledger didn't take the chart's window", cancellationToken);
-            await WaitUntilAsync(
+            await this.PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript([operation]), Json, "The ledger didn't take the chart's window", cancellationToken);
+            await this.WaitUntilAsync(
                 () =>
                 {
                     lock (partition.SyncRoot)
@@ -898,12 +875,12 @@ public sealed class LiveLedgers(
         {
             ArgumentNullException.ThrowIfNull(added);
             ArgumentNullException.ThrowIfNull(removed);
-            if (TenantOf(portfolioId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            if (this.TenantOf(portfolioId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
             {
                 throw new LedgerWriteException("That portfolio isn't one of yours.");
             }
 
-            var model = LedgerProjection.FindPortfolio(View, portfolioId)?.Model;
+            var model = LedgerProjection.FindPortfolio(this.View, portfolioId)?.Model;
             if (ModelChanges.Problem(model) is { } problem)
             {
                 throw new LedgerWriteException(problem);
@@ -921,8 +898,8 @@ public sealed class LiveLedgers(
             }
 
             var before = model!.Lines.Select(line => (line.AssetId, line.Fraction)).ToHashSet();
-            await PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript(rows), Json, "The ledger didn't take the model's changes", cancellationToken);
-            await WaitUntilAsync(
+            await this.PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript(rows), Json, "The ledger didn't take the model's changes", cancellationToken);
+            await this.WaitUntilAsync(
                 () =>
                 {
                     lock (partition.SyncRoot)
@@ -940,7 +917,7 @@ public sealed class LiveLedgers(
         /// </summary>
         public IReadOnlyList<SecurityChoice> SecurityChoicesOf(Guid portfolioId, string currency)
         {
-            if (TenantOf(portfolioId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            if (this.TenantOf(portfolioId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
             {
                 return [];
             }
@@ -960,15 +937,15 @@ public sealed class LiveLedgers(
         /// it, or the ledger refused it.</exception>
         public async Task CloseAsync(Guid nodeId, CancellationToken cancellationToken)
         {
-            if (TenantOf(nodeId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            if (this.TenantOf(nodeId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
             {
                 throw new LedgerWriteException("That isn't one of yours.");
             }
 
             Guid? me;
-            lock (viewGate)
+            lock (this.viewGate)
             {
-                me = myUserIds.TryGetValue(tenantId, out var userId) ? userId : null;
+                me = this.myUserIds.TryGetValue(tenantId, out var userId) ? userId : null;
             }
 
             var operations = new List<LedgerScriptOperation>();
@@ -1001,8 +978,8 @@ public sealed class LiveLedgers(
                 }
             }
 
-            await PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript(operations), Json, "The ledger didn't take the delete", cancellationToken);
-            await WaitUntilAsync(
+            await this.PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript(operations), Json, "The ledger didn't take the delete", cancellationToken);
+            await this.WaitUntilAsync(
                 () =>
                 {
                     lock (partition.SyncRoot)
@@ -1025,7 +1002,7 @@ public sealed class LiveLedgers(
             ArgumentException.ThrowIfNullOrWhiteSpace(scheme);
             ArgumentException.ThrowIfNullOrWhiteSpace(code);
             code = code.Trim().ToUpperInvariant();
-            if (TenantOf(portfolioId) is not { } tenantId || replica.FindPartition(tenantId) is not { } partition)
+            if (this.TenantOf(portfolioId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
             {
                 throw new LedgerWriteException("That portfolio isn't one of yours.");
             }
@@ -1058,8 +1035,8 @@ public sealed class LiveLedgers(
                 return;
             }
 
-            await PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript([operation]), Json, restricted ? "The ledger didn't take the restriction" : "The ledger didn't lift the restriction", cancellationToken);
-            await WaitUntilAsync(
+            await this.PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript([operation]), Json, restricted ? "The ledger didn't take the restriction" : "The ledger didn't lift the restriction", cancellationToken);
+            await this.WaitUntilAsync(
                 () =>
                 {
                     lock (partition.SyncRoot)
@@ -1078,18 +1055,18 @@ public sealed class LiveLedgers(
         /// <exception cref="LedgerUnavailableException">The ledger didn't answer.</exception>
         public async Task<IReadOnlyList<SecurityChoice>> ListedSecuritiesAsync(Guid portfolioId, string? query, IReadOnlyList<string>? codes, string currency, CancellationToken cancellationToken)
         {
-            if (TenantOf(portfolioId) is not { } tenantId)
+            if (this.TenantOf(portfolioId) is not { } tenantId)
             {
                 return [];
             }
 
             var path = codes is { Count: > 0 }
                 ? $"v1/tenants/{tenantId}/securities?codes={Uri.EscapeDataString(string.Join(',', codes))}"
-                : $"v1/tenants/{tenantId}/securities?q={Uri.EscapeDataString(query ?? "")}&take=20";
+                : $"v1/tenants/{tenantId}/securities?q={Uri.EscapeDataString(query ?? string.Empty)}&take=20";
             using var request = new HttpRequestMessage(HttpMethod.Get, path);
             AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
-            await AuthorizeAsync(request, cancellationToken);
-            using var response = await http.SendAsync(request, cancellationToken);
+            await this.AuthorizeAsync(request, cancellationToken);
+            using var response = await this.http.SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 throw new LedgerUnavailableException($"The ledger answered {(int)response.StatusCode} to its securities list.");
@@ -1107,18 +1084,294 @@ public sealed class LiveLedgers(
             ];
         }
 
+        /// <summary>
+        /// The raw market history of some tickers (five years and a quarter, with the risk-free rate), from the ledger, as
+        /// the person: a member of the tenant may read it.
+        /// </summary>
+        /// <exception cref="LedgerUnavailableException">The ledger couldn't be read.</exception>
+        public async Task<MarketHistoryAnswer> GetMarketHistoryAsync(Guid tenantId, IReadOnlyList<string> tickers, CancellationToken cancellationToken)
+        {
+            var path = $"v1/tenants/{tenantId}/market/history?tickers={Uri.EscapeDataString(string.Join(',', tickers))}";
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
+            await this.AuthorizeAsync(request, cancellationToken);
+            using var response = await this.http.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new LedgerUnavailableException($"The ledger answered {(int)response.StatusCode} to {path}.");
+            }
+
+            return await response.Content.ReadFromJsonAsync<MarketHistoryAnswer>(Json, cancellationToken)
+                ?? throw new LedgerUnavailableException("The ledger's market history was empty.");
+        }
+
+        /// <summary>The ledger's kept TA500 rankings, oldest first, as the person: a member of the tenant may read them.</summary>
+        /// <exception cref="LedgerUnavailableException">The ledger couldn't be read.</exception>
+        public async Task<MarketRankingsAnswer> GetRankingsAsync(Guid tenantId, CancellationToken cancellationToken)
+        {
+            var path = $"v1/tenants/{tenantId}/market/rankings";
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
+            await this.AuthorizeAsync(request, cancellationToken);
+            using var response = await this.http.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new LedgerUnavailableException($"The ledger answered {(int)response.StatusCode} to {path}.");
+            }
+
+            return await response.Content.ReadFromJsonAsync<MarketRankingsAnswer>(Json, cancellationToken)
+                ?? throw new LedgerUnavailableException("The ledger's rankings were empty.");
+        }
+
+        /// <summary>A chart's members must be active portfolios at the chart's own level (founder, November 28).</summary>
+        private static void CheckMembers(LedgerPartition partition, Guid parentId, IReadOnlyList<Guid> memberIds)
+        {
+            lock (partition.SyncRoot)
+            {
+                if (memberIds.Any(nodeId => partition.FindNode(nodeId) is not { NodeType: NodeType.Portfolio, NodeStatus: NodeStatus.Active } node || node.EdgeByChild?.ParentNodeId != parentId))
+                {
+                    throw new LedgerWriteException("A chart compares the portfolios at its own level.");
+                }
+            }
+        }
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "The ledger refused to share a person's accounts ({Status}): {Reason}. Logged again in an hour if it goes on.")]
+        private static partial void LogRefused(ILogger logger, int status, string reason);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "Couldn't start a person's live ledger; their page shows the notice. Logged again in an hour if it goes on.")]
+        private static partial void LogStartFailed(ILogger logger, Exception exception);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Couldn't read a person's tenants; trying again every {Interval}. Logged again in an hour if it goes on.")]
+        private static partial void LogTenantsUnread(ILogger logger, Exception exception, TimeSpan interval);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "The ledger answered {Status} to v1/tenants/{TenantId}/me: no favorites shown there. Logged again in an hour if it goes on.")]
+        private static partial void LogFavoritesRefused(ILogger logger, int status, Guid tenantId);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "The ledger answered {Status} to POST {Path}: {Detail}")]
+        private static partial void LogWriteRefused(ILogger logger, int status, string path, string detail);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Stopped following tenant {TenantId} for a person; their page asks them to reload. Logged again in an hour if it goes on.")]
+        private static partial void LogFollowStopped(ILogger logger, Exception exception, Guid tenantId);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "The ledger at {Server} can't be reached; pages say so until it answers. Logged again in an hour if it goes on.")]
+        private static partial void LogUnreachable(ILogger logger, Uri? server);
+
+        [LoggerMessage(Level = LogLevel.Information, Message = "The ledger at {Server} answers again.")]
+        private static partial void LogAnswersAgain(ILogger logger, Uri? server);
+
+        [LoggerMessage(Level = LogLevel.Debug, Message = "A person's live ledger stopped.")]
+        private static partial void LogStopped(ILogger logger, Exception exception);
+
+        private async Task StartAsync()
+        {
+            try
+            {
+                await this.ReconcileTenantsAsync(this.stopping.Token);
+                this.Answered();
+            }
+            catch (LedgerSyncException exception)
+            {
+                // A refusal the person can't fix (426: the website and the ledger were built from different models).
+                if (this.problems.ShouldLog($"refused:{(int)exception.StatusCode}"))
+                {
+                    LogRefused(this.logger, (int)exception.StatusCode, exception.Message);
+                }
+
+                throw new LedgerUnavailableException("Your accounts can't be shown right now. Reload the page in a few minutes.", exception);   // the reason is in the log
+            }
+            catch (HttpRequestException exception)
+            {
+                this.Unreachable();
+                throw new LedgerUnavailableException("Your accounts can't be reached right now. Reload the page in a minute.", exception);   // the address is in the log
+            }
+            catch (Exception exception) when (exception is not (LedgerUnavailableException or MicrosoftIdentityWebChallengeUserException or Microsoft.Identity.Client.MsalUiRequiredException) && !this.stopping.IsCancellationRequested)
+            {
+                // Anything else (a timeout, a reply it can't read): the page shows the notice instead of the error page, and
+                // the next page load starts again.  Logged in full once, since the person sees only the notice.
+                if (this.problems.ShouldLog("start"))
+                {
+                    LogStartFailed(this.logger, exception);
+                }
+
+                throw new LedgerUnavailableException("Your accounts couldn't be loaded just now. Reload the page to try again.", exception);
+            }
+
+            lock (this.viewGate)
+            {
+                this.running.Add(this.WatchTenantsAsync());
+            }
+        }
+
+        /// <summary>
+        /// Makes the followed tenants the ones the ledger lists for the person: a snapshot of each new one (all at once),
+        /// then follows it; a tenant no longer listed is dropped.  The view changes once, after.
+        /// </summary>
+        private async Task ReconcileTenantsAsync(CancellationToken cancellationToken)
+        {
+            var listed = await this.GetTenantsAsync(cancellationToken);
+            Guid[] gone;
+            lock (this.viewGate)
+            {
+                gone = [.. this.followers.Keys.Where(tenantId => !listed.Contains(tenantId))];
+            }
+
+            var joined = listed.Where(tenantId => !this.IsFollowed(tenantId)).Select(tenantId => new LedgerSyncClient(this.http, this.replica, tenantId, Tables, this.AuthorizeAsync, Json)).ToArray();
+            var mine = joined.Select(client => this.GetMyUserIdAsync(client.TenantId, cancellationToken)).ToArray();
+            await Task.WhenAll(joined.Select(client => client.SyncAsync(TimeSpan.Zero, cancellationToken)));
+            var found = await Task.WhenAll(mine);
+            if (joined.Length == 0 && gone.Length == 0 && this.tenantIds.Count > 0)
+            {
+                return;
+            }
+
+            lock (this.viewGate)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                foreach (var tenantId in gone)
+                {
+                    this.Drop(tenantId);
+                }
+
+                var known = new Dictionary<Guid, Guid>(this.myUserIds.Where(pair => listed.Contains(pair.Key)));
+                foreach (var (tenantId, userId) in joined.Zip(found, (client, userId) => (client.TenantId, userId)))
+                {
+                    if (userId is { } id)
+                    {
+                        known[tenantId] = id;
+                    }
+                }
+
+                this.myUserIds = known;
+                foreach (var client in joined)
+                {
+                    var follower = new Follower(client, CancellationTokenSource.CreateLinkedTokenSource(this.stopping.Token));
+                    this.followers[client.TenantId] = follower;
+                    client.Synced += (_, _) => this.Refresh();
+                    this.running.Add(this.FollowAsync(follower));
+                }
+
+                this.tenantIds = listed;
+                this.view = listed.Count == 0 ? null : LedgerProjection.Project(listed, this.replica, this.myUserIds);
+            }
+
+            if (joined.Length > 0 || gone.Length > 0)
+            {
+                this.Changed?.Invoke();
+            }
+        }
+
+        private bool IsFollowed(Guid tenantId)
+        {
+            lock (this.viewGate)
+            {
+                return this.followers.ContainsKey(tenantId);
+            }
+        }
+
+        /// <summary>Stops following a tenant and forgets its rows (under the view's lock).</summary>
+        private void Drop(Guid tenantId)
+        {
+            if (this.followers.Remove(tenantId, out var follower))
+            {
+                follower.Stopping.Cancel();
+            }
+
+            this.replica.DiscardPartition(tenantId);
+        }
+
+        /// <summary>Reads the person's tenants again from time to time, until stopped.  A failed read is tried again next time.</summary>
+        private async Task WatchTenantsAsync()
+        {
+            while (!this.stopping.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(this.tenantRefresh, this.stopping.Token);
+                    await this.ReconcileTenantsAsync(this.stopping.Token);
+                    this.Answered();
+                }
+                catch (Exception) when (this.stopping.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception exception) when (exception is MicrosoftIdentityWebChallengeUserException or Microsoft.Identity.Client.MsalUiRequiredException)
+                {
+                    this.StopWith(exception, "Your sign-in has expired: reload the page to see your accounts as they are now.");
+                    return;
+                }
+                catch (HttpRequestException)
+                {
+                    this.Unreachable();   // tried again next time; the pages keep what they have
+                }
+                catch (Exception exception)
+                {
+                    if (this.problems.ShouldLog("tenants"))
+                    {
+                        LogTenantsUnread(this.logger, exception, this.tenantRefresh);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// The person's own user key in a tenant (what their favorites are keyed by), as the ledger tells them; null if it
+        /// can't say.  Without it their dashboard shows no favorites, and nothing else is affected.
+        /// </summary>
+        private async Task<Guid?> GetMyUserIdAsync(Guid tenantId, CancellationToken cancellationToken)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"v1/tenants/{tenantId}/me");
+            AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
+            await this.AuthorizeAsync(request, cancellationToken);
+            using var response = await this.http.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                if (this.problems.ShouldLog($"me:{(int)response.StatusCode}"))
+                {
+                    LogFavoritesRefused(this.logger, (int)response.StatusCode, tenantId);
+                }
+
+                return null;
+            }
+
+            return (await response.Content.ReadFromJsonAsync<MyUser>(Json, cancellationToken))?.UserId;
+        }
+
+        private async Task<IReadOnlyList<Guid>> GetTenantsAsync(CancellationToken cancellationToken)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "v1/me/tenants");
+            AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
+            await this.AuthorizeAsync(request, cancellationToken);
+            using var response = await this.http.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new LedgerUnavailableException($"The ledger answered {(int)response.StatusCode} to v1/me/tenants.");
+            }
+
+            return await response.Content.ReadFromJsonAsync<Guid[]>(Json, cancellationToken) ?? [];
+        }
+
+        /// <summary>Signs a request in as the person: their access token to the ledger, from the site's token cache.</summary>
+        private async ValueTask AuthorizeAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            // The scheme that signed the person in and holds their token: the site's default scheme is the cookie, which
+            // Microsoft.Identity.Web can't take its settings from.
+            var tokens = this.scope.ServiceProvider.GetRequiredService<ITokenAcquisition>();
+            var token = await tokens.GetAccessTokenForUserAsync(this.ledgerScopes, authenticationScheme: OpenIdConnectDefaults.AuthenticationScheme, user: this.user);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+
         /// <summary>The tenant of the person's that holds a node, if any.</summary>
         private Guid? TenantOf(Guid nodeId)
         {
             IReadOnlyList<Guid> listed;
-            lock (viewGate)
+            lock (this.viewGate)
             {
-                listed = tenantIds;
+                listed = this.tenantIds;
             }
 
             foreach (var tenantId in listed)
             {
-                if (replica.FindPartition(tenantId) is { } partition)
+                if (this.replica.FindPartition(tenantId) is { } partition)
                 {
                     lock (partition.SyncRoot)
                     {
@@ -1135,7 +1388,7 @@ public sealed class LiveLedgers(
 
         private bool HasArrived(Guid tenantId, Guid accountId, bool withBalance)
         {
-            if (replica.FindPartition(tenantId) is not { } partition)
+            if (this.replica.FindPartition(tenantId) is not { } partition)
             {
                 return false;
             }
@@ -1159,40 +1412,19 @@ public sealed class LiveLedgers(
                 await Task.Delay(100, cancellationToken);
             }
 
-            Refresh();
-        }
-
-        /// <summary>
-        /// The raw market history of some tickers (five years and a quarter, with the risk-free rate), from the ledger, as
-        /// the person: a member of the tenant may read it.
-        /// </summary>
-        /// <exception cref="LedgerUnavailableException">The ledger couldn't be read.</exception>
-        public async Task<MarketHistoryAnswer> GetMarketHistoryAsync(Guid tenantId, IReadOnlyList<string> tickers, CancellationToken cancellationToken)
-        {
-            var path = $"v1/tenants/{tenantId}/market/history?tickers={Uri.EscapeDataString(string.Join(',', tickers))}";
-            using var request = new HttpRequestMessage(HttpMethod.Get, path);
-            AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
-            await AuthorizeAsync(request, cancellationToken);
-            using var response = await http.SendAsync(request, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new LedgerUnavailableException($"The ledger answered {(int)response.StatusCode} to {path}.");
-            }
-
-            return await response.Content.ReadFromJsonAsync<MarketHistoryAnswer>(Json, cancellationToken)
-                ?? throw new LedgerUnavailableException("The ledger's market history was empty.");
+            this.Refresh();
         }
 
         private bool Holds(Guid tenantId, Guid portfolioId, Guid accountId)
         {
-            if (replica.FindPartition(tenantId) is not { } partition)
+            if (this.replica.FindPartition(tenantId) is not { } partition)
             {
                 return false;
             }
 
             lock (partition.SyncRoot)
             {
-                return partition.FindPortfolio(portfolioId) is not null && partition.FindAccount(accountId) is { } account && account.AccountFlows.Any();
+                return partition.FindPortfolio(portfolioId) is not null && partition.FindAccount(accountId) is { } account && account.AccountFlows.Count > 0;
             }
         }
 
@@ -1200,15 +1432,15 @@ public sealed class LiveLedgers(
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body, options: json) };
             AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
-            await AuthorizeAsync(request, cancellationToken);
+            await this.AuthorizeAsync(request, cancellationToken);
             HttpResponseMessage response;
             try
             {
-                response = await http.SendAsync(request, cancellationToken);
+                response = await this.http.SendAsync(request, cancellationToken);
             }
             catch (HttpRequestException exception)
             {
-                throw new LedgerWriteException($"{failure}: the ledger can't be reached.", exception);
+                throw new LedgerWriteException($"{failure}: your accounts can't be reached right now.", exception);
             }
 
             using (response)
@@ -1216,12 +1448,12 @@ public sealed class LiveLedgers(
                 if (!response.IsSuccessStatusCode)
                 {
                     var detail = await response.Content.ReadAsStringAsync(cancellationToken);
-                    logger.LogWarning("The ledger answered {Status} to POST {Path}: {Detail}", (int)response.StatusCode, path, detail);
+                    LogWriteRefused(this.logger, (int)response.StatusCode, path, detail);
                     throw new LedgerWriteException(response.StatusCode switch
                     {
                         System.Net.HttpStatusCode.Forbidden => $"{failure}: your sign-in doesn't allow changes. Sign out and in again.",
                         System.Net.HttpStatusCode.NotFound => $"{failure}: that household isn't one of yours.",
-                        _ => $"{failure} ({(int)response.StatusCode}).",
+                        _ => $"{failure}.",   // the status and the ledger's reason are in the log
                     });
                 }
             }
@@ -1243,141 +1475,76 @@ public sealed class LiveLedgers(
             }
             catch (LedgerSyncException exception) when (exception.StatusCode == System.Net.HttpStatusCode.NotFound)
             {
-                lock (viewGate)
+                lock (this.viewGate)
                 {
-                    Drop(follower.Client.TenantId);
-                    tenantIds = [.. tenantIds.Where(tenantId => tenantId != follower.Client.TenantId)];
-                    view = tenantIds.Count == 0 ? null : LedgerProjection.Project(tenantIds, replica, myUserIds);
+                    this.Drop(follower.Client.TenantId);
+                    this.tenantIds = [.. this.tenantIds.Where(tenantId => tenantId != follower.Client.TenantId)];
+                    this.view = this.tenantIds.Count == 0 ? null : LedgerProjection.Project(this.tenantIds, this.replica, this.myUserIds);
                 }
 
-                Changed?.Invoke();
+                this.Changed?.Invoke();
             }
             catch (Exception exception)
             {
-                logger.LogWarning(exception, "Stopped following tenant {TenantId} for a person.", follower.Client.TenantId);
-                StopWith(exception, exception is MicrosoftIdentityWebChallengeUserException or Microsoft.Identity.Client.MsalUiRequiredException
+                // An expired sign-in is routine and the person is told; an unreachable ledger is one line for everyone;
+                // anything else is logged once, then once an hour.
+                var signIn = exception is MicrosoftIdentityWebChallengeUserException or Microsoft.Identity.Client.MsalUiRequiredException;
+                if (exception is HttpRequestException)
+                {
+                    this.Unreachable();
+                }
+                else if (!signIn && this.problems.ShouldLog("follow"))
+                {
+                    LogFollowStopped(this.logger, exception, follower.Client.TenantId);
+                }
+
+                var notice = signIn
                     ? "Your sign-in has expired: reload the page to see your accounts as they are now."
-                    : "Your accounts stopped updating: reload the page to see them as they are now.");
+                    : "Your accounts stopped updating: reload the page to see them as they are now.";
+                this.StopWith(exception, notice);
+            }
+        }
+
+        /// <summary>The ledger can't be reached: said once for everyone (then once an hour while it lasts), not per person or retry.</summary>
+        private void Unreachable()
+        {
+            if (this.problems.ShouldLog("ledger"))
+            {
+                LogUnreachable(this.logger, this.http.BaseAddress);
+            }
+        }
+
+        /// <summary>The ledger answered: if it couldn't be reached before, say once that it can again.</summary>
+        private void Answered()
+        {
+            if (this.problems.Cleared("ledger"))
+            {
+                LogAnswersAgain(this.logger, this.http.BaseAddress);
             }
         }
 
         private void StopWith(Exception exception, string message)
         {
-            logger.LogDebug(exception, "A person's live ledger stopped.");
-            problem = message;
-            fail(this);
-            Changed?.Invoke();
+            LogStopped(this.logger, exception);
+            this.problem = message;
+            this.fail(this);
+            this.Changed?.Invoke();
         }
 
         private void Refresh()
         {
-            lock (viewGate)
+            lock (this.viewGate)
             {
-                view = tenantIds.Count == 0 ? null : LedgerProjection.Project(tenantIds, replica, myUserIds);
+                this.view = this.tenantIds.Count == 0 ? null : LedgerProjection.Project(this.tenantIds, this.replica, this.myUserIds);
             }
 
-            Changed?.Invoke();
+            this.Changed?.Invoke();
         }
+
+        /// <summary>The ledger's answer to "who am I in this tenant".</summary>
+        private sealed record MyUser(Guid UserId);
 
         /// <summary>A tenant being followed: its sync client, and what stops it alone.</summary>
         private sealed record Follower(LedgerSyncClient Client, CancellationTokenSource Stopping);
     }
 }
-
-/// <summary>A page's hold on the person's live ledger: its view, and a signal when the view changes.</summary>
-public sealed class LiveLedgerLease : IDisposable
-{
-    private readonly LiveLedgers.LiveLedger ledger;
-    private readonly Action<LiveLedgers.LiveLedger> release;
-    private int disposed;
-
-    internal LiveLedgerLease(LiveLedgers.LiveLedger ledger, Action<LiveLedgers.LiveLedger> release)
-    {
-        this.ledger = ledger;
-        this.release = release;
-        ledger.Changed += OnChanged;
-    }
-
-    /// <summary>Raised, on a thread of the ledger's, when the view or the problem changes.</summary>
-    public event Action? Changed;
-
-    /// <summary>The person's accounts as they are now; null if they belong to no tenant.</summary>
-    public LedgerView? View => ledger.View;
-
-    /// <summary>Why the view stopped updating, if it did.</summary>
-    public string? Problem => ledger.Problem;
-
-    /// <summary>What a new portfolio needs from each of the person's households.</summary>
-    public IReadOnlyList<NewPortfolioContext> NewPortfolioContexts() => ledger.NewPortfolioContexts();
-
-    /// <summary>The raw market history of some tickers, as the person; see <see cref="LiveLedgers.LiveLedger.GetMarketHistoryAsync"/>.</summary>
-    public Task<MarketHistoryAnswer> GetMarketHistoryAsync(Guid tenantId, IReadOnlyList<string> tickers, CancellationToken cancellationToken) => ledger.GetMarketHistoryAsync(tenantId, tickers, cancellationToken);
-
-    /// <summary>Writes a new portfolio as the person; see <see cref="LiveLedgers.LiveLedger.CreatePortfolioAsync"/>.</summary>
-    public Task<Guid> CreatePortfolioAsync(NewPortfolioPlan plan, CancellationToken cancellationToken) => ledger.CreatePortfolioAsync(plan, cancellationToken);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.NewPortfolioContextOf"/>
-    public NewPortfolioContext? NewPortfolioContextOf(Guid nodeId) => ledger.NewPortfolioContextOf(nodeId);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.CreateAccountAsync"/>
-    public Task<Guid> CreateAccountAsync(NewAccountPlan plan, CancellationToken cancellationToken) => ledger.CreateAccountAsync(plan, cancellationToken);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.HoldingsEditContextOf"/>
-    public HoldingsEditContext? HoldingsEditContextOf(Guid accountId) => ledger.HoldingsEditContextOf(accountId);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.EditHoldingsAsync"/>
-    public Task EditHoldingsAsync(HoldingsEditPlan plan, CancellationToken cancellationToken) => ledger.EditHoldingsAsync(plan, cancellationToken);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetBaseCurrencyAsync"/>
-    public Task SetBaseCurrencyAsync(Guid portfolioId, string currency, CancellationToken cancellationToken) => ledger.SetBaseCurrencyAsync(portfolioId, currency, cancellationToken);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetRestrictedAsync"/>
-    public Task SetRestrictedAsync(Guid portfolioId, string scheme, string code, bool restricted, CancellationToken cancellationToken) =>
-        ledger.SetRestrictedAsync(portfolioId, scheme, code, restricted, cancellationToken);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.CloseAsync"/>
-    public Task CloseAsync(Guid nodeId, CancellationToken cancellationToken) => ledger.CloseAsync(nodeId, cancellationToken);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.ListedSecuritiesAsync"/>
-    public Task<IReadOnlyList<SecurityChoice>> ListedSecuritiesAsync(Guid portfolioId, string? query, IReadOnlyList<string>? codes, string currency, CancellationToken cancellationToken) =>
-        ledger.ListedSecuritiesAsync(portfolioId, query, codes, currency, cancellationToken);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetFavoriteAsync"/>
-    public Task SetFavoriteAsync(Guid nodeId, bool starred, CancellationToken cancellationToken) => ledger.SetFavoriteAsync(nodeId, starred, cancellationToken);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.CreateChartAsync"/>
-    public Task<Guid> CreateChartAsync(NewChartPlan plan, CancellationToken cancellationToken) => ledger.CreateChartAsync(plan, cancellationToken);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetChartMembersAsync"/>
-    public Task SetChartMembersAsync(Guid chartId, IReadOnlyList<Guid> memberIds, CancellationToken cancellationToken) => ledger.SetChartMembersAsync(chartId, memberIds, cancellationToken);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetFavoriteOrderAsync"/>
-    public Task SetFavoriteOrderAsync(IReadOnlyList<Guid> nodeIds, CancellationToken cancellationToken) => ledger.SetFavoriteOrderAsync(nodeIds, cancellationToken);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetChartPeriodAsync"/>
-    public Task SetChartPeriodAsync(Guid chartId, ChartPeriod period, CancellationToken cancellationToken) => ledger.SetChartPeriodAsync(chartId, period, cancellationToken);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.CommitModelAsync"/>
-    public Task CommitModelAsync(Guid portfolioId, IReadOnlyList<SecurityChoice> added, IReadOnlyCollection<string> removed, CancellationToken cancellationToken) =>
-        ledger.CommitModelAsync(portfolioId, added, removed, cancellationToken);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.SecurityChoicesOf"/>
-    public IReadOnlyList<SecurityChoice> SecurityChoicesOf(Guid portfolioId, string currency) => ledger.SecurityChoicesOf(portfolioId, currency);
-
-    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetPrimaryAccountAsync"/>
-    public Task SetPrimaryAccountAsync(Guid portfolioId, Guid? accountId, CancellationToken cancellationToken) => ledger.SetPrimaryAccountAsync(portfolioId, accountId, cancellationToken);
-
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref disposed, 1) == 0)
-        {
-            ledger.Changed -= OnChanged;
-            release(ledger);
-        }
-    }
-
-    private void OnChanged() => Changed?.Invoke();
-}
-
-/// <summary>A security on the ledger's US list, as it answers.</summary>
-public sealed record ListedSecurityAnswer(string Code, string Name, string AssetType, string Exchange, string Currency);

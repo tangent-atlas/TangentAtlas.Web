@@ -3,18 +3,20 @@
 @layout TangentAtlas.Web.Components.Layout.AppLayout
 @inherits LedgerPage
 @using AtlasLedger.Model
+@inject MarketReturns Returns
 @* One portfolio, as the workspace (founder, November 27).  On the left, Members (its portfolios and accounts, laid out as
-   on the dashboard; "+ New" adds either in it), then "Managed as": its model, and Commit Changes.  On the right, the search
-   and a tile for each asset class it holds, cash first, each with its own view (icons, list, details) and sort.  A search
-   result is added to its own class's tile (with Add or Enter).  A holding's only actions, while the personal index is
-   built (founder, November 28), are in its ⋯ menu: Restrict, or Unrestrict, one or the other; no removing, no dragging.
-   An icon shows the ticker and its weight; its value is in Details (and on hover).
-   Changes are held on the page and counted on Commit Changes, which saves them as the model's lines (model-lines-design.md):
-   a security added is in the model with no weight, held as it is; a holding removed has a weight of zero, sold at the next
-   rebalance.  Only the portfolio's own model of fixed weights takes them (a parent's is changed on its page; a personal
-   index's companies come from its ranking).  First, its
-   card (founder, November 27): its name, its value to the penny and its figures, as on the dashboard; no bar and no
-   history, since the tiles below give its holdings in full.  Its base currency and primary account are in "Managed as".  Every value is in its base currency; a price in its security's own. *@
+   on the dashboard; "+ New" adds either in it), then "Managed as" (founder, November 29): how it is managed, one of three
+   modes (Manual, Target weights, Personal index; or as the portfolio above it, when one has a mode), each with its own
+   settings, and Commit Changes.  Target weights alone takes holdings by hand, so its search ("Add a holding") is there; a
+   personal index's companies come from its ranking, and in Manual the person makes the trades.  On the right, the
+   portfolio's card (its name, its value to the penny and its figures; no bar and no history, since the tiles below give its
+   holdings in full), with its ⋯ (Settings, which opens MemberSettings; Delete); then a tile for each asset class
+   it holds, cash first, each with its own view (icons, list, details) and sort.  A holding's ⋯ menu: Restrict or
+   Unrestrict, one or the other; and Remove, in target weights.
+   Changes are held on the page and counted on Commit Changes, which saves them: a new mode as a model of the portfolio's
+   own (implicit: no model names until there is a library to choose from), the holdings added and removed as its lines
+   (model-lines-design.md): a security added is in the model with no weight, held as it is; a holding removed has a
+   weight of zero, sold at the next rebalance.  Every value is in its base currency; a price in its security's own. *@
 <PageTitle>@(Portfolio?.Name ?? "Portfolio") · Tangent Atlas</PageTitle>
 <SectionContent SectionName="app-title"><Breadcrumb Trail="LedgerProjection.TrailTo(Ledger, PortfolioId)" Current="@(Portfolio?.Name ?? "Portfolio")" /></SectionContent>
 
@@ -29,44 +31,43 @@
 
             <section class="ta-card ta-managed" aria-labelledby="managed-heading">
                 <h2 id="managed-heading" class="ta-card-title">Managed as</h2>
-                <select class="ta-input" aria-label="Managed as" disabled title="Changing how it is managed comes with Commit Changes">
-                    @foreach (var choice in ManagedChoices)
+                @{ var parent = LedgerProjection.ParentManaging(Ledger, PortfolioId); var chosen = Chosen; }
+                <select class="ta-input" aria-label="Managed as" @onchange="ChooseMode" disabled="@(saving || !RendererInfo.IsInteractive)">
+                    @if (parent is not null)
                     {
-                        <option selected="@(choice == ManagedAs(held.Model))">@choice</option>
+                        <option value="@ManagedAs.AsParent" selected="@(chosen == ManagedAs.AsParent)">@Management.Label(ManagedAs.AsParent, parent)</option>
+                    }
+                    @foreach (var mode in Management.Modes)
+                    {
+                        <option value="@mode" selected="@(chosen == mode)" disabled="@(mode == ManagedAs.Manual && parent is not null)">@Management.Label(mode)</option>
                     }
                 </select>
-                @if (held.Model is { } model)
+                @* The thermostat's dials (founder, December 1): Companies (a personal index's) and the volatility target, each
+                   change shown at once in the card's Five Year History and, for the companies, in the tiles. *@
+                @if (chosen is ManagedAs.TargetWeights or ManagedAs.PersonalIndex)
                 {
-                    <dl class="ta-managed-settings">
-                        <div><dt>Model</dt><dd>@model.Name@(model.IsInherited ? " (from the portfolio it is in)" : "")</dd></div>
-                        @if (model.Companies is { } companies)
+                    <div class="ta-dials">
+                        @if (chosen == ManagedAs.PersonalIndex)
                         {
-                            <div><dt>Companies</dt><dd>@companies</dd></div>
+                            <Dial Label="Companies" Unit="companies" Value="Companies" ValueChanged="SetCompanies" Scale="CompaniesScale" Marks="CompaniesMarks"
+                                  Disabled="@(saving || !RendererInfo.IsInteractive)" />
                         }
-                        <div><dt>Cash</dt><dd>@CashRuleText(model)</dd></div>
-                        <div><dt>Restricted list</dt><dd>@if (held.Restricted.Count == 0)
-                        {
-                            <span>None</span>
-                        }
-                        else
-                        {
-                            <span>@string.Join(", ", held.Restricted)</span>
-                        }</dd></div>
-                    </dl>
+                        <Dial Label="Volatility target" Unit="volatility" Value="RiskPercent" ValueChanged="SetRisk" Scale="RiskScale" Marks="RiskMarks"
+                              Format="RiskText" Disabled="@(saving || !RendererInfo.IsInteractive)" />
+                    </div>
+                    @if (chosen == ManagedAs.PersonalIndex)
+                    {
+                        <p class="ta-caption">@IndexCaption</p>
+                    }
                 }
-                else
-                {
-                    <p class="ta-card-sub">No model: tracked, not managed.</p>
-                }
-                <CurrencyChoice Label="Base currency" Choices="held.Choices" Value="@held.BaseCurrency" Changed="SetBaseCurrencyAsync" Disabled="saving" />
                 @* Two tradable accounts hold the same currency: the primary trades it, the other is counted (model-rules.md). *@
-                @if (held.PrimaryChoices is { Count: > 0 } choices)
+                @if (chosen != ManagedAs.Manual && held.PrimaryChoices is { Count: > 0 } primaries)
                 {
                     <label class="ta-currency-choice ta-primary-choice">
                         <span>Primary brokerage account</span>
                         <select class="ta-input" value="@(held.PrimaryAccountId?.ToString() ?? "")" @onchange="SetPrimaryAccountAsync" disabled="@(saving || !RendererInfo.IsInteractive)" aria-label="Primary brokerage account">
                             <option value="">None: choose one</option>
-                            @foreach (var choice in choices)
+                            @foreach (var choice in primaries)
                             {
                                 <option value="@choice.AccountId">@choice.Name@(choice.Number is { } number ? $" {number}" : "")</option>
                             }
@@ -74,13 +75,17 @@
                     </label>
                     <p class="ta-caption">When more than one of these accounts holds the same currency, the primary trades it; the others are counted toward the model, never traded.</p>
                 }
-                @{ var cannot = ModelChanges.Problem(held.Model); }
+                @if (Management.TakesLines(chosen))
+                {
+                    @Search(held)
+                }
+                @{ var cannot = CommitProblem(held, parent); }
                 <button type="button" class="ta-btn ta-btn-primary ta-commit" disabled="@(Changes == 0 || cannot is not null || saving || !RendererInfo.IsInteractive)"
-                        title="@(cannot ?? (Changes == 0 ? "Add or remove a holding first" : "Save the changes to the model"))" @onclick="CommitAsync">@(committing ? "Committing…" : Changes == 0 ? "Commit Changes" : $"Commit Changes ({Changes})")</button>
+                        title="@(cannot ?? (Changes == 0 ? "Change how it's managed, or add or remove a holding, first" : "Save the changes"))" @onclick="CommitAsync">@(committing ? "Committing…" : Changes == 0 ? "Commit Changes" : $"Commit Changes ({Changes})")</button>
                 @if (Changes > 0)
                 {
                     <p class="ta-caption">
-                        @(cannot ?? "Added: in the model with no weight, held as it is. Removed: sold at the next rebalance.")
+                        @(cannot ?? PendingText(held, parent))
                         <button type="button" class="ta-link-btn" @onclick="Discard">Discard changes</button>
                     </p>
                 }
@@ -116,67 +121,16 @@
     else
     {
         <h1 class="ta-visually-hidden">@portfolio.Name</h1>
-        var groups = Workspace.Groups(portfolio, added, removed, names, classes);
-        var found = Found;
-        var active = Math.Clamp(activeIndex, 0, Math.Max(0, found.Count - 1));
+        var groups = WithIndex(portfolio, Workspace.Groups(portfolio, added, removed, names, classes));
 
         <section class="ta-card ta-portfolio-card" aria-label="@($"{portfolio.Name}: its figures")">
-            <PortfolioCard Portfolio="portfolio" ShowBar="false" Places="2" />
-        </section>
-
-        <section class="ta-card ta-search" aria-labelledby="search-label">
-            <label id="search-label" for="security-search" class="ta-caption">Add a holding</label>
-            <input id="security-search" class="ta-input" type="search" role="combobox" autocomplete="off"
-                   aria-expanded="@(found.Count > 0 ? "true" : "false")" aria-controls="security-matches"
-                   aria-activedescendant="@(found.Count > 0 ? $"match-{active}" : null)"
-                   placeholder="Ticker, company, or kind: Apple, NVDA, fund…"
-                   value="@query" @oninput="OnQuery" @onkeydown="OnKey" disabled="@(!RendererInfo.IsInteractive)" />
-            @if (found.Count > 0)
-            {
-                <ul id="security-matches" class="ta-search-results" role="listbox" aria-label="Matches">
-                    @for (var index = 0; index < found.Count; index++)
-                    {
-                        var choice = found[index];
-                        var inModel = IsInPortfolio(portfolio, choice);
-                        var position = index;
-                        <li @key="Workspace.KeyOf(choice.Symbol, choice.Currency)" id="@($"match-{position}")" role="option" aria-selected="@(position == active ? "true" : "false")"
-                            class="ta-search-result@(position == active ? " ta-search-active" : "")">
-                            <Picture Kind="@(choice.Class == AssetClass.Cash ? PictureKind.Currency : PictureKind.Ticker)" Code="@choice.Symbol" />
-                            <span class="ta-search-ticker">@(choice.Class == AssetClass.Cash ? Currencies.Symbol(choice.Currency) : choice.Symbol)</span>
-                            <span class="ta-search-name">@choice.Name<span>@AssetClasses.Singular(choice.Class)@(choice.Description is { } exchange ? $" · {exchange}" : choice.Size > 0m ? " · in your household" : "")</span></span>
-                            @if (IsRestricted(portfolio, choice))
-                            {
-                                <span class="ta-search-added">Restricted</span>
-                            }
-                            else
-                            {
-                                @if (inModel)
-                                {
-                                    <span class="ta-search-added">Added</span>
-                                }
-                                else
-                                {
-                                    <button type="button" class="ta-btn ta-btn-small ta-btn-outline" aria-label="@($"Add {choice.Symbol}")" @onclick="() => Add(choice)">Add</button>
-                                }
-                                @if (choice.Class != AssetClass.Cash)
-                                {
-                                    <ItemMenu Label="@($"Actions for {choice.Symbol}")" Class="ta-item-menu-margin">
-                                        <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => RestrictAsync(choice.Symbol, choice.Class)"><Icon Name="restrict" />Restrict</button>
-                                    </ItemMenu>
-                                }
-                            }
-                        </li>
-                    }
-                </ul>
-            }
-            else if (query.Trim().Length > 0 && !searching)
-            {
-                <p class="ta-card-sub">No matches.</p>
-            }
-            @if (searchProblem is not null)
-            {
-                <p class="ta-caption">@searchProblem</p>
-            }
+            <PortfolioCard Portfolio="portfolio" ShowBar="false" Places="2" History="History(portfolio)" HistoryChanged="@(RiskChanged || CompaniesChanged || ModeChanged)">
+                <Tools>
+                    @{ var inside = portfolio.Portfolios.Count + portfolio.Accounts.Count + (portfolio.Charts?.Count ?? 0); }
+                    <MemberMenu Name="@portfolio.Name" SettingsHref="@($"portfolios/{portfolio.PortfolioId}/settings")" Busy="@(saving || !RendererInfo.IsInteractive)" OnDelete="DeleteSelfAsync"
+                                Problem="@(inside > 0 ? $"It has {inside} member{(inside == 1 ? "" : "s")} in it: move or delete {(inside == 1 ? "it" : "them")} first." : null)" />
+                </Tools>
+            </PortfolioCard>
         </section>
 
         @foreach (var group in groups)
@@ -184,7 +138,10 @@
             var assetClass = group.Class;
             var view = views.GetValueOrDefault(assetClass, TileView.Icons);
             var (sort, descending) = sorts.GetValueOrDefault(assetClass, (TileSort.Value, true));
-            var lines = Workspace.Sort(group.Lines, sort, descending);
+            // A personal index's stocks by value or weight stay in its order (the ranking's, largest first), as the dial sets them.
+            var lines = indexStocks && assetClass == AssetClass.Stocks && sort is TileSort.Value or TileSort.Weight
+                ? (descending ? group.Lines : [.. group.Lines.Reverse()])
+                : Workspace.Sort(group.Lines, sort, descending);
             var label = AssetClasses.Label(assetClass);
             <section @key="assetClass" class="ta-card ta-class-tile" aria-label="@label">
                 <div class="ta-class-head">
@@ -210,15 +167,24 @@
                     </span>
                 </div>
 
+                <div class="ta-class-scroll">
                 @if (view == TileView.Icons)
                 {
                     <div class="ta-tiles-grid ta-class-icons">
                         @foreach (var line in lines)
                         {
-                            <div @key="line.Key" class="@TileClass(line)">
+                            <div @key="line.Key" class="@TileClass(line)" title="@RestrictedText(line)">
                                 <Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" />
                                 <div class="ta-holding-symbol">@(line.IsCash ? line.Name : line.Symbol)</div>
-                                <div class="ta-holding-shares">@WeightText(line)</div>
+                                <div class="ta-holding-shares">@TileText(line)</div>
+                                @if (line.IsRestricted)
+                                {
+                                    @* The restricted list on the tiles themselves (founder, December 1): the universal "do not" sign over
+                                       the whole tile, in charcoal (red is the site's errors; a restriction is the person's own rule), the
+                                       tile faded beneath it.  Its words are for screen readers. *@
+                                    <svg class="ta-restricted-sign" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="40" /><line x1="22" y1="22" x2="78" y2="78" /></svg>
+                                    <span class="ta-visually-hidden">@RestrictedText(line)</span>
+                                }
                                 @LineActions(line, "ta-item-menu-corner")
                             </div>
                         }
@@ -232,7 +198,7 @@
                             <li @key="line.Key" class="@((line.IsAdded ? "ta-line-added " : "") + (line.IsRestricted ? "ta-line-restricted" : ""))">
                                 <Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" />
                                 <span class="ta-class-list-symbol">@(line.IsCash ? line.Name : line.Symbol)</span>
-                                <span class="ta-muted">@WeightText(line)</span>
+                                <span class="ta-muted">@ListText(line)</span>
                                 @LineActions(line, "ta-item-menu-hover")
                             </li>
                         }
@@ -245,10 +211,10 @@
                             <tr>
                                 <th scope="col" aria-sort="@AriaSort(assetClass, TileSort.Ticker)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(assetClass, TileSort.Ticker)">Holding@(Mark(assetClass, TileSort.Ticker))</button></th>
                                 <th scope="col" aria-sort="@AriaSort(assetClass, TileSort.Shares)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(assetClass, TileSort.Shares)">Shares@(Mark(assetClass, TileSort.Shares))</button></th>
-                                <th scope="col">Price</th>
+                                <th scope="col"><span class="ta-sort-btn">Price</span></th>
                                 <th scope="col" aria-sort="@AriaSort(assetClass, TileSort.Value)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(assetClass, TileSort.Value)">Value@(Mark(assetClass, TileSort.Value))</button></th>
-                                <th scope="col" aria-sort="@AriaSort(assetClass, TileSort.Weight)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(assetClass, TileSort.Weight)">Weight@(Mark(assetClass, TileSort.Weight))</button></th>
-                                <th scope="col">Target</th>
+                                <th scope="col" aria-sort="@AriaSort(assetClass, TileSort.Weight)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(assetClass, TileSort.Weight)">Current weight@(Mark(assetClass, TileSort.Weight))</button></th>
+                                <th scope="col"><span class="ta-sort-btn">Target weight</span></th>
                                 <th scope="col"><span class="ta-visually-hidden">Actions</span></th>
                             </tr>
                         </thead>
@@ -258,9 +224,9 @@
                                 <tr @key="line.Key" class="@((line.IsAdded ? "ta-line-added " : "") + (line.IsRestricted ? "ta-line-restricted" : ""))">
                                     <th scope="row"><span class="ta-details-name"><Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" /><span>@(line.IsCash ? line.Name : $"{line.Symbol} ")<span class="ta-muted">@(line.IsCash ? "" : line.Name)</span></span></span></th>
                                     <td>@(line.IsCash ? "" : line.Quantity.ToString("N0", English))</td>
-                                    <td>@(line.IsCash || line.Price is null ? "" : Money(line.Price, line.Currency, 2))</td>
-                                    <td>@Money(line.Value, portfolio.Currency, 2)</td>
-                                    <td>@(line.IsAdded || line.IsRestricted ? "" : Percent(line.Weight))</td>
+                                    <td>@(line.IsCash || PriceOf(line) is not { } price ? "" : Money(price, line.Currency, 2))</td>
+                                    <td>@Money(line.Value ?? 0m, portfolio.Currency, 2)</td>
+                                    <td>@((line.Weight ?? 0m).ToString("P1", English))</td>
                                     <td>@TargetText(line)</td>
                                     <td class="ta-details-actions">@LineActions(line, "ta-item-menu-margin")</td>
                                 </tr>
@@ -268,6 +234,7 @@
                         </tbody>
                     </table>
                 }
+                </div>
             </section>
         }
 
@@ -288,8 +255,6 @@
 }
 
 @code {
-    private static readonly string[] ManagedChoices = ["Personal index", "Fixed percents", "Manual"];
-
     [Parameter] public Guid PortfolioId { get; set; }
 
     private PortfolioView? Portfolio => LedgerProjection.FindPortfolio(Ledger, PortfolioId);
@@ -317,8 +282,8 @@
     /// <summary>What is being dragged: a search result (to add) or a holding (to remove).</summary>
     private sealed record Dragged(string Symbol, AssetClass Class, SecurityChoice? Choice, WorkspaceLine? Line);
 
-    /// <summary>The changes held on the page: each security added, each holding removed.</summary>
-    private int Changes => added.Count + removed.Count;
+    /// <summary>The changes held on the page: a new mode, a personal index's companies, each security added, each holding removed.</summary>
+    private int Changes => (ModeChanged ? 1 : 0) + (CompaniesChanged ? 1 : 0) + (RiskChanged ? 1 : 0) + added.Count + removed.Count;
 
     /// <summary>What the search looks through: the household's securities in the portfolio's currency, read once.</summary>
     private IReadOnlyList<SecurityChoice> Choices
@@ -349,25 +314,333 @@
         }
     }
 
-    private static string ManagedAs(ModelView? model) => model switch
-    {
-        null => "Manual",
-        { Kind: ModelKind.ConstantWeightIndex or ModelKind.IndexWeightIndex } => "Personal index",
-        _ => "Fixed percents",
-    };
+    /// <summary>The mode chosen on the page and not yet committed; null while it is the mode the portfolio is in.</summary>
+    private ManagedAs? chosenMode;
 
-    private static string CashRuleText(ModelView model) => model.CashRule switch
+    /// <summary>A personal index's companies, as typed on the page and not yet committed.</summary>
+    private int? chosenCompanies;
+
+    /// <summary>The mode the portfolio is in now.</summary>
+    private ManagedAs Current => Management.Of(Portfolio?.Model);
+
+    /// <summary>The mode "Managed as" shows: the one chosen on the page, or the one it is in.</summary>
+    private ManagedAs Chosen => chosenMode ?? Current;
+
+    /// <summary>
+    /// A personal index's companies: as turned on the page, as its model has them, or (choosing it for the first time) as
+    /// many companies as the portfolio holds now (founder, December 1: the dial reflects the companies in the model).
+    /// </summary>
+    private int Companies => chosenCompanies ?? (Current == ManagedAs.PersonalIndex ? Portfolio?.Model?.Companies : null) ?? HeldCompanies;
+
+    private int HeldCompanies => Portfolio is { } portfolio
+        ? Workspace.Groups(portfolio, [], new HashSet<string>(StringComparer.Ordinal), names, classes).Where(group => group.Class == AssetClass.Stocks).SelectMany(group => group.Lines).Count(line => !line.IsRestricted)
+        : 0;
+
+    private bool ModeChanged => Chosen != Current;
+
+    private bool CompaniesChanged => Chosen == ManagedAs.PersonalIndex && Current == ManagedAs.PersonalIndex && Companies != Portfolio?.Model?.Companies;
+
+    /// <summary>A mode chosen: what was added and removed on the page goes when the mode doesn't take holdings by hand.</summary>
+    private void ChooseMode(ChangeEventArgs change)
     {
-        CashRule.VolatilityTarget => $"What a {WholePercent(model.VolatilityTarget)} volatility target leaves",
-        CashRule.FixedAmount => "A fixed amount",
-        _ => "What the weights leave",
-    };
+        if (!Enum.TryParse<ManagedAs>(change.Value as string, out var mode))
+        {
+            return;
+        }
+
+        chosenMode = mode == Current ? null : mode;
+        commitProblem = null;
+        if (!Management.TakesLines(Chosen))
+        {
+            added.Clear();
+            removed.Clear();
+            undo = null;
+            query = "";
+        }
+    }
+
+    /// <summary>
+    /// The Companies dial: 0 to 100 on a straight scale (founder, December 2: the sweet spot is 10 to 50, which a logarithmic
+    /// scale squeezed; replaces the logarithmic scale of December 1), marked every 20 companies: six marks 60 degrees apart,
+    /// as the volatility dial's are (founder, December 2: marks that arrange evenly round the dial; replaces the Joe tiers).
+    /// </summary>
+    private static readonly DialScale CompaniesScale = new(0m, 100m, 1m);
+
+    private static readonly IReadOnlyList<decimal> CompaniesMarks = [0m, 20m, 40m, 60m, 80m, 100m];
+
+    /// <summary>The volatility dial, in whole percents: 5% to 30%, and fully left (4) is off, fully invested.</summary>
+    private static readonly DialScale RiskScale = new(Off, 30m, 1m);
+
+    private static readonly IReadOnlyList<decimal> RiskMarks = [Off, 10m, 15m, 20m, 25m, 30m];
+
+    private const decimal Off = 4m;
+
+    /// <summary>The volatility dial's setting as turned on the page and not yet committed (whole percents; Off for none).</summary>
+    private decimal? chosenRisk;
+
+    /// <summary>The setting the portfolio's model has now, on the dial's scale.</summary>
+    private decimal CurrentRisk => Portfolio?.Model is { CashRule: CashRule.VolatilityTarget, VolatilityTarget: { } target }
+        ? RiskScale.Snap(Math.Round(target * 100m, 0, MidpointRounding.AwayFromZero))
+        : Off;
+
+    private decimal RiskPercent => chosenRisk ?? CurrentRisk;
+
+    private bool RiskChanged => Chosen is ManagedAs.TargetWeights or ManagedAs.PersonalIndex && RiskPercent != CurrentRisk;
+
+    /// <summary>The volatility target the dial says, as a fraction a year; null for fully invested.</summary>
+    private decimal? RiskTarget => RiskPercent <= Off ? null : RiskPercent / 100m;
+
+    private static string RiskText(decimal percent) => percent <= Off ? "Off" : $"{percent.ToString("0", English)}%";
+
+    private void SetCompanies(decimal companies)
+    {
+        chosenCompanies = (int)companies;
+        commitProblem = null;
+        _ = LoadIndexReturnsAsync();
+    }
+
+    private void SetRisk(decimal percent)
+    {
+        chosenRisk = percent == CurrentRisk ? null : percent;
+        commitProblem = null;
+    }
+
+    /// <summary>The returns the Five Year History is worked out from, loaded once the page is interactive.</summary>
+    private PreviewData? historyData;
+    private string? historyFor;
+    private (string Key, IReadOnlyList<CardFigure> Figures)? historyMemo;
+
+    /// <summary>
+    /// What the dials' settings would have done over the last five years: target weights from the model's own weights; a
+    /// personal index needs its rankings (H.3), so dashes until they are stored.
+    /// </summary>
+    private IReadOnlyList<CardFigure> History(PortfolioView portfolio)
+    {
+        if (Chosen == ManagedAs.PersonalIndex)
+        {
+            return IndexHistory(portfolio);
+        }
+
+        if (Chosen != ManagedAs.TargetWeights || historyData is null)
+        {
+            return FiveYearHistory.Empty;
+        }
+
+        var mix = Mix(portfolio);
+        var key = $"{string.Join(',', mix.Select(item => $"{item.Ticker}:{item.Percent}"))}@{RiskTarget}";
+        if (historyMemo is { } memo && memo.Key == key)
+        {
+            return memo.Figures;
+        }
+
+        var figures = FiveYearHistory.Figures(FiveYearHistory.Run(historyData, mix, RiskTarget));
+        historyMemo = (key, figures);
+        return figures;
+    }
+
+    /// <summary>The model's weighted lines, less what is removed on the page; cash and lines with no weight left out.</summary>
+    private IReadOnlyList<(string Ticker, decimal Percent)> Mix(PortfolioView portfolio) =>
+    [
+        .. (portfolio.Model?.Lines ?? [])
+            .Where(line => line.Class != AssetClass.Cash && line.Fraction is > 0m && !removed.Contains(Workspace.KeyOf(line.Symbol, line.SecurityCurrency)))
+            .Select(line => (NewPortfolios.Normalize(line.Symbol), line.Fraction!.Value)),
+    ];
+
+    /// <summary>The ledger's kept rankings (loaded once the page is interactive and a personal index is shown).</summary>
+    private MarketRankingsAnswer? rankings;
+    private bool rankingsAsked;
+
+    /// <summary>The returns of every company the dial's setting holds in the five years, as loaded so far.</summary>
+    private PreviewData? indexData;
+    private readonly HashSet<string> indexTickers = new(StringComparer.Ordinal);
+    private bool loadingIndex;
+    private (string Key, IReadOnlyList<CardFigure> Figures)? indexMemo;
+
+    /// <summary>Whether the stocks are a personal index's, drawn from the ranking by the dial.</summary>
+    private bool indexStocks;
+
+    private MarketRankingAnswer? LatestRanking => rankings is { } kept ? PersonalIndex.LatestOn(kept.Rankings, DateOnly.FromDateTime(DateTime.Today)) : null;
+
+    private string IndexCaption => LatestRanking is { } ranking
+        ? $"The largest US companies by market capitalization, ranked {ranking.RankingDay.ToString("MMMM d, yyyy", English)}."
+        : rankings is null ? "The largest US companies by market capitalization." : "No rankings have been kept yet.";
+
+    private static IReadOnlySet<string> RestrictedTickers(PortfolioView portfolio) =>
+        (portfolio.Restrictions ?? []).Where(restriction => restriction.Scheme == SymbolScheme.Ticker).Select(restriction => NewPortfolios.Normalize(restriction.Code)).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The stocks a personal index's dial sets (founder, December 1: "the stock holdings window should at all times reflect
+    /// the setting on this thermostat dial"): the ranking's first N companies not restricted, by full market value, each at
+    /// its weight; one not held yet is added; a restricted one passed over keeps its place under its sign; a stock held that
+    /// the setting leaves out is sold.  None held and none set: no stocks card.
+    /// </summary>
+    private IReadOnlyList<WorkspaceGroup> WithIndex(PortfolioView portfolio, IReadOnlyList<WorkspaceGroup> groups)
+    {
+        indexStocks = Chosen == ManagedAs.PersonalIndex && LatestRanking is not null;
+        return indexStocks ? PersonalIndexTiles.Groups(portfolio, groups, LatestRanking!, Companies) : groups;
+    }
+
+    /// <summary>A personal index's Five Year History: from the rankings of each quarter (dashes until they reach back five years).</summary>
+    private IReadOnlyList<CardFigure> IndexHistory(PortfolioView portfolio)
+    {
+        if (rankings is null || indexData is null)
+        {
+            return FiveYearHistory.Empty;
+        }
+
+        var restricted = RestrictedTickers(portfolio);
+        var key = $"{Companies}|{string.Join(',', restricted.Order(StringComparer.Ordinal))}|{RiskTarget}|{indexData.Tickers.Count}";
+        if (indexMemo is { } memo && memo.Key == key)
+        {
+            return memo.Figures;
+        }
+
+        var figures = FiveYearHistory.Figures(PersonalIndexHistory.Run(rankings.Rankings, indexData, Companies, restricted, RiskTarget));
+        indexMemo = (key, figures);
+        return figures;
+    }
+
+    private async Task LoadRankingsAsync()
+    {
+        if (rankingsAsked || Lease is null || Ledger?.TenantIds is not { Count: > 0 } tenants || Chosen != ManagedAs.PersonalIndex)
+        {
+            return;
+        }
+
+        rankingsAsked = true;
+        try
+        {
+            rankings = await Lease.GetRankingsAsync(tenants[0], CancellationToken.None);
+            StateHasChanged();
+            await LoadIndexReturnsAsync();
+        }
+        catch (Exception exception) when (exception is LedgerUnavailableException or HttpRequestException or TaskCanceledException)
+        {
+            rankingsAsked = false;   // asked again on the next render
+        }
+    }
+
+    /// <summary>Loads the returns of any company the dial's setting holds in the five years that isn't loaded yet.</summary>
+    private async Task LoadIndexReturnsAsync()
+    {
+        while (!loadingIndex && rankings is { } kept && Portfolio is { } portfolio && Lease is { } lease && Ledger?.TenantIds is { Count: > 0 } tenants)
+        {
+            var needed = PersonalIndexHistory.Tickers(kept.Rankings, Companies, RestrictedTickers(portfolio), DateOnly.FromDateTime(DateTime.Today).AddYears(-MarketReturns.Years));
+            if (needed.Count == 0 || needed.All(indexTickers.Contains))
+            {
+                return;
+            }
+
+            loadingIndex = true;
+            try
+            {
+                indexTickers.UnionWith(needed);
+                indexData = await Returns.GetAsync((names, token) => lease.GetMarketHistoryAsync(tenants[0], names, token), [.. indexTickers], CancellationToken.None);
+                indexMemo = null;
+                StateHasChanged();
+            }
+            catch (Exception exception) when (exception is LedgerUnavailableException or HttpRequestException or TaskCanceledException)
+            {
+                indexTickers.ExceptWith(needed);
+                return;
+            }
+            finally
+            {
+                loadingIndex = false;
+            }
+        }
+    }
+
+    private async Task LoadHistoryAsync(PortfolioView portfolio)
+    {
+        var tickers = Mix(portfolio).Select(item => item.Ticker).ToArray();
+        var wanted = string.Join(',', tickers);
+        if (Lease is null || tickers.Length == 0 || historyFor == wanted || Ledger?.TenantIds is not { Count: > 0 } tenants)
+        {
+            return;
+        }
+
+        historyFor = wanted;
+        try
+        {
+            historyData = await Returns.GetAsync((names, token) => Lease.GetMarketHistoryAsync(tenants[0], names, token), tickers, CancellationToken.None);
+            historyMemo = null;
+            StateHasChanged();
+        }
+        catch (Exception exception) when (exception is LedgerUnavailableException or HttpRequestException or TaskCanceledException)
+        {
+            historyFor = null;   // dashes until it can be had
+        }
+    }
+
+    /// <summary>Why Commit Changes can't save what is on the page; null when it can.</summary>
+    private string? CommitProblem(PortfolioView portfolio, string? parent) =>
+        ModeChanged || CompaniesChanged || RiskChanged
+            ? Management.Problem(Plan, parent)
+            : added.Count + removed.Count > 0 ? ModelChanges.Problem(portfolio.Model) : null;
+
+    /// <summary>What committing does, in a line.</summary>
+    /// <summary>What Commit Changes saves of "Managed as": the mode, a personal index's companies, the risk dial if turned.</summary>
+    private ManagementPlan Plan => new(Chosen, Chosen == ManagedAs.PersonalIndex ? Companies : null, RiskChanged ? new RiskChange(RiskTarget) : null);
+
+    private string PendingText(PortfolioView portfolio, string? parent) => !ModeChanged
+        ? string.Join(' ', new[]
+        {
+            CompaniesChanged ? $"Companies {portfolio.Model?.Companies?.ToString("N0", English)} → {Companies.ToString("N0", English)}." : null,
+            RiskChanged ? $"Volatility target {RiskText(CurrentRisk)} → {RiskText(RiskPercent)}." : null,
+            added.Count + removed.Count > 0 ? "Added: in the model with no weight, held as it is. Removed: sold at the next rebalance." : null,
+        }.Where(text => text is not null))
+        : Chosen switch
+        {
+            ManagedAs.Manual => "Nothing is traded: you make every trade.",
+            ManagedAs.TargetWeights => "What it holds is kept as it is until you give it weights.",
+            ManagedAs.PersonalIndex => "A personal index doesn't trade yet: until it does, it holds what it holds.",
+            _ => $"Managed as {parent} is.",
+        };
 
     private static string WholePercent(decimal? value) => value is { } number ? Math.Round(number * 100m, 0, MidpointRounding.AwayFromZero).ToString("0", English) + "%" : "—";
 
+    /// <summary>
+    /// A tile's line: its weight, restricted or not (the sign says it is restricted); in a personal index, the weight the
+    /// dial sets ("Adds · 4.1%" for one not held yet, "Sells" for one it leaves out).
+    /// </summary>
+    private string TileText(WorkspaceLine line) =>
+        line.IsRestricted ? WholePercent(line.Weight ?? 0m)
+        : line.IsLeaving ? "Sells"
+        : indexStocks && line.Class == AssetClass.Stocks && line.Target is { } target ? (line.IsAdded ? "Adds · " : "") + target.ToString("P1", English)
+        : WeightText(line);
+
+    /// <summary>What the sign means, in words: "META is restricted", or by whom when a parent portfolio restricts it.</summary>
+    private static string? RestrictedText(WorkspaceLine line) => line.Restriction is not { } restriction ? null
+        : restriction.IsInherited ? $"{line.Symbol} is restricted by {restriction.SetBy}" : $"{line.Symbol} is restricted";
+
     private static string WeightText(WorkspaceLine line) => line.IsRestricted ? "Restricted" : line.IsAdded || (line.IsUnweighted && line.Quantity == 0m) ? "No weight" : WholePercent(line.Weight);
 
-    private static string TargetText(WorkspaceLine line) => line.IsCash ? "Remainder" : line.Restriction is { } restriction ? (restriction.IsInherited ? $"Restricted by {restriction.SetBy}" : "Restricted") : line.IsAdded || line.IsUnweighted ? "No weight" : line.Target is { } target ? target.ToString("P1", English) : "—";
+    /// <summary>
+    /// A list entry's weight: the same as its tile (founder, December 2), without the tile's "Adds" (the entry is short):
+    /// in a personal index, the weight the dial sets; otherwise its weight now.
+    /// </summary>
+    private string ListText(WorkspaceLine line) =>
+        line.IsRestricted ? "Restricted"
+        : line.IsLeaving ? "Sells"
+        : indexStocks && line.Class == AssetClass.Stocks && line.Target is { } target ? target.ToString("P1", English)
+        : WeightText(line);
+
+    /// <summary>
+    /// A line's target weight: the model's weight for it (a personal index's, from the dial, even before it is held), else
+    /// "No weight" for one in the model without one.
+    /// </summary>
+    private static string TargetText(WorkspaceLine line) => line.IsCash ? "Remainder"
+        : line.Restriction is { } restriction ? (restriction.IsInherited ? $"Restricted by {restriction.SetBy}" : "Restricted")
+        : line.IsLeaving ? "Sells"
+        : line.Target is { } target ? target.ToString("P1", English)
+        : line.IsAdded || line.IsUnweighted ? "No weight" : "—";
+
+    /// <summary>
+    /// A line's last price: the ledger's, where it holds or prices the security; otherwise the last close in the market
+    /// history loaded for the page (EODHD's, last night's), until there is a live feed (founder, December 2).
+    /// </summary>
+    private decimal? PriceOf(WorkspaceLine line) => line.Price ?? (line.IsCash ? null : Returns.LastClose(line.Symbol)?.Close);
 
     private static string Describe(WorkspaceLine line, string currency) =>
         $"{(line.IsCash ? line.Name : $"{line.Symbol} · {line.Name}")} · {Currencies.Format(line.Value, currency, 2)}{(line.IsAdded ? " · added, not yet committed" : "")}";
@@ -434,6 +707,12 @@
     /// </summary>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (RendererInfo.IsInteractive && Portfolio is { } shown)
+        {
+            await LoadHistoryAsync(shown);
+            await LoadRankingsAsync();
+        }
+
         if (!RendererInfo.IsInteractive || Lease is null || Portfolio is not { } portfolio || namesFor == PortfolioId)
         {
             return;
@@ -489,6 +768,17 @@
         finally
         {
             saving = false;
+        }
+    }
+
+    /// <summary>Deletes (closes) this portfolio from its own card's ⋯, then leaves for the page above it.</summary>
+    private async Task DeleteSelfAsync()
+    {
+        var up = LedgerProjection.TrailTo(Ledger, PortfolioId) is { Count: > 0 } trail ? trail[^1].Href : "dashboard";
+        await DeleteMemberAsync(PortfolioId);
+        if (saveProblem is null)
+        {
+            Navigation.NavigateTo(up);
         }
     }
 
@@ -612,7 +902,17 @@
         commitProblem = null;
         try
         {
-            await Lease.CommitModelAsync(portfolio.PortfolioId, [.. added], [.. removed], CancellationToken.None);
+            if (ModeChanged || CompaniesChanged || RiskChanged)
+            {
+                await Lease.SetManagementAsync(portfolio.PortfolioId, Plan, [.. added], [.. removed], CancellationToken.None);
+            }
+
+            // Lines added or removed under target weights it already had go as its lines (a new mode took them above).
+            if (!ModeChanged && added.Count + removed.Count > 0)
+            {
+                await Lease.CommitModelAsync(portfolio.PortfolioId, [.. added], [.. removed], CancellationToken.None);
+            }
+
             Discard();
         }
         catch (LedgerWriteException exception)
@@ -627,6 +927,9 @@
 
     private void Discard()
     {
+        chosenMode = null;
+        chosenCompanies = null;
+        chosenRisk = null;
         added.Clear();
         removed.Clear();
         undo = null;
@@ -666,7 +969,7 @@
         }
 
         // In a personal index a company can't be removed (the next ranking would put it back): dragging it off restricts it,
-        // and the next company moves up.  In fixed percents it is removed.
+        // and the next company moves up.  In target weights it is removed.
         if (Portfolio is { Model: { Kind: ModelKind.ConstantWeightIndex or ModelKind.IndexWeightIndex } })
         {
             await RestrictAsync(line.Symbol, line.Class);
@@ -685,11 +988,15 @@
     /// </summary>
     private RenderFragment LineActions(WorkspaceLine line, string place) =>
         @<span class="ta-line-actions">
-            @if (line.IsRemovable || line.IsRestricted)
+            @if ((line.IsRemovable && Chosen != ManagedAs.Manual) || line.IsRestricted)
             {
                 <ItemMenu Label="@($"Actions for {line.Symbol}")" Class="@place">
                     @if (!line.IsRestricted)
                     {
+                        @if (Management.TakesLines(Chosen))
+                        {
+                            <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => Remove(line)"><Icon Name="remove" />Remove</button>
+                        }
                         <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => RestrictAsync(line.Symbol, line.Class)"><Icon Name="restrict" />Restrict</button>
                     }
                     else if (line.CanAllow)
@@ -704,7 +1011,7 @@
             }
         </span>;
 
-    private static string TileClass(WorkspaceLine line) => "ta-holding-tile" + (line.IsAdded ? " ta-line-added" : "") + (line.IsRestricted ? " ta-line-restricted" : "");
+    private static string TileClass(WorkspaceLine line) => "ta-holding-tile" + (line.IsAdded ? " ta-line-added" : "") + (line.IsRestricted ? " ta-line-restricted" : "") + (line.IsLeaving ? " ta-line-leaving" : "");
 
     /// <summary>Whether a search result is restricted here.</summary>
     private static bool IsRestricted(PortfolioView portfolio, SecurityChoice choice) =>
@@ -850,27 +1157,66 @@
         }
     }
 
-    /// <summary>Saves the base currency the person chose; the page follows when the ledger has it.</summary>
-    private async Task SetBaseCurrencyAsync(string currency)
+    /// <summary>
+    /// "Add a holding", in target weights only: the search, its matches, and each match's Add and ⋯ (Restrict).
+    /// </summary>
+    private RenderFragment Search(PortfolioView portfolio)
     {
-        if (Lease is null || saving)
-        {
-            return;
-        }
-
-        saving = true;
-        saveProblem = null;
-        try
-        {
-            await Lease.SetBaseCurrencyAsync(PortfolioId, currency, CancellationToken.None);
-        }
-        catch (LedgerWriteException exception)
-        {
-            saveProblem = exception.Message;
-        }
-        finally
-        {
-            saving = false;
-        }
+        var found = Found;
+        var active = Math.Clamp(activeIndex, 0, Math.Max(0, found.Count - 1));
+        return @<div class="ta-search">
+            <label id="search-label" for="security-search" class="ta-caption">Add a holding</label>
+            <input id="security-search" class="ta-input" type="search" role="combobox" autocomplete="off"
+                   aria-expanded="@(found.Count > 0 ? "true" : "false")" aria-controls="security-matches"
+                   aria-activedescendant="@(found.Count > 0 ? $"match-{active}" : null)"
+                   placeholder="Ticker, company, or kind: Apple, NVDA, fund…"
+                   value="@query" @oninput="OnQuery" @onkeydown="OnKey" disabled="@(!RendererInfo.IsInteractive)" />
+            @if (found.Count > 0)
+            {
+                <ul id="security-matches" class="ta-search-results" role="listbox" aria-label="Matches">
+                    @for (var index = 0; index < found.Count; index++)
+                    {
+                        var choice = found[index];
+                        var inModel = IsInPortfolio(portfolio, choice);
+                        var position = index;
+                        <li @key="Workspace.KeyOf(choice.Symbol, choice.Currency)" id="@($"match-{position}")" role="option" aria-selected="@(position == active ? "true" : "false")"
+                            class="ta-search-result@(position == active ? " ta-search-active" : "")">
+                            <Picture Kind="@(choice.Class == AssetClass.Cash ? PictureKind.Currency : PictureKind.Ticker)" Code="@choice.Symbol" />
+                            <span class="ta-search-ticker">@(choice.Class == AssetClass.Cash ? Currencies.Symbol(choice.Currency) : choice.Symbol)</span>
+                            <span class="ta-search-name">@choice.Name<span>@AssetClasses.Singular(choice.Class)@(choice.Description is { } exchange ? $" · {exchange}" : choice.Size > 0m ? " · in your household" : "")</span></span>
+                            @if (IsRestricted(portfolio, choice))
+                            {
+                                <span class="ta-search-added">Restricted</span>
+                            }
+                            else
+                            {
+                                @if (inModel)
+                                {
+                                    <span class="ta-search-added">Added</span>
+                                }
+                                else
+                                {
+                                    <button type="button" class="ta-btn ta-btn-small ta-btn-outline" aria-label="@($"Add {choice.Symbol}")" @onclick="() => Add(choice)">Add</button>
+                                }
+                                @if (choice.Class != AssetClass.Cash)
+                                {
+                                    <ItemMenu Label="@($"Actions for {choice.Symbol}")" Class="ta-item-menu-margin">
+                                        <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => RestrictAsync(choice.Symbol, choice.Class)"><Icon Name="restrict" />Restrict</button>
+                                    </ItemMenu>
+                                }
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+            else if (query.Trim().Length > 0 && !searching)
+            {
+                <p class="ta-card-sub">No matches.</p>
+            }
+            @if (searchProblem is not null)
+            {
+                <p class="ta-caption">@searchProblem</p>
+            }
+        </div>;
     }
 }

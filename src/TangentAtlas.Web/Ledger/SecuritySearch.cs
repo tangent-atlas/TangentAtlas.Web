@@ -1,18 +1,12 @@
+// <copyright file="SecuritySearch.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
+namespace TangentAtlas.Web.Ledger;
+
 using System.Globalization;
 using AtlasLedger.Model;
 using AtlasLedger.Model.Replica;
-
-namespace TangentAtlas.Web.Ledger;
-
-/// <summary>A security the portfolio page's search can offer.</summary>
-/// <param name="Symbol">Its ticker, or a currency's code.</param>
-/// <param name="Name">Its full name ("NVIDIA Corporation").</param>
-/// <param name="Class">Its asset class, which decides the tile it goes in: never chosen apart from the ticker.</param>
-/// <param name="Currency">The currency it is listed in (PMD for a Play Money listing).</param>
-/// <param name="Description">What it is or does, when known: searched last.</param>
-/// <param name="Size">Its weight among the choices for ties (the household's holding of it, or its company's size): larger
-/// first.</param>
-public sealed record SecurityChoice(string Symbol, string Name, AssetClass Class, string Currency, string? Description = null, decimal Size = 0m);
 
 /// <summary>
 /// The portfolio page's search, as investment sites do it: every word typed must match the ticker, the name, the asset
@@ -32,7 +26,7 @@ public static class SecuritySearch
     public static IReadOnlyList<SecurityChoice> Find(string? query, IEnumerable<SecurityChoice> choices, int most = MostResults)
     {
         ArgumentNullException.ThrowIfNull(choices);
-        var words = (query ?? "").Trim().ToLower(CultureInfo.InvariantCulture).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var words = (query ?? string.Empty).Trim().ToLower(CultureInfo.InvariantCulture).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0)
         {
             return [];
@@ -83,8 +77,6 @@ public static class SecuritySearch
         merged.AddRange(listedByKey.Where(pair => seen.Add(pair.Key)).Select(pair => pair.Value with { Size = 0m }));
         return merged;
     }
-
-    private static string KeyOf(SecurityChoice choice) => $"{choice.Currency}|{choice.Symbol.ToUpperInvariant()}";
 
     /// <summary>How well one typed word matches a security; zero when it doesn't.</summary>
     public static int Score(string word, SecurityChoice choice)
@@ -162,6 +154,8 @@ public static class SecuritySearch
                 .ThenBy(choice => choice.Symbol, StringComparer.Ordinal),
         ];
     }
+
+    private static string KeyOf(SecurityChoice choice) => $"{choice.Currency}|{choice.Symbol.ToUpperInvariant()}";
 
     private static string[] ClassWords(AssetClass assetClass) => assetClass switch
     {

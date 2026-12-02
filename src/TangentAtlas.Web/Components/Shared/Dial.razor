@@ -1,0 +1,221 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@using System.Globalization
+@using TangentAtlas.Web.Ledger
+@* An analog dial (founder, December 1: "a real, analog thermostat control … round, with an operational arc that goes from
+   about 7 o'clock, through 12 o'clock to about 5 o'clock"): a knurled knob with a pointer, a scale with a tick at every setting it can take and labelled marks, a
+   green arc from the start to the setting, and the setting written in the middle.  HTML has no knob, so it is drawn in
+   SVG and is a standard slider to assistive technology.  It turns by dragging around the scale, by the arrow keys (one
+   step), Page Up and Page Down (the next mark), Home and End, and the wheel (Dial.razor.js); a click in the middle types
+   the number.  Every change goes to ValueChanged at once, so what depends on it (the five-year history, the tiles)
+   follows as it turns. *@
+<div class="ta-dial@(Disabled ? " ta-dial-disabled" : "")">
+    <svg @ref="svg" class="ta-dial-face" viewBox="0 0 220 236" role="slider" tabindex="@(Disabled ? -1 : 0)"
+         aria-label="@Label" aria-valuemin="@Invariant(Scale.Minimum)" aria-valuemax="@Invariant(Scale.Maximum)" aria-valuenow="@Invariant(Value)"
+         aria-valuetext="@Format(Value)" aria-disabled="@(Disabled ? "true" : null)">
+        <defs>
+            <radialGradient id="@($"{id}-knob")" cx="40%" cy="32%" r="75%"><stop offset="0" stop-color="#ffffff" /><stop offset="1" stop-color="#e7e5df" /></radialGradient>
+            <filter id="@($"{id}-shadow")" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#000" flood-opacity=".18" /></filter>
+        </defs>
+        <path class="ta-dial-track" d="@Arc(Radius, DialScale.StartAngle, DialScale.StartAngle + DialScale.Sweep)" />
+        @if (Scale.FractionOf(Value) > 0)
+        {
+            <path class="ta-dial-level" d="@Arc(Radius, DialScale.StartAngle, Scale.AngleOf(Value))" />
+        }
+        @foreach (var tick in Scale.Ticks())
+        {
+            var (x0, y0) = Point(Radius - 12, Scale.AngleOf(tick));
+            var (x1, y1) = Point(Radius - 8, Scale.AngleOf(tick));
+            <line class="ta-dial-tick" x1="@x0" y1="@y0" x2="@x1" y2="@y1" />
+        }
+        @foreach (var mark in Marks)
+        {
+            var angle = Scale.AngleOf(mark);
+            var (x0, y0) = Point(Radius - 15, angle);
+            var (x1, y1) = Point(Radius - 8, angle);
+            var (xl, yl) = Point(Radius + 16, angle);
+            <line class="ta-dial-mark" x1="@x0" y1="@y0" x2="@x1" y2="@y1" />
+            @SvgText("ta-dial-mark-label", xl, Invariant(double.Parse(yl, CultureInfo.InvariantCulture) + 4), (MarkFormat ?? Format)(mark))
+        }
+        <circle class="ta-dial-focus" cx="110" cy="110" r="64" />
+        <circle class="ta-dial-knob" cx="110" cy="110" r="58" fill="@($"url(#{id}-knob)")" filter="@($"url(#{id}-shadow)")" />
+        @for (var knurl = 0; knurl < 36; knurl++)
+        {
+            var (x0, y0) = Point(54, knurl * 10);
+            var (x1, y1) = Point(58, knurl * 10);
+            <line class="ta-dial-knurl" x1="@x0" y1="@y0" x2="@x1" y2="@y1" />
+        }
+        @{ var (px0, py0) = Point(40, Scale.AngleOf(Value)); var (px1, py1) = Point(52, Scale.AngleOf(Value)); }
+        <line class="ta-dial-pointer" x1="@px0" y1="@py0" x2="@px1" y2="@py1" />
+        @if (!editing)
+        {
+            @SvgText("ta-dial-value", "110", "118", Format(Value))
+        }
+        @SvgText("ta-dial-unit", "110", "138", Unit)
+        @SvgText("ta-dial-label", "110", "230", Label)
+    </svg>
+    @if (editing)
+    {
+        <input @ref="entry" class="ta-input ta-dial-entry" type="number" inputmode="numeric" aria-label="@($"{Label}: type a number")"
+               min="@Invariant(Scale.Minimum)" max="@Invariant(Scale.Maximum)" step="@Invariant(Scale.Step)" value="@Invariant(Value)"
+               @onchange="TypedAsync" @onkeydown="EntryKeyAsync" @onblur="() => editing = false" />
+    }
+</div>
+
+@code {
+    private const double Radius = 84;
+    private static int count;
+    private readonly string id = $"ta-dial-{Interlocked.Increment(ref count)}";
+    private ElementReference svg;
+    private ElementReference entry;
+    private IJSObjectReference? module, attached;
+    private DotNetObjectReference<Dial>? self;
+    private bool editing, focusEntry;
+
+    /// <summary>Gets or sets the dial's name, under it and to assistive technology ("Companies").</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    /// <summary>Gets or sets the word under the setting ("companies", "volatility").</summary>
+    [Parameter] public string Unit { get; set; } = "";
+
+    /// <summary>Gets or sets the setting.</summary>
+    [Parameter] public decimal Value { get; set; }
+
+    /// <summary>Gets or sets what is told each time the setting changes.</summary>
+    [Parameter] public EventCallback<decimal> ValueChanged { get; set; }
+
+    /// <summary>Gets or sets the scale.</summary>
+    [Parameter, EditorRequired] public DialScale Scale { get; set; } = default!;
+
+    /// <summary>Gets or sets the marked settings, labelled around the scale.</summary>
+    [Parameter] public IReadOnlyList<decimal> Marks { get; set; } = [];
+
+    /// <summary>Gets or sets how a setting is written in the middle ("25", "15%").</summary>
+    [Parameter] public Func<decimal, string> Format { get; set; } = value => value.ToString("0", CultureInfo.InvariantCulture);
+
+    /// <summary>Gets or sets how a mark is written, when not as the setting is.</summary>
+    [Parameter] public Func<decimal, string>? MarkFormat { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the dial can't be turned.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>A turn to a fraction of the arc (a drag).</summary>
+    /// <param name="fraction">The fraction, 0 to 1.</param>
+    /// <returns>When the change is told.</returns>
+    [JSInvokable]
+    public Task Turn(double fraction) => this.SetAsync(this.Scale.ValueAt(fraction));
+
+    /// <summary>A key (the arrows, Page Up and Down, Home, End; the wheel as the arrows).</summary>
+    /// <param name="key">The key's name.</param>
+    /// <returns>When the change is told.</returns>
+    [JSInvokable]
+    public Task Key(string key) => this.SetAsync(this.Scale.AfterKey(this.Value, key, this.Marks));
+
+    /// <summary>A click in the middle: type the number.</summary>
+    [JSInvokable]
+    public void Edit()
+    {
+        if (!this.Disabled)
+        {
+            this.editing = this.focusEntry = true;
+            this.StateHasChanged();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (this.attached is not null)
+            {
+                await this.attached.InvokeVoidAsync("dispose");
+                await this.attached.DisposeAsync();
+            }
+
+            if (this.module is not null)
+            {
+                await this.module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is gone with its circuit.
+        }
+
+        this.self?.Dispose();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && RendererInfo.IsInteractive)
+        {
+            try
+            {
+                this.module = await JS.InvokeAsync<IJSObjectReference>("import", Assets["./Components/Shared/Dial.razor.js"]);
+                this.self = DotNetObjectReference.Create(this);
+                this.attached = await this.module.InvokeAsync<IJSObjectReference>("attach", this.svg, this.self);
+            }
+            catch (JSDisconnectedException)
+            {
+                // The page closed before the dial was ready.
+            }
+        }
+
+        if (this.focusEntry && this.editing)
+        {
+            this.focusEntry = false;
+            await this.entry.FocusAsync();
+        }
+    }
+
+    /// <summary>An SVG text element (Razor reserves &lt;text&gt; for itself inside code), its words encoded.</summary>
+    private static MarkupString SvgText(string css, string x, string y, string words) =>
+        new($"<text class=\"{css}\" x=\"{x}\" y=\"{y}\" text-anchor=\"middle\">{System.Net.WebUtility.HtmlEncode(words)}</text>");
+
+    private static string Invariant(decimal value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static string Invariant(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+
+    private static (string X, string Y) Point(double radius, double angle)
+    {
+        var radians = angle * Math.PI / 180;
+        return (Invariant(110 + (radius * Math.Sin(radians))), Invariant(110 - (radius * Math.Cos(radians))));
+    }
+
+    private static string Arc(double radius, double from, double to)
+    {
+        var (x0, y0) = Point(radius, from);
+        var (x1, y1) = Point(radius, to);
+        return $"M{x0},{y0} A{Invariant(radius)},{Invariant(radius)} 0 {(to - from > 180 ? 1 : 0)} 1 {x1},{y1}";
+    }
+
+    private async Task SetAsync(decimal value)
+    {
+        if (this.Disabled || value == this.Value)
+        {
+            return;
+        }
+
+        this.Value = value;
+        await this.ValueChanged.InvokeAsync(value);
+    }
+
+    private async Task TypedAsync(ChangeEventArgs change)
+    {
+        if (decimal.TryParse(change.Value as string, NumberStyles.Number, CultureInfo.InvariantCulture, out var typed))
+        {
+            await this.SetAsync(this.Scale.Snap(typed));
+        }
+
+        this.editing = false;
+    }
+
+    private async Task EntryKeyAsync(KeyboardEventArgs key)
+    {
+        if (key.Key == "Escape")
+        {
+            this.editing = false;
+            await this.svg.FocusAsync();
+        }
+    }
+}

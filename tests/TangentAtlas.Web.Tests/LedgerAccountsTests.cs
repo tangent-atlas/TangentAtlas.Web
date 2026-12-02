@@ -1,0 +1,249 @@
+// <copyright file="LedgerAccountsTests.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
+namespace TangentAtlas.Web.Tests;
+
+using System.Net;
+using Microsoft.AspNetCore.Mvc.Testing;
+using TangentAtlas.Web.Ledger;
+
+public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixture<SignedInLedgerSiteFactory>
+{
+    private readonly HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+    [Fact]
+    public async Task TheDashboardShowsMembersAndACardForEachStarredPortfolio()
+    {
+        factory.Ledger.IsMember = true;
+        var html = WebUtility.HtmlDecode(await this.client.GetStringAsync("/dashboard", TestContext.Current.CancellationToken));
+
+        // Members: the household's top level (the household itself is never shown), each row its kind, name and value, and
+        // its star; the name opens its page.
+        Assert.Matches(@"ta-members[\s\S]*?<h2 id=""members-heading"" class=""ta-card-title"">Members</h2>", html);
+        Assert.Matches(@"href=""portfolios/4a6f6531-3020-7061-7065-7200000000a2"">\s*<span class=""ta-member-kind""><svg class=""ta-icon ta-node-icon""[^>]*aria-label=""Portfolio""[\s\S]*?</svg></span>\s*<span class=""ta-member-name"" title=""Joe 10"">Joe 10</span>\s*<span class=""ta-member-value"">\$1,048,545\.32</span>", html);
+        Assert.Matches(@"class=""ta-member-star"" aria-pressed=""true""\s+aria-label=""Unstar Joe 10""", html);
+        Assert.DoesNotContain(">Household<", html);
+
+        // "+ New" asks for a portfolio or an account (New account then asks where it is); each row has its trash can, a
+        // portfolio's only when it is empty.
+        // "+ New": the short names with their icons, no descriptions (founder, November 28).
+        Assert.Matches(@"href=""portfolios/new""><svg class=""ta-icon ""[\s\S]*?</svg>Portfolio</a>", html);
+        Assert.Matches(@"href=""accounts/new""><svg class=""ta-icon ""[\s\S]*?</svg>Account</a>", html);
+        Assert.Matches(@"href=""charts/new""><svg class=""ta-icon ""[\s\S]*?</svg>Chart</a>", html);
+        Assert.DoesNotContain("Updated ", html);   // no "Updated …" line under Members
+        Assert.Matches(@"<span class=""ta-member-tools""><button type=""button"" class=""ta-member-star""[^>]*aria-label=""Unstar Joe 10""[\s\S]*?<summary class=""ta-item-menu-button"" aria-label=""Actions for Joe 10""", html);   // the star, then the ⋯ menu
+
+        // The card of the starred portfolio (the person's own favorite; another user's is not theirs), in Ken's layout, its
+        // bar by asset class in whole percent.
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "ta-portfolio-card\""));
+        Assert.Contains("aria-label=\"Joe 10: Stocks 88%, Cash 12%\"", html);
+        Assert.DoesNotContain("Since October 15, 2026", html);   // no "since" line (founder, November 27)
+        Assert.Contains("class=\"ta-holdings-name ta-card-link\" href=\"portfolios/4a6f6531-3020-7061-7065-7200000000a2\"", html);   // the whole card opens it
+        Assert.Matches(@"Return</span><span class=""ta-plan-value"">4\.9%", html);   // under a year: not annualized
+        Assert.Matches(@"Sharpe ratio</span><span class=""ta-plan-value"">2\.19", html);
+        Assert.Matches(@"Worst drop</span><span class=""ta-plan-value"">−4\.1%", html);
+        Assert.Matches(@"\$1,000,000 grew to</span><span class=""ta-plan-value"">\$1,049k", html);
+
+        // Gone for now: the status bar, the greeting, the accounts grouped by type, the tree.
+        Assert.DoesNotContain("ta-status-bar", html);
+        Assert.DoesNotContain("Hello,", html);
+        Assert.DoesNotContain("Linking: coming soon", html);
+        Assert.DoesNotContain("ta-tree-portfolio", html);
+    }
+
+    [Fact]
+    public async Task ThePortfolioPageIsTheWorkspace()
+    {
+        factory.Ledger.IsMember = true;
+        var html = WebUtility.HtmlDecode(await this.client.GetStringAsync("/portfolios/4a6f6531-3020-7061-7065-7200000000a2", TestContext.Current.CancellationToken));
+
+        Assert.Contains("<ol><li><a href=\"dashboard\">Dashboard</a></li><li aria-current=\"page\">Joe 10</li></ol>", html);   // the trail, no value
+
+        // Members, as on the dashboard: its account, opening the account's page, valued to the dollar, with its star (founder,
+        // November 28: any member can be starred); "+ New" offers a chart too.
+        Assert.Matches(@"href=""accounts/" + StandInLedger.Account + @""" title=""Play Money Brokerage"">\s*<span class=""ta-member-kind""><svg class=""ta-icon ta-node-icon""[^>]*aria-label=""Account""[\s\S]*?</svg></span>\s*<span class=""ta-member-name"">Play Money ••0010</span>\s*<span class=""ta-member-value"">\$1,048,545</span>", html);
+        Assert.Contains("aria-label=\"Star Play Money ••0010\"", html);
+        Assert.Contains("href=\"portfolios/new?parent=4a6f6531-3020-7061-7065-7200000000a2\"", html);
+        Assert.Contains("href=\"charts/new?parent=4a6f6531-3020-7061-7065-7200000000a2\"", html);
+        Assert.Contains($"href=\"accounts/new?portfolio=4a6f6531-3020-7061-7065-7200000000a2\"", html);
+
+        // Managed as (founder, November 29): the three modes, its own chosen; its risk; no model name, no restricted list
+        // (the tiles show it), no base currency (in Settings); in target weights, "Add a holding"; Commit Changes, disabled
+        // until something changes.
+        Assert.Matches(@"<option value=""Manual"">Manual</option>\s*<option value=""TargetWeights"" selected(="")?>Target weights</option>\s*<option value=""PersonalIndex"">Personal index</option>", html);
+        Assert.DoesNotContain("value=\"AsParent\"", html);   // nothing above it has a mode
+        Assert.Matches(@"aria-label=""Volatility target""[^>]*aria-valuetext=""Off""", html);   // the risk dial: fully invested
+        Assert.DoesNotContain("<dt>Model</dt>", html);
+        Assert.DoesNotContain("Restricted list", html);
+        Assert.DoesNotContain("Base currency", html);
+        Assert.Matches(@"id=""managed-heading""[\s\S]*id=""security-search""[\s\S]*ta-commit", html);
+
+        // META, restricted and not held: a dead tile in Stocks (worth nothing, so last by value); its ⋯ menu offers only
+        // Unrestrict (founder, November 28: Restrict and Unrestrict, one or the other; no dragging).
+        // A restricted tile (December 1): its weight, not the word, under a "do not" sign; the words for screen readers.
+        Assert.Matches(@"class=""ta-holding-tile ta-line-restricted"" title=""META is restricted""[^>]*>[\s\S]*?ta-holding-symbol"">META</div>\s*<div class=""ta-holding-shares"">\d+%</div>\s*<svg class=""ta-restricted-sign""[\s\S]*?</svg>\s*<span class=""ta-visually-hidden"">META is restricted</span>", html);
+        Assert.DoesNotContain("<div class=\"ta-holding-shares\">Restricted</div>", html);
+        Assert.Matches(@"Actions for META[\s\S]*?</svg>Unrestrict</button>\s*</div>", html);
+        Assert.Contains("<summary class=\"ta-item-menu-button\" aria-label=\"Actions for MSFT\"", html);
+        Assert.DoesNotContain("Show restricted", html);   // always shown, in the order chosen
+        Assert.Matches(@"class=""ta-btn ta-btn-primary ta-commit"" disabled", html);
+
+        // A tile for each asset class, cash first, each with its own view and sort.
+        Assert.Matches(@"aria-label=""Cash""[\s\S]*aria-label=""Stocks""", html);
+        Assert.Contains("aria-label=\"Stocks view\"", html);
+        Assert.Contains("aria-label=\"Sort Stocks\"", html);
+        Assert.Matches(@"ta-holding-symbol"">MSFT</div>\s*<div class=""ta-holding-shares"">54%</div>", html);   // by value: MSFT first
+        Assert.Matches(@"Actions for MSFT[\s\S]*?</svg>Remove</button>\s*<button[^>]*><svg[\s\S]*?</svg>Restrict</button>\s*</div>", html);   // target weights: Remove, then Restrict
+        Assert.DoesNotContain("draggable=\"true\"", html);
+        Assert.DoesNotContain("Actions for USD", html);                             // cash is the remainder: it stays
+
+        // First, its card: its name, its value to the penny, its ⋯ (Settings, Delete; no Open: you are on it), and its figures; no bar and no history (the
+        // tiles give its holdings).
+        Assert.Matches(@"ta-portfolio-card-worth"">\$1,048,545\.32</span><details class=""ta-item-menu "">\s*<summary class=""ta-item-menu-button"" aria-label=""Actions for Joe 10""[\s\S]*?href=""portfolios/4a6f6531-3020-7061-7065-7200000000a2/settings""><svg[\s\S]*?</svg>Settings</a>\s*<button[^>]*><svg[\s\S]*?</svg>Delete</button>[\s\S]*Sharpe ratio", html);
+        Assert.DoesNotContain("<polyline", html);
+        Assert.DoesNotContain("aria-label=\"Joe 10: Stocks 88%, Cash 12%\"", html);
+
+        var other = WebUtility.HtmlDecode(await this.client.GetStringAsync($"/portfolios/{Guid.NewGuid()}", TestContext.Current.CancellationToken));
+        Assert.Contains("Not one of your portfolios", other);
+    }
+
+    [Fact]
+    public async Task APersonInTwoTenantsSeesTheAccountsOfBoth()
+    {
+        factory.Ledger.IsMember = true;
+        factory.Ledger.AlsoInAnotherTenant = true;
+        try
+        {
+            var html = WebUtility.HtmlDecode(await this.client.GetStringAsync("/dashboard", TestContext.Current.CancellationToken));
+
+            // The other tenant's account is in no portfolio: a member at the top level.
+            Assert.Matches(@"<span class=""ta-member-kind""><svg class=""ta-icon ta-node-icon""[^>]*aria-label=""Account""[\s\S]*?</svg></span>\s*<span class=""ta-member-name"">Smith Trust</span>", html);
+            Assert.Contains($"href=\"portfolios/4a6f6531-3020-7061-7065-7200000000a2\"", html);   // the Joe 10, in the second tenant
+            Assert.Contains("$1,048,545.32", html);
+        }
+        finally
+        {
+            factory.Ledger.AlsoInAnotherTenant = false;
+        }
+    }
+
+    [Fact]
+    public async Task InvestmentsListsTheBrokerageAccount()
+    {
+        factory.Ledger.IsMember = true;
+        var html = WebUtility.HtmlDecode(await this.client.GetStringAsync("/investments", TestContext.Current.CancellationToken));
+
+        Assert.Contains($"href=\"accounts/{StandInLedger.Account}\"", html);
+        Assert.Contains("Play Money Brokerage · ••0010", html);
+        Assert.Contains("$1,048,545", html);
+        Assert.Contains("4.86%", html);
+    }
+
+    [Fact]
+    public async Task TheContentsShowAsTilesUntilThePersonChoosesDetails()
+    {
+        factory.Ledger.IsMember = true;
+        var page = $"/accounts/{StandInLedger.Account}";
+
+        var tiles = WebUtility.HtmlDecode(await this.client.GetStringAsync(page, TestContext.Current.CancellationToken));
+        Assert.Contains("ta-tiles-grid", tiles);
+
+        // A tile: ticker, shares, price, value, in that order; no weight bar.
+        Assert.Matches(@"ta-holding-symbol"">AAPL</div>\s*<div class=""ta-holding-shares"">1,052 shares</div>\s*<div class=""ta-holding-price""><span>\$342\.10</span> per share</div>\s*<div class=""ta-holding-value"">\$359,889\.20</div>", tiles);
+
+        // Cash is an asset like any other: its code, its quantity, its price of $1.00, its value.
+        Assert.Matches(@"ta-holding-symbol"">USD</div>\s*<div class=""ta-holding-shares"">127,656 shares</div>\s*<div class=""ta-holding-price""><span>\$1\.00</span> per share</div>\s*<div class=""ta-holding-value"">\$127,656\.12</div>", tiles);
+        Assert.DoesNotContain("ta-drift", tiles);
+
+        var choose = await this.client.GetAsync(ContentsViews.Link(ContentsView.Details, page), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Redirect, choose.StatusCode);
+        Assert.Equal(page, choose.Headers.Location!.OriginalString);
+        var cookie = choose.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith(ContentsViews.Cookie, StringComparison.Ordinal));
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, page);
+        request.Headers.Add("Cookie", cookie.Split(';')[0]);
+        var details = WebUtility.HtmlDecode(await (await this.client.SendAsync(request, TestContext.Current.CancellationToken)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("ta-details-name", details);
+        Assert.DoesNotContain("ta-tiles-grid", details);
+    }
+
+    [Fact]
+    public async Task ALivePageRemembersAViewWithoutLeaving()
+    {
+        // The live page changes the view in place and posts the choice; the next visit opens that way.
+        var choose = await this.client.PostAsync("/contents-view/details", null, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, choose.StatusCode);
+        var cookie = choose.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith(ContentsViews.Cookie, StringComparison.Ordinal));
+        Assert.StartsWith($"{ContentsViews.Cookie}=Details;", cookie);
+        Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+
+        var unknown = await this.client.PostAsync("/contents-view/sideways", null, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        Assert.False(unknown.Headers.Contains("Set-Cookie"));
+    }
+
+    [Fact]
+    public async Task TheViewChoicesWorkBeforeThePageIsLive()
+    {
+        // Prerendered, each choice is still a link that sets the view and comes back, for the moment before the page is live.
+        factory.Ledger.IsMember = true;
+        var page = $"/accounts/{StandInLedger.Account}";
+        var html = WebUtility.HtmlDecode(await this.client.GetStringAsync(page, TestContext.Current.CancellationToken));
+
+        Assert.Contains($"href=\"{ContentsViews.Link(ContentsView.Details, page)}\"", html);
+        Assert.Contains($"href=\"{ContentsViews.Link(ContentsView.Tiles, page)}\"", html);
+    }
+
+    [Fact]
+    public async Task ChoosingAViewReturnsOnlyToThisSite()
+    {
+        var response = await this.client.GetAsync("/contents-view/details?returnUrl=" + Uri.EscapeDataString("//evil.example/"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("/dashboard", response.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public async Task TheAccountsPageShowsItsHoldingsAndPerformance()
+    {
+        factory.Ledger.IsMember = true;
+        var html = await this.client.GetStringAsync($"/accounts/{StandInLedger.Account}", TestContext.Current.CancellationToken);
+
+        Assert.Contains("Play Money", html);
+        Assert.DoesNotContain("Paper money", html);                // the name and the number's last four identify it
+        Assert.Contains("Invested by the Joe 10 model.", html);
+        Assert.Matches(@"class=""ta-status-bar"" aria-label=""Score: Play Money""[\s\S]*?ta-score-value"">2\.19</div>", html);
+        Assert.Contains("<polyline", html);        // the account's chart stays, last in its card
+        Assert.Contains("$1,048,545", html);       // worth
+        Assert.Contains("4.86%", html);            // total return
+        Assert.Contains("25.58%", html);           // volatility
+        Assert.Contains("2.19", html);             // Sharpe ratio
+        Assert.Contains("worst drop 4.15%", html);
+        Assert.Contains("AAPL", html);
+        Assert.Contains("$359,889.20", html);
+        Assert.Contains("USD", html);
+        Assert.Contains("<polyline", html);        // the value at each close
+        Assert.Contains("Updated November 13, 4:35 PM New York time.", html);
+    }
+
+    [Fact]
+    public async Task SignedInPagesShowOnlyTheSignedInButtons()
+    {
+        var html = await this.client.GetStringAsync("/dashboard", TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain("Your net worth", html);
+        Assert.DoesNotContain("When the storm hits", html);
+        Assert.Contains("href=\"investments\"", html);   // in the menu
+        Assert.Contains("Sign out", html);
+    }
+
+    [Fact]
+    public async Task AnotherAccountIsNotShown()
+    {
+        factory.Ledger.IsMember = true;
+        var html = await this.client.GetStringAsync($"/accounts/{Guid.NewGuid()}", TestContext.Current.CancellationToken);
+
+        Assert.Contains("Not one of your accounts", html);
+        Assert.DoesNotContain("AAPL", html);
+    }
+}

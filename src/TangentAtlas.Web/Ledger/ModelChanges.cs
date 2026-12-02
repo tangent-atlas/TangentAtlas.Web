@@ -1,6 +1,10 @@
-using AtlasLedger.Model;
-
+// <copyright file="ModelChanges.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
 namespace TangentAtlas.Web.Ledger;
+
+using AtlasLedger.Model;
 
 /// <summary>
 /// Commit Changes on a portfolio's page (founder, November 27; <c>model-lines-design.md</c>): what the person added and

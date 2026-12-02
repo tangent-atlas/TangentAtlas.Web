@@ -1,6 +1,10 @@
-using AtlasLedger.Model;
-
+// <copyright file="AssetClasses.cs" company="Tangent Atlas">
+//    Copyright © Tangent Atlas. All rights reserved.
+// </copyright>
+// <author>Donald Airey</author>
 namespace TangentAtlas.Web.Ledger;
+
+using AtlasLedger.Model;
 
 /// <summary>
 /// The major asset classes the pages group holdings by: the dashboard's bar and the portfolio page's tiles.  Funds are a

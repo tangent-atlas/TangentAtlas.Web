@@ -3,7 +3,7 @@
 @layout TangentAtlas.Web.Components.Layout.AppLayout
 @inherits LedgerPage
 @using AtlasLedger.Model
-@* One account: its figures, chart and holdings.  A Play Money account's holdings can be entered by hand: shares come in
+@* One account: its figures, chart and holdings; its ⋯ (Settings, which opens MemberSettings; Delete).  A Play Money account's holdings can be entered by hand: shares come in
    and go out as transfers of securities, cash as deposits and withdrawals (HoldingEdits).  The title and the way back are the account's too, so they follow the
    ledger like the rest (an account linked while its page is open gets its name).  Its figures are in the currency of the
    cash it holds unless the person chooses another to see it in (a view, not a setting); a price stays in its security's
@@ -33,11 +33,18 @@
         <section class="ta-card" aria-labelledby="account-heading">
             <div class="ta-card-head">
                 <div class="ta-eyebrow">@account.Institution@(account.Number is { } number ? $" · {number}" : "")</div>
-                @if (account.Choices.Count > 1)
-                {
-                    <CurrencyChoice Label="Shown in" Choices="account.Choices" Value="@account.Currency" Changed="Show" />
-                }
+                <span class="ta-portfolio-card-end">
+                    @if (account.Choices.Count > 1)
+                    {
+                        <CurrencyChoice Label="Shown in" Choices="account.Choices" Value="@account.Currency" Changed="Show" />
+                    }
+                    <MemberMenu Name="@account.Name" SettingsHref="@($"accounts/{account.AccountId}/settings")" Busy="@(deleting || !RendererInfo.IsInteractive)" OnDelete="DeleteAsync" />
+                </span>
             </div>
+            @if (deleteProblem is not null)
+            {
+                <p class="ta-caption ta-problem" role="alert">@deleteProblem</p>
+            }
             <h1 id="account-heading" class="ta-card-title">@account.Name</h1>
             @if (account.Description is { } note)
             {
@@ -287,4 +294,33 @@
 
     /// <summary>"1 share", "1,052 shares".</summary>
     private static string Shares(decimal quantity) => $"{quantity.ToString("#,##0", English)} {(quantity == 1m ? "share" : "shares")}";
+
+    private bool deleting;
+    private string? deleteProblem;
+
+    /// <summary>Deletes (closes) this account from its own card's ⋯, then leaves for the page above it.</summary>
+    private async Task DeleteAsync()
+    {
+        if (Lease is null || deleting)
+        {
+            return;
+        }
+
+        var up = LedgerProjection.TrailTo(Ledger, AccountId) is { Count: > 0 } trail ? trail[^1].Href : "dashboard";
+        deleting = true;
+        deleteProblem = null;
+        try
+        {
+            await Lease.CloseAsync(AccountId, CancellationToken.None);
+            Navigation.NavigateTo(up);
+        }
+        catch (LedgerWriteException exception)
+        {
+            deleteProblem = exception.Message;
+        }
+        finally
+        {
+            deleting = false;
+        }
+    }
 }
