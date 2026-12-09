@@ -84,8 +84,11 @@ public static class PersonalIndexHistory
     /// <param name="companies">How many companies.</param>
     /// <param name="restricted">The restricted tickers.</param>
     /// <param name="volatilityTarget">The thermostat's target.</param>
+    /// <param name="reserveTicker">The reserve asset's ticker when it is a security that moves (its returns in the data); null
+    /// for cash, which earns nothing, as Play Money's does.  With one, the thermostat blends the two as the ledger trades, and
+    /// a target no blend can reach has no history (dashes).</param>
     /// <returns>The history; null when it can't be worked out (no companies, or rankings that don't reach back).</returns>
-    public static PreviewResult? Run(IReadOnlyList<MarketRankingAnswer> rankings, PreviewData data, int companies, IReadOnlySet<string> restricted, decimal? volatilityTarget)
+    public static PreviewResult? Run(IReadOnlyList<MarketRankingAnswer> rankings, PreviewData data, int companies, IReadOnlySet<string> restricted, decimal? volatilityTarget, string? reserveTicker = null)
     {
         ArgumentNullException.ThrowIfNull(data);
         if (Returns(rankings, data, companies, restricted) is not { Count: > 0 } returns)
@@ -94,7 +97,19 @@ public static class PersonalIndexHistory
         }
 
         var rates = data.RiskFree.GroupBy(pair => (int)pair[0]).ToDictionary(group => DateOnly.FromDayNumber(group.Key), group => (decimal)group.Last()[1]);
-        return Preview.Run(returns, volatilityTarget, data.Window, rates, DateOnly.FromDayNumber(data.From), FiveYearHistory.StartingValue);
+        if (reserveTicker is null)
+        {
+            return Preview.Run(returns, volatilityTarget, data.Window, rates, DateOnly.FromDayNumber(data.From), FiveYearHistory.StartingValue);
+        }
+
+        // The reserve's returns: none loaded yet means none to show yet.
+        if (!data.Tickers.TryGetValue(reserveTicker, out var reserve))
+        {
+            return null;
+        }
+
+        var reserveReturns = reserve.Days.Zip(reserve.Returns).ToDictionary(day => DateOnly.FromDayNumber(day.First), day => day.Second);
+        return Preview.Run(returns, volatilityTarget, data.Window, rates, DateOnly.FromDayNumber(data.From), FiveYearHistory.StartingValue, reserveReturns, reserveTicker);
     }
 
     /// <summary>

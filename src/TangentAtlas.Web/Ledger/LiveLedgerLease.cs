@@ -67,6 +67,12 @@ public sealed class LiveLedgerLease : IDisposable
     public Task<IReadOnlyList<SecurityChoice>> ListedSecuritiesAsync(Guid portfolioId, string? query, IReadOnlyList<string>? codes, string currency, CancellationToken cancellationToken) =>
         this.ledger.ListedSecuritiesAsync(portfolioId, query, codes, currency, cancellationToken);
 
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.SettingOf"/>
+    public string? SettingOf(Guid nodeId, string name) => this.ledger.SettingOf(nodeId, name);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetSettingAsync"/>
+    public Task SetSettingAsync(Guid nodeId, string name, string value, CancellationToken cancellationToken) => this.ledger.SetSettingAsync(nodeId, name, value, cancellationToken);
+
     /// <inheritdoc cref="LiveLedgers.LiveLedger.SetFavoriteAsync"/>
     public Task SetFavoriteAsync(Guid nodeId, bool starred, CancellationToken cancellationToken) => this.ledger.SetFavoriteAsync(nodeId, starred, cancellationToken);
 
@@ -83,14 +89,17 @@ public sealed class LiveLedgerLease : IDisposable
     public Task SetChartPeriodAsync(Guid chartId, ChartPeriod period, CancellationToken cancellationToken) => this.ledger.SetChartPeriodAsync(chartId, period, cancellationToken);
 
     /// <inheritdoc cref="LiveLedgers.LiveLedger.CommitModelAsync"/>
-    public Task CommitModelAsync(Guid portfolioId, IReadOnlyList<SecurityChoice> added, IReadOnlyCollection<string> removed, CancellationToken cancellationToken) =>
-        this.ledger.CommitModelAsync(portfolioId, added, removed, cancellationToken);
+    public Task CommitModelAsync(Guid portfolioId, IReadOnlyList<SecurityChoice> added, IReadOnlyCollection<string> removed, IReadOnlyDictionary<string, decimal> weights, CancellationToken cancellationToken) =>
+        this.ledger.CommitModelAsync(portfolioId, added, removed, weights, cancellationToken);
 
     /// <inheritdoc cref="LiveLedgers.LiveLedger.SecurityChoicesOf"/>
     public IReadOnlyList<SecurityChoice> SecurityChoicesOf(Guid portfolioId, string currency) => this.ledger.SecurityChoicesOf(portfolioId, currency);
 
     /// <inheritdoc cref="LiveLedgers.LiveLedger.SetPrimaryAccountAsync"/>
     public Task SetPrimaryAccountAsync(Guid portfolioId, Guid? accountId, CancellationToken cancellationToken) => this.ledger.SetPrimaryAccountAsync(portfolioId, accountId, cancellationToken);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.SetReserveAssetAsync"/>
+    public Task SetReserveAssetAsync(Guid portfolioId, Guid? assetId, CancellationToken cancellationToken) => this.ledger.SetReserveAssetAsync(portfolioId, assetId, cancellationToken);
 
     /// <inheritdoc cref="LiveLedgers.LiveLedger.SetManagementAsync"/>
     public Task SetManagementAsync(Guid portfolioId, ManagementPlan plan, IReadOnlyList<SecurityChoice> added, IReadOnlyCollection<string> removed, CancellationToken cancellationToken) =>

@@ -10,8 +10,8 @@ using Microsoft.Extensions.DependencyInjection;
 using TangentAtlas.Web.Ledger;
 
 /// <summary>
-/// The primary brokerage account (model-rules.md rule 4): asked for only when two tradable accounts in a portfolio hold the
-/// same currency, and saved on the portfolio.
+/// The primary broker (founder, December 2): the brokerage account a portfolio's model trades through, set on its Settings
+/// page.  With one brokerage account it is that one; with several, the person chooses; the model trades in its currency.
 /// </summary>
 public class PrimaryAccountTests(SignedInLedgerSiteFactory factory) : IClassFixture<SignedInLedgerSiteFactory>
 {
@@ -20,13 +20,23 @@ public class PrimaryAccountTests(SignedInLedgerSiteFactory factory) : IClassFixt
     private static readonly Guid Second = Guid.Parse("4a6f6531-3020-7061-7065-7200000000d1");
 
     [Fact]
-    public async Task TwoAccountsHoldingDollarsAskForAPrimaryAndChoosingOneSavesIt()
+    public async Task OneBrokerIsThePrimaryAndWithASecondThePersonChooses()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
-        Assert.Empty(LedgerProjection.FindPortfolio(lease!.View, Joe10)!.PrimaryChoices ?? []);   // one account holds dollars
+        using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-        // A second brokerage account in the Joe 10, holding dollars too.
+        // One brokerage account (the Play Money one): it is the primary broker without being named, and the model trades
+        // in Play Money.  The choice is shown, with nothing to choose.
+        var joe10 = LedgerProjection.FindPortfolio(lease!.View, Joe10)!;
+        var only = Assert.Single(joe10.PrimaryChoices ?? []);
+        Assert.Equal(only.AccountId, joe10.PrimaryBroker?.AccountId);
+        Assert.Equal(Currencies.PlayMoney, joe10.TradingCurrency);
+        var settings = await client.GetStringAsync($"/portfolios/{Joe10}/settings", cancellationToken);
+        Assert.Contains("Primary broker", settings, StringComparison.Ordinal);
+        Assert.Contains("Its model trades through its brokerage account.", settings, StringComparison.Ordinal);
+
+        // A second brokerage account in the Joe 10.
         var tenantId = Guid.Parse(StandInLedger.Tenant);
         factory.Ledger.Publish(tenantId, new LedgerSyncChanges
         {
@@ -42,8 +52,9 @@ public class PrimaryAccountTests(SignedInLedgerSiteFactory factory) : IClassFixt
             await Task.Delay(50, cancellationToken);
         }
 
-        using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        Assert.Contains("Primary brokerage account", await client.GetStringAsync($"/portfolios/{Joe10}", cancellationToken), StringComparison.Ordinal);
+        // Two and none named: no primary broker until the person chooses.
+        Assert.Null(LedgerProjection.FindPortfolio(lease.View, Joe10)!.PrimaryBroker);
+        Assert.Contains("Choose one", await client.GetStringAsync($"/portfolios/{Joe10}/settings", cancellationToken), StringComparison.Ordinal);
 
         await lease.SetPrimaryAccountAsync(Joe10, Second, cancellationToken);
         lock (factory.Ledger.Writes)
@@ -52,7 +63,45 @@ public class PrimaryAccountTests(SignedInLedgerSiteFactory factory) : IClassFixt
             Assert.Contains($"\"primaryAccountId\":\"{Second}\"", body, StringComparison.Ordinal);
         }
 
-        Assert.Equal(Second, LedgerProjection.FindPortfolio(lease.View, Joe10)!.PrimaryAccountId);
+        Assert.Equal(Second, LedgerProjection.FindPortfolio(lease.View, Joe10)!.PrimaryBroker?.AccountId);
         await Assert.ThrowsAsync<LedgerWriteException>(() => lease.SetPrimaryAccountAsync(Joe10, Guid.NewGuid(), cancellationToken));
     }
+
+    [Fact]
+    public void AddingASecondBrokerNamesTheFirstThePrimary()
+    {
+        var first = Account(isPlayMoney: true);
+        var one = Portfolio([first]);
+
+        // The first brokerage account: nothing to name (it is the only one).  A second: the first is named, so the model
+        // keeps trading through it.  Not for a bank account, and not when it is already named.
+        Assert.Null(NewAccounts.PrimaryToKeep(NewAccountKind.Brokerage, Portfolio([])));
+        Assert.Equal(first.AccountId, NewAccounts.PrimaryToKeep(NewAccountKind.Brokerage, one));
+        Assert.Null(NewAccounts.PrimaryToKeep(NewAccountKind.Checking, one));
+        Assert.Null(NewAccounts.PrimaryToKeep(NewAccountKind.Brokerage, one with { PrimaryAccountId = first.AccountId }));
+
+        // Several and none named: the person chooses.
+        Assert.Null(NewAccounts.PrimaryToKeep(NewAccountKind.Brokerage, Portfolio([first, Account(isPlayMoney: false)])));
+    }
+
+    [Fact]
+    public void TheModelTradesInThePrimaryBrokersCurrencyNotTheBaseCurrency()
+    {
+        var play = Account(isPlayMoney: true);
+        var schwab = Account(isPlayMoney: false);
+
+        // Shown in Play Money, trading through Schwab: it trades dollars; and the reverse.  No broker: its base currency.
+        Assert.Equal(Currencies.Dollar, (Portfolio([play, schwab]) with { PrimaryAccountId = schwab.AccountId, BaseCurrency = Currencies.PlayMoney }).TradingCurrency);
+        Assert.Equal(Currencies.PlayMoney, (Portfolio([play, schwab]) with { PrimaryAccountId = play.AccountId, BaseCurrency = Currencies.Dollar }).TradingCurrency);
+        Assert.Equal(Currencies.PlayMoney, (Portfolio([]) with { BaseCurrency = Currencies.PlayMoney }).TradingCurrency);
+
+        // A primary that is no longer one of its accounts: none, until the person chooses again.
+        Assert.Null((Portfolio([play, schwab]) with { PrimaryAccountId = Guid.NewGuid() }).PrimaryBroker);
+    }
+
+    private static AccountView Account(bool isPlayMoney) =>
+        new(Guid.NewGuid(), isPlayMoney ? "Play Money" : "Schwab", "Brokerage", isPlayMoney ? "Play Money Brokerage" : "Charles Schwab", null, 0m, 0m, 0m, null, null, [], null, [], IsPlayMoney: isPlayMoney, IsTradable: true);
+
+    private static PortfolioView Portfolio(IReadOnlyList<AccountView> brokers) =>
+        new(Guid.NewGuid(), "Joe 10", 0m, [], null, 0m, [], brokers, false, [], null, false, [], PrimaryChoices: brokers);
 }

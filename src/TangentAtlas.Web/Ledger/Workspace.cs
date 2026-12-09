@@ -40,7 +40,7 @@ public static class Workspace
     public static string KeyOf(HoldingView holding)
     {
         ArgumentNullException.ThrowIfNull(holding);
-        return holding.IsCash ? $"cash|{holding.SecurityCurrency}|{holding.Name}" : KeyOf(holding.Symbol, holding.SecurityCurrency);
+        return holding.IsCash ? $"cash|{holding.SecurityCurrency}|{(holding.Accounts is [var only] ? only.AccountId.ToString() : holding.Name)}" : KeyOf(holding.Symbol, holding.SecurityCurrency);
     }
 
     /// <summary>
@@ -63,11 +63,16 @@ public static class Workspace
         // With a risk setting the weights are relative: a line's target is its weight times the share its thermostat invests.
         var targets = (portfolio.Model?.Lines ?? []).Where(line => line.Class != AssetClass.Cash).ToDictionary(line => KeyOf(line.Symbol, line.SecurityCurrency), line => line.Fraction is { } fraction ? fraction * (portfolio.Model!.ShareIn(line.SecurityCurrency) ?? 0m) : (decimal?)null);
         bool Unweighted(string key) => targets.TryGetValue(key, out var fraction) && fraction is null;
+
+        // Cash is named as the asset it is ("Play Money Dollar"; founder, December 8), not by its account: the Account column
+        // and grouping say where each line is held.
+        static string CashName(HoldingView holding) => string.IsNullOrWhiteSpace(holding.FullName) ? holding.Name : holding.FullName;
+
         var held = portfolio.Holdings
             .Select(holding => new WorkspaceLine(
                 KeyOf(holding),
                 holding.Symbol,
-                holding.IsCash ? holding.Name : NameOf(holding, names),
+                holding.IsCash ? CashName(holding) : NameOf(holding, names),
                 holding.Class,
                 holding.SecurityCurrency,
                 holding.Quantity,
@@ -78,7 +83,8 @@ public static class Workspace
                 holding.IsCash,
                 false,
                 holding.IsCash ? null : restrictions.GetValueOrDefault(RestrictionKeyOf(AtlasLedger.Model.SymbolScheme.Ticker, holding.Symbol)),
-                !holding.IsCash && Unweighted(KeyOf(holding.Symbol, holding.SecurityCurrency))))
+                !holding.IsCash && Unweighted(KeyOf(holding.Symbol, holding.SecurityCurrency)),
+                Accounts: holding.Accounts))
             .ToList();
         var keys = held.Select(line => line.Key).ToHashSet(StringComparer.Ordinal);
 
@@ -120,12 +126,12 @@ public static class Workspace
         var restrictedHeld = held.Where(line => line.IsRestricted).Select(line => line.Symbol.ToUpperInvariant()).ToHashSet(StringComparer.Ordinal);
         foreach (var restriction in restrictions.Values.Where(restriction => restriction.Scheme == AtlasLedger.Model.SymbolScheme.Ticker && !restrictedHeld.Contains(restriction.Code.ToUpperInvariant())))
         {
-            var key = KeyOf(restriction.Code, portfolio.BaseCurrency);
+            var key = KeyOf(restriction.Code, portfolio.TradingCurrency);
             held.RemoveAll(line => line.Key == key && line.IsAdded);
 
             // Not GetValueOrDefault: its default is Cash (0), which put an unknown company among the currencies.
             var assetClass = classes is not null && classes.TryGetValue(restriction.Code, out var known) ? known : AssetClass.Stocks;
-            held.Add(new WorkspaceLine(key, restriction.Code, names?.GetValueOrDefault(restriction.Code) ?? restriction.Code, assetClass, portfolio.BaseCurrency, 0m, null, 0m, 0m, null, false, false, restriction));
+            held.Add(new WorkspaceLine(key, restriction.Code, names?.GetValueOrDefault(restriction.Code) ?? restriction.Code, assetClass, portfolio.TradingCurrency, 0m, null, 0m, 0m, null, false, false, restriction));
         }
 
         var lines = held.Where(line => !removed.Contains(line.Key)).ToArray();

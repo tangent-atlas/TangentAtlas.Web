@@ -17,6 +17,8 @@ namespace TangentAtlas.Web.Ledger;
 /// <param name="IsTradable">Whether a model can trade it: a brokerage account that isn't read-only.</param>
 /// <param name="IsFavorite">Whether the signed-in person has starred it.</param>
 /// <param name="Views">The same account's figures in each other currency the tenant has.</param>
+/// <param name="Offers">What its broker offers a personal index as a reserve asset (its cash first, then its listings);
+/// empty for an account a model can't trade.</param>
 public sealed record AccountView(
     Guid AccountId,
     string Name,
@@ -37,7 +39,8 @@ public sealed record AccountView(
     string HomeCurrency = Currencies.Dollar,
     IReadOnlyDictionary<string, AccountView>? Views = null,
     bool IsTradable = false,
-    bool IsFavorite = false)
+    bool IsFavorite = false,
+    IReadOnlyList<ReserveChoice>? Offers = null)
 {
     /// <summary>Gets the currencies it can be shown in, its own first.</summary>
     public IReadOnlyList<string> Choices => this.Views is null ? [this.Currency] : [this.HomeCurrency, .. this.Views.Keys.Where(key => key != this.HomeCurrency).Order(StringComparer.Ordinal)];

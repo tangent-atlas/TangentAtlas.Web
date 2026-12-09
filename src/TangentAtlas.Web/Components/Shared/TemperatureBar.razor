@@ -1,0 +1,11 @@
+@* The temperature bar (founder, December 6): stocks hot on the left, the reserve cold on the right.  A thin bar; the
+   widths are whole percents, so they always make a whole bar, and the screen reader hears the shares. *@
+<div role="img" aria-label="@($"Stocks {Stocks}%, reserve {100 - Stocks}%")" style="display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--bg-neutral); margin: 4px 0 6px;">
+    <div style="width: @(Stocks)%; background: #E24B4A;"></div>
+    <div style="width: @(100 - Stocks)%; background: #378ADD;"></div>
+</div>
+
+@code {
+    /// <summary>The stocks' share of the bar, in whole percent; the reserve is the rest.</summary>
+    [Parameter, EditorRequired] public int Stocks { get; set; }
+}

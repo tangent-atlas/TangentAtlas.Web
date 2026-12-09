@@ -1,0 +1,13 @@
+@* The Play Money Brokerage's mark (founder, December 2: "make up one for our Play Money Broker"): a coin with a play button
+   struck in it, in the site's green.  Our own; it stands where a broker's logo stands on the New account page. *@
+<svg class="ta-play-money-mark" viewBox="0 0 48 48" width="@Size" height="@Size" role="img" aria-label="Play Money Brokerage">
+    <rect width="48" height="48" rx="11" fill="#0F6E56" />
+    <circle cx="24" cy="24" r="14.5" fill="none" stroke="#fff" stroke-width="2.5" />
+    <circle cx="24" cy="24" r="10.5" fill="none" stroke="#fff" stroke-width="1" stroke-dasharray="1.6 2.2" opacity="0.8" />
+    <path d="M21 17.5 L31 24 L21 30.5 Z" fill="#fff" />
+</svg>
+
+@code {
+    /// <summary>Its width and height, in pixels.</summary>
+    [Parameter] public int Size { get; set; } = 48;
+}

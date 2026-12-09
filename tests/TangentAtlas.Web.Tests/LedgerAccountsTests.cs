@@ -73,7 +73,8 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         // until something changes.
         Assert.Matches(@"<option value=""Manual"">Manual</option>\s*<option value=""TargetWeights"" selected(="")?>Target weights</option>\s*<option value=""PersonalIndex"">Personal index</option>", html);
         Assert.DoesNotContain("value=\"AsParent\"", html);   // nothing above it has a mode
-        Assert.Matches(@"aria-label=""Volatility target""[^>]*aria-valuetext=""Off""", html);   // the risk dial: fully invested
+        Assert.DoesNotContain("aria-label=\"Volatility target\"", html);   // no dial under target weights (December 2)
+        Assert.Contains("Each holding is kept at its weight: a share of the whole portfolio, the cash the rest.", html);
         Assert.DoesNotContain("<dt>Model</dt>", html);
         Assert.DoesNotContain("Restricted list", html);
         Assert.DoesNotContain("Base currency", html);
@@ -89,10 +90,24 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         Assert.DoesNotContain("Show restricted", html);   // always shown, in the order chosen
         Assert.Matches(@"class=""ta-btn ta-btn-primary ta-commit"" disabled", html);
 
-        // A tile for each asset class, cash first, each with its own view and sort.
-        Assert.Matches(@"aria-label=""Cash""[\s\S]*aria-label=""Stocks""", html);
-        Assert.Contains("aria-label=\"Stocks view\"", html);
-        Assert.Contains("aria-label=\"Sort Stocks\"", html);
+        // One Holdings card (December 2); by default sorted by value, as icons, not grouped (founder, December 8), so no group
+        // headings.
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, @"id=""holdings-heading"""));
+        Assert.DoesNotContain("class=\"ta-group-label\"", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("ta-class-swatch", html, StringComparison.Ordinal);
+
+        // Sort and View, as File Explorer's (founder, December 8): one word a choice, a dot on each current one; the groupings
+        // are None and Asset class (by account waits for more than one broker), and those not supported yet aren't offered.
+        var sortMenu = System.Text.RegularExpressions.Regex.Match(html, @"aria-label=""Sort holdings""[\s\S]*?</details>").Value;
+        var words = System.Text.RegularExpressions.Regex.Matches(sortMenu, @"role=""menuitemradio"" aria-checked=""(true|false)""[^>]*>([^<]+)</button>")
+            .Select(match => (match.Groups[2].Value, match.Groups[1].Value == "true")).ToArray();
+        Assert.Equal(
+            [("Value", true), ("Weight", false), ("Ticker", false), ("Name", false), ("Shares", false), ("Descending", true), ("Ascending", false), ("None", true), ("Asset class", false)],
+            words);
+        Assert.Matches(@"aria-label=""Holdings view""[\s\S]*?aria-checked=""true""[^>]*><svg[\s\S]*?</svg>Icons</button>", html);
+        Assert.DoesNotContain("<select class=\"ta-input ta-input-small\" aria-label=\"Group holdings by\"", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("not loaded yet", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("aria-label=\"Sort Stocks\"", html);
         Assert.Matches(@"ta-holding-symbol"">MSFT</div>\s*<div class=""ta-holding-shares"">54%</div>", html);   // by value: MSFT first
         Assert.Matches(@"Actions for MSFT[\s\S]*?</svg>Remove</button>\s*<button[^>]*><svg[\s\S]*?</svg>Restrict</button>\s*</div>", html);   // target weights: Remove, then Restrict
         Assert.DoesNotContain("draggable=\"true\"", html);

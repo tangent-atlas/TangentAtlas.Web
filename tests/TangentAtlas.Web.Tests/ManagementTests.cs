@@ -68,7 +68,7 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
     }
 
     [Fact]
-    public void ANewModeKeepsTheRiskSettingAndLeavesTheOldModelAlone()
+    public void ANewPersonalIndexStartsAtZeroInPlayMoneyAndLeavesTheOldModelAlone()
     {
         var weights = Thermostat();
         var rows = Management.Build(new ManagementPlan(ManagedAs.PersonalIndex, 25), Context(weights), [], [], Guid.NewGuid);
@@ -76,15 +76,20 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
         Assert.Equal([("Insert", "Model"), ("Insert", "IndexModel"), ("Update", "Portfolio")], rows.Select(row => (row.Action, row.Table)));
         var model = Row<ModelDto>(rows[0]);
         Assert.NotEqual(weights.ModelId, model.ModelId);   // a model another portfolio may share is never rewritten
-        Assert.Equal(
-            (ModelKind.ConstantWeightIndex, CashRule.VolatilityTarget, (decimal?)0.15m, (int?)21, (decimal?)0.02m, 0.01m),
-            (model.ModelKind, model.CashRule, model.VolatilityTarget, model.VolatilityWindow, model.VolatilityBand, model.Band));
-        var index = Row<IndexModelDto>(rows[1]);
-        Assert.Equal((model.ModelId, 25, "TA500"), (index.ModelId, index.Companies, index.IndexCode));
+        Assert.Equal((ModelKind.ConstantWeightIndex, CashRule.None, 0.01m), (model.ModelKind, model.CashRule, model.Band));
 
-        // A parent's thermostat carries over to a mode of its own, too.
+        // The thermostat's setting is the index's (model 1.2): 0% until turned (founder, December 6).  The reserve asset is
+        // the portfolio's, and pointing the portfolio at its new model keeps it (founder, December 8).
+        var index = Row<IndexModelDto>(rows[1]);
+        Assert.Equal((model.ModelId, 25, "TA500", 0m), (index.ModelId, index.Companies, index.IndexCode, index.VolatilityTarget));
+        var sgov = Guid.NewGuid();
+        var withReserve = Context(weights) with { Portfolio = new PortfolioDto { PortfolioId = PortfolioId, ModelId = weights.ModelId, ReserveAssetId = sgov, RowVersion = 4 } };
+        var pointed = Row<PortfolioDto>(Management.Build(new ManagementPlan(ManagedAs.PersonalIndex, 25), withReserve, [], [], Guid.NewGuid)[^1]);
+        Assert.Equal(sgov, pointed.ReserveAssetId);
+
+        // A mode of its own under a parent is fully invested target weights: no thermostat there.
         var own = Management.Build(new ManagementPlan(ManagedAs.TargetWeights), Context(weights, owns: false, parent: "Retirement"), [], [], Guid.NewGuid);
-        Assert.Equal(CashRule.VolatilityTarget, Row<ModelDto>(own[0]).CashRule);
+        Assert.Equal((ModelKind.FixedWeights, CashRule.None), (Row<ModelDto>(own[0]).ModelKind, Row<ModelDto>(own[0]).CashRule));
     }
 
     [Fact]
@@ -206,14 +211,18 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
         try
         {
             using var client = factory.CreateClient();
-            foreach (var path in new[] { "/dashboard", $"/portfolios/{Joe10}" })
-            {
-                var html = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync(path, cancellationToken));
-                var reminder = html.IndexOf(">The kids' college fund</p>", StringComparison.Ordinal);
-                var status = html.IndexOf("<p class=\"ta-portfolio-status\">", StringComparison.Ordinal);
-                Assert.True(reminder > 0, path);
-                Assert.True(status > reminder, path);   // the person's words first, then Tangent Atlas's
-            }
+            var html = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/dashboard", cancellationToken));
+            var reminder = html.IndexOf(">The kids' college fund</p>", StringComparison.Ordinal);
+            var status = html.IndexOf("<p class=\"ta-portfolio-status\">", StringComparison.Ordinal);
+            Assert.True(reminder > 0);
+            Assert.True(status > reminder);   // the person's words first, then Tangent Atlas's
+
+            // Its own page: the description, but no status line, since the Strategy card shows the same settings (founder,
+            // December 8).
+            var page = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync($"/portfolios/{Joe10}", cancellationToken));
+            Assert.Contains(">The kids' college fund</p>", page, StringComparison.Ordinal);
+            Assert.DoesNotContain("ta-portfolio-status", page, StringComparison.Ordinal);
+            Assert.Contains(">Strategy</h2>", page, StringComparison.Ordinal);
         }
         finally
         {
@@ -239,46 +248,28 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
     }
 
     [Fact]
-    public void TurningTheRiskDialRewritesItsOwnModelsTargetOnly()
+    public void TheDialIsTheIndexsOwnRow()
     {
-        var weights = Thermostat();
+        var model = Thermostat(ModelKind.ConstantWeightIndex);
+        var row = new IndexModelDto { ModelId = model.ModelId, Companies = 10, IndexCode = Management.IndexCode, VolatilityTarget = 0.15m, RowVersion = 7 };
 
-        var row = Row<ModelDto>(Management.Build(new ManagementPlan(ManagedAs.TargetWeights, null, new RiskChange(0.2m)), Context(weights), [], [], Guid.NewGuid).Single());
+        var turned = Row<IndexModelDto>(Management.Build(new ManagementPlan(ManagedAs.PersonalIndex, 10, new RiskChange(0.2m)), Context(model, index: row), [], [], Guid.NewGuid).Single());
+        Assert.Equal((0.2m, 10, 7L), (turned.VolatilityTarget, turned.Companies, turned.RowVersion));
 
-        Assert.Equal((weights.ModelId, CashRule.VolatilityTarget, 0.2m, 21, 0.02m, 0.01m, weights.Name), (row.ModelId, row.CashRule, row.VolatilityTarget, row.VolatilityWindow, row.VolatilityBand, row.Band, row.Name));
-
-        var off = Row<ModelDto>(Management.Build(new ManagementPlan(ManagedAs.TargetWeights, null, new RiskChange(null)), Context(weights), [], [], Guid.NewGuid).Single());
-        Assert.Equal((CashRule.None, (decimal?)null), (off.CashRule, off.VolatilityTarget));
-
-        // The same target is no change; without a turn, target weights it already has still takes its lines elsewhere.
-        Assert.Empty(Management.Build(new ManagementPlan(ManagedAs.TargetWeights, null, new RiskChange(0.15m)), Context(weights), [], [], Guid.NewGuid));
-        Assert.Throws<ArgumentException>(() => Management.Build(new ManagementPlan(ManagedAs.TargetWeights), Context(weights), [], [], Guid.NewGuid));
-    }
-
-    [Fact]
-    public void ARiskDialTurnedFromFullyInvestedGetsTheThermostatsWindow()
-    {
-        var full = Thermostat();
-        full.CashRule = CashRule.None;
-        full.VolatilityTarget = null;
-        full.VolatilityWindow = null;
-
-        var row = Row<ModelDto>(Management.Build(new ManagementPlan(ManagedAs.TargetWeights, null, new RiskChange(0.12m)), Context(full), [], [], Guid.NewGuid).Single());
-
-        Assert.Equal((CashRule.VolatilityTarget, 0.12m, 21), (row.CashRule, row.VolatilityTarget, row.VolatilityWindow));
+        // The same setting is no change; target weights have no dial to turn.
+        Assert.Empty(Management.Build(new ManagementPlan(ManagedAs.PersonalIndex, 10, new RiskChange(0.15m)), Context(model, index: row), [], [], Guid.NewGuid));
+        Assert.Throws<ArgumentException>(() => Management.Build(new ManagementPlan(ManagedAs.TargetWeights, null, new RiskChange(0.2m)), Context(Thermostat()), [], [], Guid.NewGuid));
     }
 
     [Fact]
     public void APersonalIndexTakesItsCompaniesAndItsRiskInOneCommit()
     {
         var index = Thermostat(ModelKind.ConstantWeightIndex);
-        var row = new IndexModelDto { ModelId = index.ModelId, Companies = 10, IndexCode = Management.IndexCode, RowVersion = 7 };
+        var row = new IndexModelDto { ModelId = index.ModelId, Companies = 10, IndexCode = Management.IndexCode, VolatilityTarget = 0.15m, RowVersion = 7 };
 
-        var rows = Management.Build(new ManagementPlan(ManagedAs.PersonalIndex, 25, new RiskChange(0.1m)), Context(index, index: row), [], [], Guid.NewGuid);
+        var change = Row<IndexModelDto>(Management.Build(new ManagementPlan(ManagedAs.PersonalIndex, 25, new RiskChange(0.1m)), Context(index, index: row), [], [], Guid.NewGuid).Single());
 
-        Assert.Equal(["IndexModel", "Model"], rows.Select(operation => operation.Table));
-        Assert.Equal(25, Row<IndexModelDto>(rows[0]).Companies);
-        Assert.Equal(0.1m, Row<ModelDto>(rows[1]).VolatilityTarget);
+        Assert.Equal((25, 0.1m), (change.Companies, change.VolatilityTarget));
     }
 
     [Fact]
@@ -287,11 +278,12 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
         var rows = Management.Build(new ManagementPlan(ManagedAs.PersonalIndex, 25, new RiskChange(0.18m)), Context(Thermostat()), [], [], Guid.NewGuid);
 
         var model = Row<ModelDto>(rows.First(operation => operation.Table == "Model"));
-        Assert.Equal((ModelKind.ConstantWeightIndex, CashRule.VolatilityTarget, 0.18m), (model.ModelKind, model.CashRule, model.VolatilityTarget));
+        var index = Row<IndexModelDto>(rows.First(operation => operation.Table == "IndexModel"));
+        Assert.Equal((ModelKind.ConstantWeightIndex, CashRule.None, 0.18m), (model.ModelKind, model.CashRule, index.VolatilityTarget));
     }
 
     [Fact]
-    public async Task ThePortfolioPageHasTheDialsAndTheCardsTwoSections()
+    public async Task ThePortfolioPageHasTheCardsTwoSectionsAndTargetWeightsNoDials()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         factory.Ledger.IsMember = true;
@@ -299,11 +291,21 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
 
         var html = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync($"/portfolios/{Joe10}", cancellationToken));
 
-        Assert.Matches(@"role=""slider""[^>]*aria-label=""Volatility target""", html);
+        // The Joe 10 is managed by target weights: no dials (founder, December 2: the volatility dial is the personal
+        // index's; target weights seek the weights given in the model), but what its weights mean.
+        Assert.DoesNotContain("role=\"slider\"", html, StringComparison.Ordinal);
+        Assert.Contains("Type the weights in the details.", html, StringComparison.Ordinal);
         var actual = html.IndexOf("<h3 class=\"ta-stat-title\">Actual</h3>", StringComparison.Ordinal);
-        var history = html.IndexOf("<h3 class=\"ta-stat-title\">Five Year History</h3>", StringComparison.Ordinal);
-        Assert.True(actual > 0 && history > actual);
-        Assert.DoesNotContain("<h3 class=\"ta-stat-title\">", await client.GetStringAsync("/dashboard", cancellationToken), StringComparison.Ordinal);   // the dashboard's card: one row, as before
+        var history = System.Text.RegularExpressions.Regex.Match(html, @"<h3 class=""ta-stat-title""( title=""[^""]*"")?>Five Year History</h3>");
+        Assert.True(actual > 0 && history.Success && history.Index > actual);
+
+        // Its days on hover over the heading, when there are figures (founder, December 8).
+        if (history.Groups[1].Success)
+        {
+            Assert.Matches(@" title=""[A-Z][a-z]+ \d{1,2}, \d{4} – [A-Z][a-z]+ \d{1,2}, \d{4}""", System.Net.WebUtility.HtmlDecode(history.Groups[1].Value));
+        }
+
+        Assert.DoesNotContain("<h3 class=\"ta-stat-title\"", await client.GetStringAsync("/dashboard", cancellationToken), StringComparison.Ordinal);   // the dashboard's card: one row, as before
     }
 
     private static ManagementContext Context(ModelDto? governing = null, bool owns = true, IndexModelDto? index = null, string? parent = null) =>
@@ -314,10 +316,7 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
         ModelId = Guid.NewGuid(),
         Name = "Joe 10",
         ModelKind = kind,
-        CashRule = CashRule.VolatilityTarget,
-        VolatilityTarget = 0.15m,
-        VolatilityWindow = 21,
-        VolatilityBand = 0.02m,
+        CashRule = CashRule.None,
         Band = 0.01m,
     };
 

@@ -335,6 +335,7 @@ public sealed class StandInLedger : HttpMessageHandler
             ChartMember = new() { Rows = Of<ChartMemberDto>("ChartMember"), Deleted = Deleted<ChartMemberDto>("ChartMember") },
             Symbol = Rows(Of<SymbolDto>("Symbol")),
             Asset = Rows(Of<AssetDto>("Asset")),
+            UserSetting = Rows(Of<UserSettingDto>("UserSetting")),
         });
         return Ok("[]");
     }
@@ -358,7 +359,7 @@ public sealed class StandInLedger : HttpMessageHandler
         return new LedgerSyncChanges
         {
             CurrencyRate = Rows(new CurrencyRateDto { FromCurrency = "USD", ToCurrency = "USD", Rate = 1m }),
-            Institution = Rows(new InstitutionDto { InstitutionId = broker, Name = "Play Money Brokerage", Source = EventSource.Simulator }),
+            Institution = Rows(new InstitutionDto { InstitutionId = broker, Name = "Play Money Brokerage", Source = EventSource.Simulator, SettlementAssetId = dollar }),
             Model = Rows(new ModelDto { ModelId = model, Name = "Joe 10", Band = 0.05m }),
             Node = Rows(
                 new NodeDto { NodeId = household, DisplayName = "Household", FullName = "Household", NodeType = NodeType.Household },
@@ -366,7 +367,8 @@ public sealed class StandInLedger : HttpMessageHandler
                 new NodeDto { NodeId = account, DisplayName = "Play Money", FullName = "Joe 10's Play Money account", NodeType = NodeType.Account },
                 new NodeDto { NodeId = aapl, DisplayName = "Apple", FullName = "Apple Inc.", NodeType = NodeType.Asset },
                 new NodeDto { NodeId = msft, DisplayName = "Microsoft", FullName = "Microsoft Corporation", NodeType = NodeType.Asset },
-                new NodeDto { NodeId = dollar, DisplayName = "USD", FullName = "US Dollar", NodeType = NodeType.Asset }),
+                new NodeDto { NodeId = dollar, DisplayName = "USD", FullName = "US Dollar", NodeType = NodeType.Asset },
+                new NodeDto { NodeId = CurrencyAssets.PlayMoneyId, DisplayName = "PMD", FullName = "Play Money Dollar", NodeType = NodeType.Asset }),
             Account = Rows(new AccountDto { AccountId = account, AccountType = AccountType.Brokerage, ExternalAccountId = "PAPER-100010", InstitutionId = broker }),
             Portfolio = Rows(new PortfolioDto { PortfolioId = portfolio, ModelId = model }),
             Edge = Rows(
@@ -402,7 +404,8 @@ public sealed class StandInLedger : HttpMessageHandler
             Asset = Rows(
                 new AssetDto { AssetId = aapl, AssetType = AssetType.Equity, QuantityFactor = 1m, PriceFactor = 1m, QuoteCurrency = "USD" },
                 new AssetDto { AssetId = msft, AssetType = AssetType.Equity, QuantityFactor = 1m, PriceFactor = 1m, QuoteCurrency = "USD" },
-                new AssetDto { AssetId = dollar, AssetType = AssetType.Cash, QuantityFactor = 1m, PriceFactor = 1m, QuoteCurrency = "USD" }),
+                new AssetDto { AssetId = dollar, AssetType = AssetType.Cash, QuantityFactor = 1m, PriceFactor = 1m, QuoteCurrency = "USD" },
+                new AssetDto { AssetId = CurrencyAssets.PlayMoneyId, AssetType = AssetType.Cash, QuantityFactor = 1m, PriceFactor = 1m, QuoteCurrency = "PMD" }),
             EffectivePrice = Rows(
                 new EffectivePriceDto { AssetId = aapl, Price = 342.10m, Currency = "USD", AsOf = close, Source = PriceSource.Market },
                 new EffectivePriceDto { AssetId = msft, Price = 510.00m, Currency = "USD", AsOf = close, Source = PriceSource.Market },
@@ -414,7 +417,8 @@ public sealed class StandInLedger : HttpMessageHandler
             Symbol = Rows(
                 new SymbolDto { Scheme = "Ticker", Code = "AAPL", Currency = "USD", NodeId = aapl },
                 new SymbolDto { Scheme = "Ticker", Code = "MSFT", Currency = "USD", NodeId = msft },
-                new SymbolDto { Scheme = "Currency", Code = "USD", Currency = "USD", NodeId = dollar }),
+                new SymbolDto { Scheme = "Currency", Code = "USD", Currency = "USD", NodeId = dollar },
+                new SymbolDto { Scheme = "Currency", Code = "PMD", Currency = "PMD", NodeId = CurrencyAssets.PlayMoneyId }),
             Weight = Rows(
                 new WeightDto { ModelId = model, AssetId = aapl, Fraction = 0.36m },
                 new WeightDto { ModelId = model, AssetId = msft, Fraction = 0.54m }),

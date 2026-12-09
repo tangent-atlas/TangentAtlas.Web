@@ -20,15 +20,15 @@ public class PortfolioStatusTests
     public void TheThermostatSettingInTheModelsOwnTerms()
     {
         Assert.Equal(
-            "Target weights, with a 15% volatility target.",
+            "Personal index of 10 companies, with a 15% volatility target.",
             PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, 0.288462m, 0.52m))));
         Assert.Equal(
-            "Target weights, with a 15% volatility target.",
+            "Personal index of 10 companies, with a 15% volatility target.",
             PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, 1m, 0.12m), cash: 0m, stocks: 1_000_000m)));
 
         // Nothing about measuring: the figures use whatever prices there are (founder, December 2).
         Assert.Equal(
-            "Target weights, with a 15% volatility target.",
+            "Personal index of 10 companies, with a 15% volatility target.",
             PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, null, null, "Its volatility needs 2 daily returns of every holding; there is 1."))));
     }
 
@@ -45,8 +45,8 @@ public class PortfolioStatusTests
     public void RestrictionsAreADetailItLeavesOut()
     {
         // Founder, December 2: what is restricted is shown on the portfolio's page, not in its status.
-        Assert.Equal("Target weights, with a 15% volatility target.", PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, 0.288462m, 0.52m), restricted: "AAPL")));
-        Assert.Equal("Target weights, with a 15% volatility target.", PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, 0.288462m, 0.52m), restricted: ["META", "AAPL", "JPM"])));
+        Assert.Equal("Personal index of 10 companies, with a 15% volatility target.", PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, 0.288462m, 0.52m), restricted: "AAPL")));
+        Assert.Equal("Personal index of 10 companies, with a 15% volatility target.", PortfolioStatus.Of(Portfolio("Joe 10", Thermostat("Joe 10", TenCompanies, 0.288462m, 0.52m), restricted: ["META", "AAPL", "JPM"])));
     }
 
     [Fact]
@@ -61,12 +61,12 @@ public class PortfolioStatusTests
     [Fact]
     public void APersonalIndexByItsCompanies()
     {
-        static ModelView Index(int companies, CashRule rule) =>
-            new("Joe 10", ModelKind.ConstantWeightIndex, rule, rule == CashRule.VolatilityTarget ? 0.15m : null, companies, [], false, Guid.NewGuid(), [new ThermostatView("PMD", 0.3m, 0.5m, new DateOnly(2026, 11, 27), null)]);
+        static ModelView Index(int companies, decimal? target) =>
+            new("Joe 10", ModelKind.ConstantWeightIndex, CashRule.None, target, companies, [], false, Guid.NewGuid(), [new ThermostatView("PMD", 0.3m, 0.5m, new DateOnly(2026, 11, 27), null)]);
 
-        Assert.Equal("Personal index of 10 companies, with a 15% volatility target.", PortfolioStatus.Of(Portfolio("Joe 10", Index(10, CashRule.VolatilityTarget))));
-        Assert.Equal("Personal index of 1 company.", PortfolioStatus.Of(Portfolio("Joe 1", Index(1, CashRule.None))));
-        Assert.Equal("Personal index of 10 companies, with a 15% volatility target.", PortfolioStatus.Of(Portfolio("Joe 10", Index(10, CashRule.VolatilityTarget), restricted: "XOM")));
+        Assert.Equal("Personal index of 10 companies, with a 15% volatility target.", PortfolioStatus.Of(Portfolio("Joe 10", Index(10, 0.15m))));
+        Assert.Equal("Personal index of 1 company, with a 0% volatility target.", PortfolioStatus.Of(Portfolio("Joe 1", Index(1, 0m))));
+        Assert.Equal("Personal index of 10 companies, with a 15% volatility target.", PortfolioStatus.Of(Portfolio("Joe 10", Index(10, 0.15m), restricted: "XOM")));
     }
 
     [Fact]
@@ -120,5 +120,5 @@ public class PortfolioStatusTests
             Restrictions: [.. restricted.Select(code => new RestrictionView(SymbolScheme.Ticker, code, Guid.Empty, "Joe 10", false))]);
 
     private static ModelView Thermostat(string name, IReadOnlyList<ModelLineView> lines, decimal? share, decimal? volatility, string? reason = null) =>
-        new(name, ModelKind.FixedWeights, CashRule.VolatilityTarget, 0.15m, null, lines, false, Guid.NewGuid(), [new ThermostatView("PMD", share, volatility, new DateOnly(2026, 11, 27), reason)]);
+        new(name, ModelKind.ConstantWeightIndex, CashRule.None, 0.15m, 10, lines, false, Guid.NewGuid(), [new ThermostatView("PMD", share, volatility, new DateOnly(2026, 11, 27), reason)]);
 }

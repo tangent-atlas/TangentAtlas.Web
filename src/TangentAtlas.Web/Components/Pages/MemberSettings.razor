@@ -8,7 +8,10 @@
 @* A member's Settings (founder, November 29; Simplifi's paradigm): one page for a portfolio, a simulated account and,
    later, a linked one, opened by the gear on its own page.  On the left, its sections; on the right, one section, saved on
    its own.  Which sections there are depends on what it is:
-   - General, for every member: its name and description; a portfolio's base currency; an account's type and number.
+   - General, for every member: its name and description; a portfolio's base currency and primary broker (founder,
+     December 2: the brokerage account its model trades through; the base currency is only what its figures are shown
+     in) and, for a portfolio with a model of its own, its reserve asset (founder, December 8: set once and forgotten;
+     the thermostat's dials stay on the portfolio's page); an account's type and number.
    - Connection, for an account: where it is held, how it is connected (Play Money is simulated; Schwab and Plaid later,
      with Refresh, Reconnect and "Make manual", and the connection's own settings a level up, since one sign-in covers
      several accounts), and whether it is traded.
@@ -68,6 +71,46 @@
                                     }
                                 </select>
                             </label>
+                            var brokers = portfolio.PrimaryChoices ?? [];
+                            <label class="ta-field">
+                                <span>Primary broker</span>
+                                <select class="ta-input" @bind="primary" disabled="@(saving || brokers.Count < 2 || !RendererInfo.IsInteractive)" aria-describedby="primary-broker-caption">
+                                    @if (brokers.Count == 0)
+                                    {
+                                        <option value="">No brokerage account yet</option>
+                                    }
+                                    else if (brokers.Count > 1 && Chosen(portfolio) is null)
+                                    {
+                                        <option value="">Choose one</option>
+                                    }
+                                    @foreach (var broker in brokers)
+                                    {
+                                        <option value="@broker.AccountId">@BrokerName(broker)</option>
+                                    }
+                                </select>
+                            </label>
+                            <p id="primary-broker-caption" class="ta-caption">@PrimaryCaption(brokers.Count)</p>
+                            @if (portfolio.Model is { IsInherited: false } own)
+                            {
+                                var offered = ReserveOptions(portfolio);
+                                <label class="ta-field">
+                                    <span>Reserve asset</span>
+                                    <select class="ta-input" @bind="reserve" disabled="@(saving || offered.Count < 2 || !RendererInfo.IsInteractive)" aria-describedby="reserve-caption">
+                                        @foreach (var choice in offered)
+                                        {
+                                            <option value="@(choice.IsCash ? "" : choice.AssetId.ToString())">@(choice.IsCash ? $"{choice.Symbol} (the broker's cash)" : $"{choice.Symbol}: {choice.Name}")</option>
+                                        }
+                                    </select>
+                                </label>
+                                <p id="reserve-caption" class="ta-caption">@ReserveCaption(own, offered.Count)</p>
+                            }
+                            @if (TradingCurrencyChosen(portfolio) is { } trades && trades != currency)
+                            {
+                                <p class="ta-caption">
+                                    Its primary broker trades in @Currencies.Name(trades); its figures are shown in @Currencies.Name(currency).
+                                    <button type="button" class="ta-link-btn" disabled="@saving" @onclick="() => currency = trades">Show them in @Currencies.Name(trades)</button>
+                                </p>
+                            }
                         }
                         else if (Account is { } account)
                         {
@@ -121,6 +164,10 @@
     private string name = "";
     private string? description;
     private string currency = Currencies.Dollar;
+    private string primary = "";
+
+    /// <summary>The reserve asset in the form: its ID, or empty for the trading broker's cash (none set).</summary>
+    private string reserve = "";
     private bool filled;
     private bool saving;
     private bool saved;
@@ -147,7 +194,56 @@
     private SettingsSection Current => Sections.FirstOrDefault(section => section.Slug.Equals(Section, StringComparison.OrdinalIgnoreCase)) ?? General;
 
     private bool Changed =>
-        name.Trim() != Name || NewPortfolios.DescriptionOf(description) != Description || (Portfolio is { } portfolio && currency != portfolio.BaseCurrency);
+        name.Trim() != Name || NewPortfolios.DescriptionOf(description) != Description || (Portfolio is { } portfolio && (currency != portfolio.BaseCurrency || PrimaryChanged(portfolio) || reserve != ReserveOf(portfolio)));
+
+    /// <summary>The reserve asset as saved: its ID, or empty for the broker's cash.</summary>
+    private static string ReserveOf(PortfolioView portfolio) => portfolio.Model?.Reserve is { IsCash: false } security ? security.AssetId.ToString() : "";
+
+    /// <summary>
+    /// What the reserve drop-down offers: what the broker chosen in the form offers (its cash first, then its listings); the
+    /// reserve saved now first if that broker doesn't offer it, so the form never shows a reserve that isn't the one in force.
+    /// Tangent Atlas lists what the broker offers, and chooses and recommends none.
+    /// </summary>
+    private IReadOnlyList<ReserveChoice> ReserveOptions(PortfolioView portfolio)
+    {
+        var broker = (portfolio.PrimaryChoices ?? []).FirstOrDefault(account => account.AccountId.ToString() == primary) ?? portfolio.PrimaryBroker;
+        IReadOnlyList<ReserveChoice> offered = broker?.Offers is { Count: > 0 } offers
+            ? offers
+            : [new ReserveChoice(Guid.Empty, broker is null ? "Cash" : PortfolioView.TradingCurrencyOf(broker) ?? "Cash", "Cash", "", true)];
+        return portfolio.Model?.Reserve is { IsCash: false } held && offered.All(choice => choice.AssetId != held.AssetId) ? [.. offered, held] : offered;
+    }
+
+    /// <summary>Under the reserve asset: what it is, in the words agreed (addendum 8), and which models use it.</summary>
+    private static string ReserveCaption(ModelView model, int choices) =>
+        (model.HasThermostat
+            ? "What the thermostat holds when it isn't in stocks."
+            : "What a personal index holds when it isn't in stocks; this portfolio's model doesn't use it.")
+        + (choices < 2 ? " Its broker offers only its cash." : string.Empty);
+
+    /// <summary>The caption under the primary broker: what it does, for the number of brokerage accounts there are.</summary>
+    private static string PrimaryCaption(int brokers) => brokers switch
+    {
+        0 => "Add a brokerage account to this portfolio, and its model will trade through it.",
+        1 => "Its model trades through its brokerage account. With more than one, you choose which.",
+        _ => "Its model trades through the primary broker; its other accounts are left alone, to manage on their own pages.",
+    };
+
+    /// <summary>An account as the choice shows it: its name and number.</summary>
+    private static string BrokerName(AccountView account) => account.Number is { } number ? $"{account.Name} {number}" : account.Name;
+
+    /// <summary>The primary broker the person has named, while it is still one of the choices.</summary>
+    private static Guid? Chosen(PortfolioView portfolio) =>
+        portfolio.PrimaryAccountId is { } chosen && (portfolio.PrimaryChoices ?? []).Any(account => account.AccountId == chosen) ? chosen : null;
+
+    /// <summary>What the primary broker field starts at: the primary broker, named or the only one; blank when none.</summary>
+    private static string PrimaryOf(PortfolioView portfolio) => portfolio.PrimaryBroker?.AccountId.ToString() ?? "";
+
+    /// <summary>Whether the person chose another primary broker (only possible with more than one).</summary>
+    private bool PrimaryChanged(PortfolioView portfolio) => (portfolio.PrimaryChoices?.Count ?? 0) > 1 && primary != PrimaryOf(portfolio);
+
+    /// <summary>The currency the broker chosen in the form trades in; none when none is chosen.</summary>
+    private string? TradingCurrencyChosen(PortfolioView portfolio) =>
+        (portfolio.PrimaryChoices ?? []).FirstOrDefault(account => account.AccountId.ToString() == primary) is { } broker ? PortfolioView.TradingCurrencyOf(broker) : null;
 
     /// <summary>The form, as the member is, once it is known (the ledger may arrive after the page).</summary>
     private void Fill()
@@ -155,6 +251,8 @@
         if (!filled && Name is { } known)
         {
             (name, description, currency, filled) = (known, Description, Portfolio?.BaseCurrency ?? Currencies.Dollar, true);
+            primary = Portfolio is { } portfolio ? PrimaryOf(portfolio) : "";
+            reserve = Portfolio is { } shown ? ReserveOf(shown) : "";
         }
     }
 
@@ -177,7 +275,19 @@
         problem = null;
         try
         {
+            var portfolio = Portfolio;
+            var newPrimary = portfolio is not null && PrimaryChanged(portfolio) && Guid.TryParse(primary, out var chosen) ? chosen : (Guid?)null;
             await Lease.SetGeneralAsync(MemberId, name, description, Portfolio is null ? null : currency, CancellationToken.None);
+            if (newPrimary is { } accountId)
+            {
+                await Lease.SetPrimaryAccountAsync(MemberId, accountId, CancellationToken.None);
+            }
+
+            if (portfolio is not null && reserve != ReserveOf(portfolio))
+            {
+                await Lease.SetReserveAssetAsync(MemberId, Guid.TryParse(reserve, out var asset) ? asset : null, CancellationToken.None);
+            }
+
             saved = true;
             Reset();
         }

@@ -42,6 +42,7 @@ public static class SiteSignIn
         var ledger = configuration.GetSection(LedgerOptions.SectionName).Get<LedgerOptions>() ?? new();
         services.AddSingleton(provider);
         services.AddSingleton(ledger);
+        services.AddScoped<TangentAtlas.Web.Ledger.PortfolioDrafts>();   // a portfolio page's uncommitted changes, per connection
 
         var authentication = services.AddAuthentication(options =>
         {

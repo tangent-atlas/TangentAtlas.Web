@@ -10,7 +10,9 @@ using AtlasLedger.Model;
 /// Commit Changes on a portfolio's page (founder, November 27; <c>model-lines-design.md</c>): what the person added and
 /// removed there, saved as the model's lines.  A security added is a line with no weight: in the model, held as it is,
 /// neither bought nor sold until it is given one.  A holding removed is a line of zero weight: sold at the next rebalance.
-/// Re-adding a line removed before takes its zero away again.  A security the household has no listing of yet in the
+/// Re-adding a line removed before takes its zero away again.  A weight typed on the page (founder, December 2: target
+/// weights seek the weights given in the model) is the line's fraction: of the whole portfolio, or with a volatility target
+/// of the share it invests.  A security the household has no listing of yet in the
 /// portfolio's currency gets one (its node, asset and ticker), as a new portfolio's do.
 /// </summary>
 public static class ModelChanges
@@ -32,13 +34,15 @@ public static class ModelChanges
     /// <param name="removed">The holdings removed on the page, by their key on the page (<see cref="Workspace.KeyOf(string, string)"/>).</param>
     /// <param name="listings">The household's listings: each security's key on the page (currency and ticker) to its asset.</param>
     /// <param name="newKey">Makes a new key.</param>
+    /// <param name="weights">The weights typed on the page, by the line's key on the page, as fractions (0.15 for 15%).</param>
     /// <returns>The rows; empty when nothing changes.</returns>
     public static IReadOnlyList<LedgerScriptOperation> Build(
         ModelView model,
         IEnumerable<SecurityChoice> added,
         IEnumerable<string> removed,
         IReadOnlyDictionary<string, Guid> listings,
-        Func<Guid> newKey)
+        Func<Guid> newKey,
+        IReadOnlyDictionary<string, decimal>? weights = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(added);
@@ -60,7 +64,8 @@ public static class ModelChanges
             rows.Add(line is null ? NewPortfolios.InsertRow("Weight", row) : NewPortfolios.UpdateRow("Weight", new { row.ModelId, row.AssetId }, row));
         }
 
-        foreach (var key in removed.Distinct(StringComparer.Ordinal))
+        var gone = removed.ToHashSet(StringComparer.Ordinal);
+        foreach (var key in gone)
         {
             if (lines.TryGetValue(key, out var line))
             {
@@ -75,14 +80,18 @@ public static class ModelChanges
             }
         }
 
+        var typed = weights ?? new Dictionary<string, decimal>();
+        var done = new HashSet<string>(gone, StringComparer.Ordinal);
         foreach (var choice in added.DistinctBy(choice => Workspace.KeyOf(choice.Symbol, choice.Currency)))
         {
             var key = Workspace.KeyOf(choice.Symbol, choice.Currency);
+            decimal? weight = typed.TryGetValue(key, out var given) ? given : null;
+            done.Add(key);
             if (lines.TryGetValue(key, out var line))
             {
-                if (line.Fraction == 0m)
+                if (line.Fraction == 0m || (weight is not null && line.Fraction != weight))
                 {
-                    Write(line, line.AssetId, null);   // removed before: back in the model, held as it is
+                    Write(line, line.AssetId, weight);   // removed before: back in the model, held as it is unless weighted
                 }
 
                 continue;
@@ -95,7 +104,23 @@ public static class ModelChanges
                 created[key] = assetId;
             }
 
-            Write(null, assetId, null);
+            Write(null, assetId, weight);
+        }
+
+        // A weight typed for a line already in the model, or for a holding the model doesn't name yet.
+        foreach (var (key, weight) in typed.Where(pair => !done.Contains(pair.Key)).OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (lines.TryGetValue(key, out var line))
+            {
+                if (line.Fraction != weight)
+                {
+                    Write(line, line.AssetId, weight);
+                }
+            }
+            else if (listings.TryGetValue(key, out var assetId))
+            {
+                Write(null, assetId, weight);
+            }
         }
 
         return rows;

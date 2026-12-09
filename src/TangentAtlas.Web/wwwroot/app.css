@@ -2778,6 +2778,88 @@ a.ta-icon-btn {
     border: 2px solid transparent;
 }
 
+/* The one Holdings card (December 2): its groups as File Explorer's, each a heading that folds it, its holdings beneath. */
+.ta-holdings-card {
+    border: 2px solid transparent;
+}
+
+    .ta-holdings-card .ta-class-controls select[aria-label="Group holdings by"] {
+        max-width: 220px;
+    }
+
+.ta-holdings-section + .ta-holdings-section {
+    margin-top: 16px;
+}
+
+.ta-group-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 40px;
+    padding: 4px 4px 8px;
+    border: 0;
+    border-bottom: 1px solid var(--ta-border);
+    background: transparent;
+    color: var(--ta-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+    .ta-group-head:hover {
+        background: var(--ta-bg-secondary);
+    }
+
+.ta-holdings-section .ta-group-head {
+    margin-bottom: 12px;
+}
+
+.ta-group-chevron {
+    width: 14px;
+    color: #0F6E56;
+}
+
+.ta-group-label {
+    font-weight: 600;
+    font-size: 15px;
+}
+
+.ta-class-details .ta-group-row th {
+    padding: 12px 0 0;
+}
+
+    .ta-class-details .ta-group-row .ta-group-head {
+        margin: 0;
+    }
+
+.ta-class-details .ta-line-grouped th:first-child {
+    padding-left: 24px;
+}
+
+.ta-drop-hint {
+    margin: -8px 0 12px;
+    color: #0F6E56;
+}
+
+/* A target weight typed in the details (target weights): a small box, green while changed and not yet committed. */
+.ta-weight-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.ta-weight-input {
+    width: 72px;
+    text-align: right;
+}
+
+.ta-weight-changed {
+    border-color: #0F6E56;
+    color: #0F6E56;
+    font-weight: 600;
+}
+
 .ta-class-accepts {
     border-color: #9fd8c4;
 }
@@ -2791,15 +2873,8 @@ a.ta-icon-btn {
 }
 
     .ta-class-head .ta-card-title {
-        margin: 0;
-        font-size: 17px;
+        margin: 0;   /* the same size as every card's heading (founder, December 8: Holdings was 17px, the rest 18px) */
     }
-
-.ta-class-swatch {
-    width: 12px;
-    height: 12px;
-    border-radius: 4px;
-}
 
 .ta-class-controls {
     margin-left: auto;
@@ -3385,6 +3460,66 @@ tr.ta-line-restricted td {
     stroke-linejoin: round;
 }
 
+/* Sort and View on the Holdings card, as File Explorer's (founder, December 8): a quiet button with an icon, a word and a
+   chevron; its menu marks each current choice with a dot and draws a line between sets of choices. */
+.ta-tool-menu-button {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 8px;
+    border-radius: 8px;
+    color: var(--ta-text);
+    font: 500 13px 'DM Sans', sans-serif;
+    cursor: pointer;
+    user-select: none;
+}
+
+    .ta-tool-menu-button::-webkit-details-marker { display: none; }
+    .ta-tool-menu-button:hover, .ta-tool-menu[open] > .ta-tool-menu-button { background: rgba(0, 0, 0, 0.06); }
+    .ta-tool-menu-button:focus-visible { outline: 2px solid var(--ta-green-dark); outline-offset: 1px; }
+    .ta-tool-menu-button .ta-tool-menu-chevron { width: 12px; height: 12px; color: var(--ta-text-muted); }
+
+.ta-tool-menu-list { min-width: 180px; }
+
+    .ta-tool-menu-list [role="menuitemradio"] {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        padding: 7px 12px 7px 28px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        font: 500 14px 'DM Sans', sans-serif;
+        color: var(--ta-text);
+        text-align: left;
+        cursor: pointer;
+    }
+
+        .ta-tool-menu-list [role="menuitemradio"]:hover,
+        .ta-tool-menu-list [role="menuitemradio"]:focus-visible { background: var(--ta-bg-secondary); outline: none; }
+
+        .ta-tool-menu-list [role="menuitemradio"][aria-checked="true"]::before {
+            content: "";
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            width: 6px;
+            height: 6px;
+            margin-top: -3px;
+            border-radius: 50%;
+            background: currentColor;
+        }
+
+    .ta-tool-menu-list [role="separator"] {
+        height: 1px;
+        margin: 6px 4px;
+        background: var(--ta-border);
+    }
+
 .ta-node-icon {
     width: 24px;
     height: 24px;
@@ -3488,6 +3623,18 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 .ta-card-lifted { opacity: 0.95 !important; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18); }
     .ta-card-lifted .ta-card-grip { opacity: 1; }
 
+/* The reserve asset's drop-down in "Managed as": its label above it, the drop-down the card's width (the settings page's
+   side-by-side field is wider than the card). */
+.ta-field.ta-reserve {
+    grid-template-columns: 1fr;
+    gap: 4px;
+    margin: 16px 0 0;
+}
+
+    .ta-field.ta-reserve select.ta-input { max-width: none; width: 100%; }
+
+.ta-history-note { color: var(--ta-moved-down); }
+
 /* The thermostat's dials (Dial.razor; founder, December 1): analog knobs side by side in "Managed as". */
 .ta-dials {
     display: flex;
@@ -3548,6 +3695,16 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 
 /* The portfolio card on its own page: Actual, then Five Year History, each its own headings, the figures one size. */
 .ta-stat-section { padding-top: 0; }
+
+/* The portfolio page's Summary, tightened (founder, December 8): the description close under the title, less air between
+   the two sections and their rows, the figures a size smaller. */
+.ta-summary .ta-portfolio-card-head { margin-bottom: 12px; }
+.ta-summary .ta-portfolio-reminder { margin: -8px 0 12px; }
+.ta-summary .ta-stat-section + .ta-stat-section { padding-top: 10px; }
+.ta-summary .ta-stat-title { margin-bottom: 4px; }
+.ta-summary .ta-stat-row { gap: 8px 12px; }
+.ta-summary .ta-plan-stat { gap: 2px; }
+.ta-portfolio-card .ta-summary .ta-plan-value { font-size: 24px; }
 .ta-stat-section + .ta-stat-section { padding-top: 16px; }
 
 .ta-stat-title {
@@ -3576,4 +3733,92 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 .ta-holding-tile.ta-line-leaving {
     border-style: dashed;
     opacity: 0.55;
+}
+
+/* The New account page's steps (December 2): the kinds as a list, then the brokers as tiles with their logos. */
+.ta-choice-list {
+    list-style: none;
+    margin: 16px 0 0;
+    padding: 0;
+    border-top: 1px solid var(--ta-border);
+}
+
+    .ta-choice-list li {
+        border-bottom: 1px solid var(--ta-border);
+    }
+
+.ta-choice {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-height: 48px;
+    padding: 12px 8px;
+    color: var(--ta-text);
+    text-decoration: none;
+}
+
+    .ta-choice:hover, .ta-choice:focus-visible {
+        background: var(--ta-bg-secondary);
+    }
+
+.ta-choice-label {
+    font-weight: 600;
+    min-width: 110px;
+}
+
+.ta-choice-chevron {
+    margin-left: auto;
+    color: #0F6E56;
+    font-size: 18px;
+}
+
+.ta-institution-tiles {
+    list-style: none;
+    margin: 16px 0 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 12px;
+}
+
+.ta-institution-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    height: 100%;
+    box-sizing: border-box;
+    padding: 18px 12px 14px;
+    border: 1px solid var(--ta-border);
+    border-radius: 12px;
+    background: #fff;
+    color: var(--ta-text);
+    text-align: center;
+    text-decoration: none;
+}
+
+    a.ta-institution-tile:hover, a.ta-institution-tile:focus-visible {
+        border-color: #0F6E56;
+        box-shadow: 0 0 0 3px rgba(15, 110, 86, 0.15);
+    }
+
+.ta-institution-later {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.ta-institution-name {
+    font-weight: 600;
+    margin-top: 4px;
+}
+
+.ta-institution-picture .ta-picture {
+    width: 48px;
+    height: 48px;
+}
+
+.ta-new-account-head {
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
 }

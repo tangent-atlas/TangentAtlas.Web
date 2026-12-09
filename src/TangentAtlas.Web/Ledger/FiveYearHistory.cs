@@ -55,6 +55,14 @@ public static class FiveYearHistory
         return Preview.Run(returns, volatilityTarget, data.Window, rates, DateOnly.FromDayNumber(data.From), StartingValue);
     }
 
+    /// <summary>The days a history's figures run over, from its first close to its last: "December 7, 2021 – December 7, 2026".</summary>
+    /// <param name="result">The history.</param>
+    /// <returns>The period; null when there are no figures.</returns>
+    public static string? Period(PreviewResult? result) =>
+        result is { Problem: null, From: { } from, Through: { } through }
+            ? $"{from.ToString("MMMM d, yyyy", English)} – {through.ToString("MMMM d, yyyy", English)}"
+            : null;
+
     /// <summary>The card's five figures for a history (dashes where there is none), in the order and words of the Actual row.</summary>
     /// <param name="result">The history.</param>
     /// <returns>The figures.</returns>

@@ -196,16 +196,18 @@ public static class LedgerProjection
     public static HoldingView[] AddUp(IEnumerable<HoldingView> holdings)
     {
         var lines = holdings
-            .GroupBy(holding => (holding.Symbol, holding.SecurityCurrency, holding.IsCash, Account: holding.IsCash ? holding.Name : null))
+            .GroupBy(holding => (holding.Symbol, holding.SecurityCurrency, holding.IsCash, Account: holding.IsCash ? CashAccountOf(holding) : null))
             .Select(group =>
             {
                 var first = group.First();
                 decimal? value = group.Any(holding => holding.MarketValue is null) ? null : group.Sum(holding => holding.MarketValue!.Value);
+                IReadOnlyList<HoldingShare>? accounts = group.Any(holding => holding.Accounts is not null) ? SharesOf(group) : null;
                 return first with
                 {
                     Quantity = group.Sum(holding => holding.Quantity),
                     MarketValue = value,
                     TargetWeight = null,
+                    Accounts = accounts,
                 };
             })
             .ToArray();
@@ -219,6 +221,20 @@ public static class LedgerProjection
             .ToArray();
     }
 
+    /// <summary>Each account's part of a holding added up across lines, largest first.</summary>
+    private static HoldingShare[] SharesOf(IEnumerable<HoldingView> holdings) =>
+        holdings.SelectMany(holding => holding.Accounts ?? [])
+            .GroupBy(share => share.AccountId)
+            .Select(shares => shares.First() with { Quantity = shares.Sum(share => share.Quantity), Value = shares.Any(share => share.Value is null) ? null : shares.Sum(share => share.Value!.Value) })
+            .OrderByDescending(share => share.Value ?? 0m)
+            .ToArray();
+
+    /// <summary>
+    /// Cash stays a line for each account it is held in (checking's dollars and a card's owed dollars don't net), keyed by
+    /// the account; held in no account (a test's line), by its name.
+    /// </summary>
+    private static string CashAccountOf(HoldingView holding) => holding.Accounts is [var only] ? only.AccountId.ToString() : holding.Name;
+
     /// <summary>A node's children, in the household's order (position, then name).</summary>
     private static IEnumerable<Node> Children(Node node) =>
         node.EdgesByParent.OrderBy(edge => edge.Position).ThenBy(edge => edge.Child.DisplayName, StringComparer.CurrentCulture).Select(edge => edge.Child);
@@ -231,9 +247,9 @@ public static class LedgerProjection
         var direct = children.Where(child => child.NodeType == NodeType.Account && accounts.ContainsKey(child.NodeId)).Select(child => accounts[child.NodeId]).ToArray();
         var charts = children.Where(child => child.NodeType == NodeType.Chart).Select(child => ChartOf(child, starred)).ToArray();
         var all = direct.Concat(portfolios.SelectMany(AllAccounts)).ToArray();
-        var governing = GoverningModel(node, out var inherited);
-        var model = governing?.Name;
-        var modelView = governing is null ? null : ModelViewOf(governing, inherited);
+        var governor = GoverningPortfolio(node, out var inherited);
+        var model = governor?.Model?.Name;
+        var modelView = governor is null ? null : ModelViewOf(governor, inherited);
         var restrictions = Lineage(node)
             .SelectMany(ancestor => (ancestor.Portfolio?.Restrictions ?? []).Select(restriction => new RestrictionView(restriction.Scheme, restriction.Code, ancestor.NodeId, ancestor.DisplayName, ancestor.NodeId != node.NodeId)))
             .DistinctBy(restriction => (restriction.Scheme, restriction.Code.ToUpperInvariant()))
@@ -243,13 +259,8 @@ public static class LedgerProjection
 
         var baseCurrency = string.IsNullOrEmpty(node.Portfolio?.BaseCurrency) ? Currencies.Dollar : node.Portfolio!.BaseCurrency!;
 
-        // A primary brokerage account is needed only when two tradable accounts beneath it hold the same currency.
-        var tradable = all.Where(account => account.IsTradable).ToArray();
-        var overlaps = tradable
-            .SelectMany(account => account.Holdings.Where(holding => holding.Quantity != 0m).Select(holding => (holding.SecurityCurrency, account.AccountId)).Distinct())
-            .GroupBy(pair => pair.SecurityCurrency, StringComparer.Ordinal)
-            .Any(group => group.Count() > 1);
-        IReadOnlyList<AccountView> primaryChoices = overlaps ? tradable : [];
+        // Its primary broker's choices (founder, December 2): every brokerage account beneath it a model can trade.
+        IReadOnlyList<AccountView> primaryChoices = all.Where(account => account.IsTradable).ToArray();
 
         // Its figures in each currency: every account in it, valued in that currency (a holding in a currency with a rate of
         // zero counts zero; one with no rate leaves the total unknown, never assumed).  Its structure is the same in each.
@@ -269,7 +280,7 @@ public static class LedgerProjection
                 node.NodeId,
                 string.IsNullOrWhiteSpace(node.DisplayName) ? "Portfolio" : node.DisplayName,
                 worth,
-                AddUp(counted.SelectMany(account => account.Holdings.Select(holding => holding.IsCash ? holding with { Name = account.Name } : holding))),
+                AddUp(counted.SelectMany(account => account.Holdings.Select(holding => holding with { Accounts = [new HoldingShare(account.AccountId, account.Name, holding.Quantity, holding.MarketValue)] }))),
                 performance,
                 statistics?.NetFlows ?? counted.Sum(account => account.NetContributions),
                 portfolios,
@@ -318,29 +329,38 @@ public static class LedgerProjection
         }
     }
 
-    /// <summary>The model that governs a portfolio: its own, or the nearest active parent's.</summary>
-    private static Model? GoverningModel(Node node, out bool inherited)
+    /// <summary>
+    /// The portfolio whose model governs a portfolio: itself, or the nearest active parent with a model.  Its model, its
+    /// thermostat and its reserve asset are the ones in force (founder, December 8: the reserve and the thermostat are the
+    /// portfolio's).
+    /// </summary>
+    private static Portfolio? GoverningPortfolio(Node node, out bool inherited)
     {
         inherited = false;
         foreach (var current in Lineage(node))
         {
-            if (current.Portfolio is { Model: { } model } && current.NodeStatus == NodeStatus.Active)
+            if (current.Portfolio is { Model: not null } portfolio && current.NodeStatus == NodeStatus.Active)
             {
                 inherited = current.NodeId != node.NodeId;
-                return model;
+                return portfolio;
             }
         }
 
         return null;
     }
 
-    /// <summary>A model, as the "Managed as" pane shows it: its kind, its cash rule, and its fixed weights, largest first.</summary>
-    private static ModelView ModelViewOf(Model model, bool inherited) =>
+    /// <summary>
+    /// A portfolio's model, as the "Managed as" pane shows it: its kind, its cash rule, and its fixed weights, largest first;
+    /// for a personal index the portfolio's thermostat and reserve asset (none: its broker's cash).
+    /// </summary>
+    private static ModelView ModelViewOf(Portfolio portfolio, bool inherited) => ModelViewOf(portfolio.Model!, portfolio, inherited);
+
+    private static ModelView ModelViewOf(Model model, Portfolio portfolio, bool inherited) =>
         new(
             model.Name,
             model.ModelKind,
             model.CashRule,
-            model.CashRule == CashRule.VolatilityTarget ? model.VolatilityTarget : null,
+            model.IndexModel?.VolatilityTarget,
             model.IndexModel?.Companies,
             [
                 .. model.Weights
@@ -350,7 +370,12 @@ public static class LedgerProjection
             ],
             inherited,
             model.ModelId,
-            [.. model.ModelThermostats.OrderBy(thermostat => thermostat.Currency, StringComparer.Ordinal).Select(thermostat => new ThermostatView(thermostat.Currency, thermostat.InvestedShare, thermostat.Volatility, thermostat.Through, thermostat.Reason))]);
+            [.. portfolio.PortfolioThermostats.OrderBy(thermostat => thermostat.Currency, StringComparer.Ordinal).Select(thermostat => new ThermostatView(thermostat.Currency, thermostat.InvestedShare, thermostat.Volatility, thermostat.Through, thermostat.Reason, thermostat.ReserveVolatility))],
+            portfolio.Asset is { } reserve ? ChoiceOf(reserve) : null);
+
+    /// <summary>An asset as a reserve-asset choice: its symbol and name.</summary>
+    private static ReserveChoice ChoiceOf(Asset asset) =>
+        new(asset.AssetId, SymbolOf(asset.Node), asset.Node.FullName is { Length: > 0 } full ? full : asset.Node.DisplayName, asset.QuoteCurrency, asset.AssetType == AssetType.Cash);
 
     /// <summary>
     /// What weights are measured against: the sum of the lines' values regardless of sign, so what is owed (a card's balance)
@@ -375,18 +400,37 @@ public static class LedgerProjection
         var flows = account.AccountFlows.ToArray();
         var books = account.AccountStatistics.ToArray();
         var daysByCurrency = account.AccountDays.GroupBy(day => day.Currency, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.OrderBy(day => day.Date).ToArray(), StringComparer.Ordinal);
-        var model = GoverningModel(account);
+        var governor = GoverningPortfolio(account);
+        var model = governor?.Model;
 
         // A model's weight names a security: a fraction of what the whole portfolio holds in that security's currency.  The
         // cash it keeps in a currency is what its weights in that currency leave over.
         // A line with no weight is in the model with no target (held as it is); a currency's own line names its currency.
-        // With a risk setting the weights are relative: each is scaled by the share its thermostat invests in its currency
-        // (none while it can't be measured yet).
-        decimal ShareOf(string currency) => model is null || model.CashRule != CashRule.VolatilityTarget ? 1m : model.ModelThermostats.FirstOrDefault(thermostat => thermostat.Currency == currency)?.InvestedShare ?? 0m;
-        var targets = model?.Weights.Where(weight => weight.Asset.AssetType != AssetType.Cash && weight.Fraction is not null).ToDictionary(weight => weight.AssetId, weight => weight.Fraction!.Value * ShareOf(weight.Asset.QuoteCurrency)) ?? [];
+        // A personal index's weights are relative: each is scaled by the share its thermostat puts in stocks in its currency
+        // (none while it can't be measured yet), and its reserve asset holds the rest of that currency's pool.
+        decimal ShareOf(string currency) => model?.IndexModel is null ? 1m : governor!.PortfolioThermostats.FirstOrDefault(thermostat => thermostat.Currency == currency)?.InvestedShare ?? 0m;
+        var reserveAsset = model?.IndexModel is not null && governor!.Asset is { AssetType: not AssetType.Cash } held ? held : null;
+        var targets = model?.Weights.Where(weight => weight.Asset.AssetType != AssetType.Cash && weight.Fraction is not null && weight.AssetId != reserveAsset?.AssetId).ToDictionary(weight => weight.AssetId, weight => weight.Fraction!.Value * ShareOf(weight.Asset.QuoteCurrency)) ?? [];
+        if (reserveAsset is not null)
+        {
+            var invested = targets.Where(pair => model!.Weights.First(weight => weight.AssetId == pair.Key).Asset.QuoteCurrency == reserveAsset.QuoteCurrency).Sum(pair => pair.Value);
+            targets[reserveAsset.AssetId] = Math.Max(0m, 1m - invested);
+        }
+
         var namedCurrencies = model?.Weights.GroupBy(weight => weight.Asset.QuoteCurrency, StringComparer.Ordinal).ToDictionary(group => group.Key, group => Math.Max(group.Where(weight => weight.Asset.AssetType == AssetType.Cash).Select(weight => weight.Fraction ?? 0m).DefaultIfEmpty(0m).Max(), Math.Max(0m, 1m - (ShareOf(group.Key) * group.Where(weight => weight.Asset.AssetType != AssetType.Cash).Sum(weight => weight.Fraction ?? 0m)))), StringComparer.Ordinal) ?? [];
+        if (reserveAsset is not null)
+        {
+            // The reserve asset takes what the stocks leave: the currency's own cash keeps only its minimum.
+            namedCurrencies[reserveAsset.QuoteCurrency] = model!.Weights.Where(weight => weight.Asset.AssetType == AssetType.Cash && weight.Asset.QuoteCurrency == reserveAsset.QuoteCurrency).Select(weight => weight.Fraction ?? 0m).DefaultIfEmpty(0m).Max();
+        }
+
         var institution = account.Institution;
         var views = new Dictionary<string, AccountView>(StringComparer.Ordinal);
+
+        // What its broker offers a personal index as a reserve asset (founder, December 7, 2026): its cash, then its listings.
+        IReadOnlyList<ReserveChoice> offers = institution is null || account.AccountType != AccountType.Brokerage || account.IsReadOnly
+            ? []
+            : [ChoiceOf(institution.Asset), .. institution.Listings.Select(listing => ChoiceOf(listing.Asset)).OrderBy(choice => choice.Symbol, StringComparer.Ordinal)];
 
         AccountView Measure(string currency)
         {
@@ -452,7 +496,8 @@ public static class LedgerProjection
                 home,
                 views,
                 account.AccountType == AccountType.Brokerage && !account.IsReadOnly,
-                isFavorite);
+                isFavorite,
+                offers);
         }
 
         foreach (var currency in currencies.Append(home).Distinct(StringComparer.Ordinal))
@@ -501,14 +546,14 @@ public static class LedgerProjection
     /// The model that governs an account, as the ledger decides it: its portfolio's, or else the nearest parent
     /// portfolio's that has one.  Closed portfolios govern nothing; a loop in the tree governs nothing.
     /// </summary>
-    private static Model? GoverningModel(Account account)
+    private static Portfolio? GoverningPortfolio(Account account)
     {
         var seen = new HashSet<Guid> { account.AccountId };
         for (var parent = account.Node.EdgeByChild?.Parent; parent is not null && seen.Add(parent.NodeId); parent = parent.EdgeByChild?.Parent)
         {
-            if (parent.Portfolio is { Model: { } model } && parent.NodeStatus == NodeStatus.Active)
+            if (parent.Portfolio is { Model: not null } portfolio && parent.NodeStatus == NodeStatus.Active)
             {
-                return model;
+                return portfolio;
             }
         }
 

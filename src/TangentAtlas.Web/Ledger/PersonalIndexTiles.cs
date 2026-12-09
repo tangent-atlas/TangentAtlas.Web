@@ -31,7 +31,7 @@ public static class PersonalIndexTiles
         var held = existing.Where(line => !line.IsRestricted).ToDictionary(line => NewPortfolios.Normalize(line.Symbol), StringComparer.Ordinal);
         var dead = existing.Where(line => line.IsRestricted).ToDictionary(line => NewPortfolios.Normalize(line.Symbol), StringComparer.Ordinal);
         var restrictions = (portfolio.Restrictions ?? []).Where(restriction => restriction.Scheme == SymbolScheme.Ticker).ToDictionary(restriction => NewPortfolios.Normalize(restriction.Code), StringComparer.Ordinal);
-        var currency = portfolio.BaseCurrency ?? (existing.Count > 0 ? existing[0].Currency : "USD");
+        var currency = portfolio.TradingCurrency;
         var (members, passed) = PersonalIndex.Members(ranking, companies, restrictions.Keys.ToHashSet(StringComparer.Ordinal));
         var ranked = members.Select(member => (member.Company, Weight: (decimal?)member.Weight))
             .Concat(passed.Select(company => (Company: company, Weight: (decimal?)null)))

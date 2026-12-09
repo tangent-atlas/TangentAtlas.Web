@@ -4,6 +4,7 @@
 // <author>Donald Airey</author>
 namespace TangentAtlas.Web.Ledger;
 
-/// <summary>The risk dial turned on the page: a new volatility target, or none (fully invested).</summary>
-/// <param name="VolatilityTarget">The target, as a fraction a year (0.15 for 15%); null for fully invested.</param>
+/// <summary>A personal index's volatility dial turned on the page: its new target.</summary>
+/// <param name="VolatilityTarget">The target, as a fraction a year (0.15 for 15%; 0 holds everything in the reserve asset).  Null
+/// is taken as 0.</param>
 public sealed record RiskChange(decimal? VolatilityTarget);

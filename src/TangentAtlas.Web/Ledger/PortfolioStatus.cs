@@ -45,7 +45,7 @@ public static class PortfolioStatus
             return null;
         }
 
-        return model.CashRule == CashRule.VolatilityTarget && model.VolatilityTarget is { } target
+        return model.HasThermostat && model.VolatilityTarget is { } target
             ? $"{mode}, with a {Percent(target)} volatility target."
             : mode + ".";
     }

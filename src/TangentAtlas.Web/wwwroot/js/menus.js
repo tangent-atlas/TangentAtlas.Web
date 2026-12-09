@@ -3,7 +3,8 @@
 // keys, as a menu does.
 (() => {
     const menus = 'details.ta-item-menu, details.ta-add-menu';
-    const items = (menu) => [...menu.querySelectorAll('[role="menuitem"]:not([disabled]):not([aria-disabled="true"])')];
+    const choice = '[role="menuitem"], [role="menuitemradio"]';
+    const items = (menu) => [...menu.querySelectorAll(`:is(${choice}):not([disabled]):not([aria-disabled="true"])`)];
     const close = (menu, focus) => {
         menu.removeAttribute('open');
         if (focus) {
@@ -16,7 +17,7 @@
         for (const open of document.querySelectorAll(`${menus}[open]`)) {
             if (!target || !open.contains(target)) {
                 close(open, false);   // a click elsewhere
-            } else if (target.closest('[role="menuitem"]')) {
+            } else if (target.closest(choice)) {
                 close(open, false);   // a choice made
             }
         }

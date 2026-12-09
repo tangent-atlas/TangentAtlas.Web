@@ -9,5 +9,6 @@ namespace TangentAtlas.Web.Ledger;
 /// share invested under its risk setting; or why it can't be measured yet.
 /// </summary>
 /// <param name="Volatility">Its stocks' recent volatility, annualized.</param>
-/// <param name="InvestedShare">The share invested (the rest is cash); null while it can't be measured.</param>
-public sealed record ThermostatView(string Currency, decimal? InvestedShare, decimal? Volatility, DateOnly? Through, string? Reason);
+/// <param name="InvestedShare">The share in stocks (the rest is the reserve asset); null while it can't be measured or reached.</param>
+/// <param name="ReserveVolatility">The reserve asset's volatility over the same days (0 for cash).</param>
+public sealed record ThermostatView(string Currency, decimal? InvestedShare, decimal? Volatility, DateOnly? Through, string? Reason, decimal? ReserveVolatility = null);

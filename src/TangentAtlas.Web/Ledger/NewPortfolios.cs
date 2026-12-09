@@ -12,9 +12,8 @@ using AtlasLedger.Model.Replica;
 
 /// <summary>
 /// Builds the ledger writes for a new portfolio.  Everything is created as one script of rows whose keys are made here (the
-/// client supplies every key): the model (fixed weights; fully invested, or a volatility target the ledger's thermostat
-/// holds), its weights, any ticker the tenant doesn't know yet, the portfolio and its place in the tree, a Play Money
-/// account in it, and the person's star.  The deposit follows as an event; the ledger buys at its next rebalance.
+/// client supplies every key): the portfolio and its place in the tree, with no model and no accounts (founder, December 2:
+/// create a portfolio, add a Play Money account to it, choose how it is managed), and the person's star.
 /// </summary>
 public static partial class NewPortfolios
 {
@@ -24,7 +23,7 @@ public static partial class NewPortfolios
     /// <summary>The longest description a portfolio or an account can have.</summary>
     public const int MaximumDescriptionLength = 255;
 
-    /// <summary>The most Play Money a portfolio starts with.</summary>
+    /// <summary>The most Play Money an account starts with.</summary>
     public const decimal MaximumStartingCash = 100_000_000m;
 
     /// <summary>The Joe 10's thermostat window: 21 daily returns.</summary>
@@ -37,6 +36,13 @@ public static partial class NewPortfolios
     public const string PlayMoneyBroker = "Play Money Brokerage";
 
     private static readonly JsonSerializerOptions Json = LiveLedgers.Json;
+
+    /// <summary>
+    /// Gets the base currencies a new portfolio can have: Play Money (the default for now, founder, December 2: a portfolio in
+    /// dollars with only a Play Money account can't pay for its purchases) and US dollars.  Its settings switch it to dollars
+    /// (or any currency the household holds) once a dollar broker is linked.
+    /// </summary>
+    public static IReadOnlyList<string> BaseCurrencies { get; } = [Currencies.PlayMoney, Currencies.Dollar];
 
     /// <summary>
     /// Reads what a new portfolio needs from one tenant of the person's Replica, under its lock; null if the tenant has no
@@ -113,48 +119,9 @@ public static partial class NewPortfolios
         var problems = new List<string>();
         NameProblems(plan.Name, plan.Description, problems);
 
-        if (plan.Holdings.Count == 0)
+        if (!BaseCurrencies.Contains(plan.BaseCurrency))
         {
-            problems.Add("Add at least one holding.");
-        }
-
-        foreach (var holding in plan.Holdings)
-        {
-            var ticker = Normalize(holding.Ticker);
-            if (!TickerPattern().IsMatch(ticker))
-            {
-                problems.Add(ticker.Length == 0 ? "Every holding needs a ticker." : $"{ticker} isn't a ticker (letters, digits, a dot or a dash, up to ten).");
-            }
-            else if (context.Tickers.TryGetValue(ticker, out var known) && known.Kind == AssetType.Cash)
-            {
-                problems.Add($"{ticker} is cash: the cash comes from how much is invested.");
-            }
-
-            if (holding.Percent <= 0m)
-            {
-                problems.Add($"{(ticker.Length == 0 ? "A holding" : ticker)} needs a percent above zero.");
-            }
-        }
-
-        foreach (var repeated in plan.Holdings.GroupBy(holding => Normalize(holding.Ticker), StringComparer.OrdinalIgnoreCase).Where(group => group.Key.Length > 0 && group.Count() > 1))
-        {
-            problems.Add($"{repeated.Key} is listed twice.");
-        }
-
-        var total = plan.Holdings.Sum(holding => holding.Percent);
-        if (plan.Holdings.Count > 0 && Math.Abs(total - 100m) > 0.001m)
-        {
-            problems.Add($"The percents add up to {total.ToString("0.##", CultureInfo.InvariantCulture)}%; they must add up to 100%.");
-        }
-
-        if (plan.VolatilityTarget is { } target && (target <= 0m || target > 1m))
-        {
-            problems.Add("The volatility target is from 0.01 to 1.00.");
-        }
-
-        if (plan.StartingCash <= 0m || plan.StartingCash > MaximumStartingCash)
-        {
-            problems.Add($"Start it with between {Currencies.Format(1m, Currencies.PlayMoney)} and {Currencies.Format(MaximumStartingCash, Currencies.PlayMoney)} of Play Money.");
+            problems.Add("Choose its base currency.");
         }
 
         if (!context.Places.Any(place => place.NodeId == plan.ParentId))
@@ -170,7 +137,7 @@ public static partial class NewPortfolios
     /// </summary>
     /// <param name="plan">The plan.</param>
     /// <param name="context">The tenant, as the person's Replica has it.</param>
-    /// <param name="now">The time (the deposit's, and the trading day the portfolio is in its place from).</param>
+    /// <param name="now">The time (the trading day the portfolio is in its place from).</param>
     /// <param name="newKey">Makes a new key.</param>
     public static NewPortfolioWrite Build(NewPortfolioPlan plan, NewPortfolioContext context, DateTimeOffset now, Func<Guid> newKey)
     {
@@ -187,88 +154,23 @@ public static partial class NewPortfolios
 
         var name = plan.Name.Trim();
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, LedgerPageTime.NewYork).DateTime);
-        var (portfolioId, modelId, accountId) = (newKey(), newKey(), newKey());
+        var portfolioId = newKey();
 
-        // The model: fixed weights, the person's percents of what is invested; the thermostat sets how much that is.
-        var holdings = plan.Holdings.Select(holding => holding with { Ticker = Normalize(holding.Ticker) }).ToArray();
-        Insert("Model", new ModelDto
-        {
-            ModelId = modelId,
-            Name = Clip($"{name}: {Describe(holdings, plan.VolatilityTarget)}", 64),
-            ModelKind = ModelKind.FixedWeights,
-            CashRule = plan.VolatilityTarget is null ? CashRule.None : CashRule.VolatilityTarget,
-            VolatilityTarget = plan.VolatilityTarget,
-            VolatilityWindow = plan.VolatilityTarget is null ? null : VolatilityWindow,
-            Band = Band,
-        });
-
-        foreach (var holding in holdings)
-        {
-            // A weight names a security (model-rules.md): the Play Money listing the account buys, PMD|SPY, quoted at the
-            // market's price one for one.  Added if the household hasn't one yet, as a fund or a stock as the household
-            // already knows the ticker.
-            var assetId = context.PlayMoneyListings?.TryGetValue(holding.Ticker, out var listed) == true
-                ? listed
-                : AddAsset(rows, holding.Ticker, context.Tickers.TryGetValue(holding.Ticker, out var known) ? known.Kind : holding.Kind, newKey, Currencies.PlayMoney).AssetId;
-            Insert("Weight", new WeightDto { ModelId = modelId, AssetId = assetId, Fraction = Math.Round(holding.Percent / 100m, 6, MidpointRounding.ToZero) });
-        }
-
-        // The portfolio, last among its siblings.
+        // The portfolio, last among its siblings, in its base currency, with no model (manual) and no accounts yet.
         Insert("Node", new NodeDto { NodeId = portfolioId, DisplayName = name, FullName = name, Description = DescriptionOf(plan.Description), NodeStatus = NodeStatus.Active, NodeType = NodeType.Portfolio });
-        Insert("Portfolio", new PortfolioDto { PortfolioId = portfolioId, ModelId = modelId, BaseCurrency = Currencies.PlayMoney });
+        Insert("Portfolio", new PortfolioDto { PortfolioId = portfolioId, BaseCurrency = plan.BaseCurrency });
         Insert("Edge", new EdgeDto { ChildNodeId = portfolioId, ParentNodeId = plan.ParentId, Position = context.NextPosition.GetValueOrDefault(plan.ParentId), Since = today });
-
-        // Its Play Money account, at the Play Money broker (added if the household has none yet).
-        var brokerId = context.PlayMoneyBrokerId ?? newKey();
-        if (context.PlayMoneyBrokerId is null)
-        {
-            Insert("Institution", new InstitutionDto { InstitutionId = brokerId, Name = PlayMoneyBroker, Source = EventSource.Simulator });
-        }
-
-        var number = NextAccountNumber(context.AccountNumbers);
-        Insert("Node", new NodeDto { NodeId = accountId, DisplayName = "Play Money", FullName = Clip($"{name}'s Play Money account", 64), NodeStatus = NodeStatus.Active, NodeType = NodeType.Account });
-        Insert("Account", new AccountDto { AccountId = accountId, AccountType = AccountType.Brokerage, InstitutionId = brokerId, ExternalAccountId = number });
-        Insert("Brokerage", new BrokerageDto { AccountId = accountId, BrokerageType = BrokerageType.Taxable });
-        Insert("Symbol", new SymbolDto { Scheme = SymbolScheme.Custodian, Code = number, NodeId = accountId });
-        Insert("Edge", new EdgeDto { ChildNodeId = accountId, ParentNodeId = portfolioId, Position = 0, Since = today });
 
         if (plan.Star && context.MyUserId is { } me)
         {
             Insert("Favorite", new FavoriteDto { UserId = me, NodeId = portfolioId, Position = context.NextFavoritePosition });
         }
 
-        // The Play Money, deposited now (the household's Play Money cash added if it has none yet).
-        var playMoneyId = PlayMoneyCash(rows, context, newKey);
-        var deposit = new CashMovementEvent
-        {
-            AccountId = accountId,
-            TradeDate = today,
-            Method = CashMethod.Ach,
-            Items = [new ActivityItem(playMoneyId, plan.StartingCash, plan.StartingCash)],
-        };
-        var transaction = new TransactionMessage
-        {
-            TransactionId = newKey(),
-            Events = [EventMessages.From(deposit, newKey(), EventSource.Simulator, $"play-money-deposit-{accountId:N}", now, now)],
-        };
-
-        return new NewPortfolioWrite(portfolioId, accountId, new LedgerScript(rows), transaction);
+        return new NewPortfolioWrite(portfolioId, new LedgerScript(rows));
     }
 
     /// <summary>A ticker as the ledger keeps it: trimmed, in capitals.</summary>
     public static string Normalize(string? ticker) => (ticker ?? string.Empty).Trim().ToUpperInvariant();
-
-    /// <summary>"SPY at 15% volatility", "AAPL 60%, MSFT 40%, fully invested".</summary>
-    public static string Describe(IReadOnlyList<NewHolding> holdings, decimal? volatilityTarget)
-    {
-        ArgumentNullException.ThrowIfNull(holdings);
-        var mix = holdings.Count == 1
-            ? Normalize(holdings[0].Ticker)
-            : string.Join(", ", holdings.Select(holding => $"{Normalize(holding.Ticker)} {holding.Percent.ToString("0.##", CultureInfo.InvariantCulture)}%"));
-        return volatilityTarget is { } target
-            ? $"{mix} at {(target * 100m).ToString("0.##", CultureInfo.InvariantCulture)}% volatility"
-            : $"{mix}, fully invested";
-    }
 
     /// <summary>What is wrong with a name and a description: a name is required, and both have a limit.</summary>
     internal static void NameProblems(string? name, string? description, List<string> problems)
@@ -319,8 +221,9 @@ public static partial class NewPortfolios
     }
 
     /// <summary>
-    /// The household's Play Money cash: the one it has, or the rows for it (its node, asset, cash row and currency symbol).
-    /// Play Money is a currency like any other: worth nothing in dollars, at the published rate of zero.
+    /// The household's Play Money cash: the one it has, or the rows for it (its node, asset, cash row and currency symbol)
+    /// under Play Money's fixed ID (<see cref="CurrencyAssets"/>).  Play Money is a currency like any other: worth nothing in
+    /// dollars, at the published rate of zero.  Every household has it since model 1.2's migration; a new one gets it here.
     /// </summary>
     internal static Guid PlayMoneyCash(List<LedgerScriptOperation> rows, NewPortfolioContext context, Func<Guid> newKey)
     {
@@ -329,7 +232,12 @@ public static partial class NewPortfolios
             return existing;
         }
 
-        var cashId = newKey();
+        var cashId = CurrencyAssets.PlayMoneyId;
+        if (rows.Any(row => row.Table == "Node" && row.Row is { } written && written.TryGetProperty("nodeId", out var id) && id.GetGuid() == cashId))
+        {
+            return cashId;   // already added in this batch
+        }
+
         rows.Add(InsertRow("Node", new NodeDto { NodeId = cashId, DisplayName = Currencies.PlayMoney, FullName = "Play Money Dollar", NodeStatus = NodeStatus.Active, NodeType = NodeType.Asset }));
         rows.Add(InsertRow("Asset", new AssetDto { AssetId = cashId, AssetType = AssetType.Cash, QuoteCurrency = Currencies.PlayMoney, QuantityFactor = 1m, PriceFactor = 1m }));
         rows.Add(InsertRow("Cash", new CashDto { AssetId = cashId, CashType = CashType.Currency, CurrencyCode = Currencies.PlayMoney }));

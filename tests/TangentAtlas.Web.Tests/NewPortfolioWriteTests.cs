@@ -5,7 +5,6 @@
 namespace TangentAtlas.Web.Tests;
 
 using System.Security.Claims;
-using AtlasLedger.Model;
 using Microsoft.Extensions.DependencyInjection;
 using TangentAtlas.Web.Ledger;
 
@@ -15,7 +14,7 @@ public class NewPortfolioWriteTests(SignedInLedgerSiteFactory factory) : IClassF
     private static readonly ClaimsPrincipal Person = new(new ClaimsIdentity(SignedInSiteFactory.Claims, "Test"));
 
     [Fact]
-    public async Task ABenchmarkIsWrittenAsThePersonAndAppearsAmongTheirFavorites()
+    public async Task APortfolioIsWrittenAsThePersonManualAndAmongTheirFavorites()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
@@ -24,7 +23,7 @@ public class NewPortfolioWriteTests(SignedInLedgerSiteFactory factory) : IClassF
         Assert.Equal(["Top level", "Joe 10"], context.Places.Select(place => place.Name));
         Assert.Equal(0.255758m, Assert.Single(context.Volatilities).Volatility);   // the Joe 10's, to set the target from
 
-        var plan = new NewPortfolioPlan(context.TenantId, "SPY Benchmark", context.HouseholdId, [new NewHolding("SPY", 100m, AssetType.Fund)], 0.26m, 1_000_000m, true);
+        var plan = new NewPortfolioPlan(context.TenantId, "SPY Benchmark", context.HouseholdId, true);
         var portfolioId = await lease.CreatePortfolioAsync(plan, cancellationToken);
 
         List<(string Path, string Body)> writes;
@@ -33,15 +32,14 @@ public class NewPortfolioWriteTests(SignedInLedgerSiteFactory factory) : IClassF
             writes = [.. factory.Ledger.Writes];
         }
 
-        Assert.Equal([$"/v1/tenants/{StandInLedger.Tenant}/batch", $"/v1/tenants/{StandInLedger.Tenant}/events"], writes.Select(write => write.Path));
+        Assert.Equal([$"/v1/tenants/{StandInLedger.Tenant}/batch"], writes.Select(write => write.Path));   // its rows; no deposit
         var view = lease.View!;
         var portfolio = LedgerProjection.FindPortfolio(view, portfolioId);
         Assert.NotNull(portfolio);
         Assert.Equal(("SPY Benchmark", true), (portfolio!.Name, portfolio.IsFavorite));
         Assert.Equal(["Joe 10", "SPY Benchmark"], view.Favorites.Select(favorite => favorite.Name));
-        var account = Assert.Single(portfolio.Accounts);
-        Assert.Equal(("Play Money", "••0020", 1_000_000m), (account.Name, account.Number, account.NetContributions));
-        Assert.StartsWith("SPY Benchmark: SPY at 26% volatility", portfolio.ModelName, StringComparison.Ordinal);
+        Assert.Empty(portfolio.Accounts);   // its Play Money account is added on its page
+        Assert.Null(portfolio.Model);   // manual: how it is managed is chosen on its page
     }
 
     [Fact]
@@ -56,8 +54,8 @@ public class NewPortfolioWriteTests(SignedInLedgerSiteFactory factory) : IClassF
             before = factory.Ledger.Writes.Count;
         }
 
-        var exception = await Assert.ThrowsAsync<LedgerWriteException>(() => lease.CreatePortfolioAsync(new NewPortfolioPlan(context.TenantId, "Half", context.HouseholdId, [new NewHolding("SPY", 50m)], null, 1_000m, false), cancellationToken));
-        Assert.Equal("The percents add up to 50%; they must add up to 100%.", exception.Message);
+        var exception = await Assert.ThrowsAsync<LedgerWriteException>(() => lease.CreatePortfolioAsync(new NewPortfolioPlan(context.TenantId, " ", context.HouseholdId, false), cancellationToken));
+        Assert.Equal("Give it a name.", exception.Message);
         lock (factory.Ledger.Writes)
         {
             Assert.Equal(before, factory.Ledger.Writes.Count);
@@ -93,13 +91,16 @@ public class NewPortfolioWriteTests(SignedInLedgerSiteFactory factory) : IClassF
         var dashboard = await client.GetStringAsync("/dashboard", TestContext.Current.CancellationToken);
         Assert.Contains("href=\"portfolios/new\"", dashboard, StringComparison.Ordinal);
 
+        // Just the basic attributes (founder, December 2): no holdings, no volatility, no history.
         var form = await client.GetStringAsync("/portfolios/new", TestContext.Current.CancellationToken);
-        Assert.Contains("What it holds", form, StringComparison.Ordinal);
-        Assert.Contains("Volatility target", form, StringComparison.Ordinal);
-        Assert.Contains("Joe 10 0.26", form, StringComparison.Ordinal);   // the measured figure, to use
+        Assert.Contains("On its page, add a Play Money account and choose how it&#x27;s managed.", form, StringComparison.Ordinal);
+        Assert.Contains("Base currency", form, StringComparison.Ordinal);
+        Assert.Matches(@"<option value=""PMD""[^>]*>Play Money Dollar \(PMD\)</option>\s*<option value=""USD""", form);   // Play Money first, the default for now
+        Assert.DoesNotContain("Play Money to start with", form, StringComparison.Ordinal);
         Assert.Contains("Create portfolio", form, StringComparison.Ordinal);
-        Assert.Contains("what these settings would have done over the last five years", form, StringComparison.Ordinal);
-        Assert.Contains("data-preview-target", form, StringComparison.Ordinal);
-        Assert.Contains("js/preview", form, StringComparison.Ordinal);
+        Assert.DoesNotContain("What it holds", form, StringComparison.Ordinal);
+        Assert.DoesNotContain("Volatility target", form, StringComparison.Ordinal);
+        Assert.DoesNotContain("would have done", form, StringComparison.Ordinal);
+        Assert.DoesNotContain("js/preview", form, StringComparison.Ordinal);
     }
 }
