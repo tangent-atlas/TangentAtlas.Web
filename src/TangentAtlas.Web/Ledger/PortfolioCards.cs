@@ -113,6 +113,32 @@ public static class PortfolioCards
         ];
     }
 
+    /// <summary>
+    /// The stocks' share of a portfolio for its temperature bar (founder, December 6), in whole percent: everything but cash
+    /// (the reserve), as a share of its gross value; null while anything is unvalued or nothing is held.
+    /// </summary>
+    public static int? StockPercent(PortfolioView portfolio)
+    {
+        ArgumentNullException.ThrowIfNull(portfolio);
+        if (portfolio.Holdings.Count == 0 || portfolio.Holdings.Any(holding => holding.MarketValue is null))
+        {
+            return null;
+        }
+
+        var gross = portfolio.Holdings.Sum(holding => Math.Abs(holding.MarketValue!.Value));
+        if (gross <= 0m)
+        {
+            return null;
+        }
+
+        var cash = portfolio.Holdings.Where(holding => holding.Class == AssetClass.Cash).Sum(holding => Math.Abs(holding.MarketValue!.Value));
+        return Math.Clamp((int)Math.Round((1m - (cash / gross)) * 100m, 0, MidpointRounding.AwayFromZero), 0, 100);
+    }
+
+    /// <summary>A share invested (one is fully invested) in whole percent for a temperature bar; null when there is none.</summary>
+    public static int? InvestedPercent(decimal? share) =>
+        share is { } value ? Math.Clamp((int)Math.Round(value * 100m, 0, MidpointRounding.AwayFromZero), 0, 100) : null;
+
     /// <summary>The bar in words, for a screen reader.</summary>
     public static string Describe(PortfolioView portfolio, IReadOnlyList<HoldingsSegment> bar) =>
         $"{portfolio.Name}: " + string.Join(", ", bar.Select(segment => $"{segment.Label} {segment.Amount}"));

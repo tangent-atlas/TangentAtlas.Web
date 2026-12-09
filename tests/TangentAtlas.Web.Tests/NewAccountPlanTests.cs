@@ -37,6 +37,21 @@ public class NewAccountPlanTests
         Assert.Equal((CashMethod.Other, 25_000m, Dollar), (balance.Method, Assert.Single(balance.Items).Quantity, balance.Items[0].AssetId));
     }
 
+    [Fact]
+    public void AFirstPlayMoneyAccountBringsTheBrokerSettlingInPlayMoneyUnderItsFixedId()
+    {
+        // A household with no Play Money broker and no Play Money yet: its cash first (fixed ID), then the broker settling in it.
+        var context = Context() with { PlayMoneyBrokerId = null, PlayMoneyId = null };
+        var write = NewAccounts.Build(Plan(NewAccountKind.Brokerage, 1_000m), context, Tuesday, Guid.NewGuid);
+        var operations = write.Rows.Operations;
+
+        Assert.Equal(["Node", "Asset", "Cash", "Symbol", "Institution"], operations.Take(5).Select(operation => operation.Table));
+        Assert.Equal(CurrencyAssets.PlayMoneyId, Row<NodeDto>(operations, "Node").NodeId);
+        Assert.Equal(CurrencyAssets.PlayMoneyId, Row<InstitutionDto>(operations, "Institution").SettlementAssetId);
+        Assert.Equal(CurrencyAssets.PlayMoneyId, Payload<CashMovementEvent>(write.Balance!.Events[0]).Items[0].AssetId);
+        Assert.Single(operations, operation => operation.Table == "Cash");   // its cash, once
+    }
+
     [Theory]
     [InlineData(NewAccountKind.CreditCard, AccountType.CreditCard)]
     [InlineData(NewAccountKind.Loan, AccountType.Loan)]

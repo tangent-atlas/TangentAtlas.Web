@@ -129,7 +129,7 @@ public class ChartAndCommitTests(SignedInLedgerSiteFactory factory) : IClassFixt
         var cancellationToken = TestContext.Current.CancellationToken;
         using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
 
-        await lease!.CommitModelAsync(Joe10, [new SecurityChoice("NVDA", "NVIDIA Corporation", AssetClass.Stocks, "USD")], ["USD|AAPL"], cancellationToken);
+        await lease!.CommitModelAsync(Joe10, [new SecurityChoice("NVDA", "NVIDIA Corporation", AssetClass.Stocks, "USD")], ["USD|AAPL"], new Dictionary<string, decimal>(), cancellationToken);
         lock (factory.Ledger.Writes)
         {
             var body = factory.Ledger.Writes[^1].Body;

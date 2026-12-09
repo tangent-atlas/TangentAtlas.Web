@@ -127,6 +127,31 @@ public class PersonalIndexTests
         var history = PersonalIndexHistory.Run([Ranking(March, ("A", 1m))], data, 1, new HashSet<string>(), 0.15m)!;
         Assert.Null(history.Problem);
         Assert.NotEqual("—", FiveYearHistory.Figures(history)[4].Value);
+        Assert.Matches(@"^[A-Z][a-z]+ \d{1,2}, \d{4} – [A-Z][a-z]+ \d{1,2}, \d{4}$", FiveYearHistory.Period(history));   // the heading's hover
+    }
+
+    [Fact]
+    public void WithAReserveThatMovesTheHistoryBlendsAsTheLedgerTradesOrIsDashes()
+    {
+        // A moves 2% a day each way; BIL a hundredth of a percent; TLT 1.5% with A (about 24% a year).
+        var days = Enumerable.Range(0, 250).Select(new DateOnly(2021, 1, 4).AddDays).Where(day => day.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)).ToArray();
+        TickerReturns Zigzag(double step) => new([.. days.Select(day => day.DayNumber)], [.. days.Select((_, index) => index % 2 == 0 ? step : -step)]);
+        var data = new PreviewData(new DateOnly(2021, 4, 1).DayNumber, days[^1].DayNumber, 21, [[days[0].DayNumber, 0.01]], new Dictionary<string, TickerReturns> { ["A"] = Zigzag(0.02), ["BIL"] = Zigzag(0.0001), ["TLT"] = Zigzag(0.015) }, []);
+        MarketRankingAnswer[] rankings = [Ranking(March, ("A", 1m))];
+
+        var cash = PersonalIndexHistory.Run(rankings, data, 1, new HashSet<string>(), 0.15m)!;
+        var bills = PersonalIndexHistory.Run(rankings, data, 1, new HashSet<string>(), 0.15m, "BIL")!;
+        Assert.Null(bills.Problem);
+        Assert.InRange(bills.AverageInvested!.Value, cash.AverageInvested!.Value - 0.01m, cash.AverageInvested!.Value + 0.01m);
+
+        // No blend of A and TLT gets to 5%: dashes, and why.
+        var longBonds = PersonalIndexHistory.Run(rankings, data, 1, new HashSet<string>(), 0.05m, "TLT")!;
+        Assert.StartsWith("No blend of the stocks and TLT", longBonds.Problem, StringComparison.Ordinal);
+        Assert.Equal("—", FiveYearHistory.Figures(longBonds)[4].Value);
+        Assert.Null(FiveYearHistory.Period(longBonds));
+
+        // A reserve whose returns aren't loaded yet shows nothing yet.
+        Assert.Null(PersonalIndexHistory.Run(rankings, data, 1, new HashSet<string>(), 0.15m, "SGOV"));
     }
 
     private static MarketRankingAnswer Ranking(DateOnly day, params (string Ticker, decimal Value)[] companies) =>

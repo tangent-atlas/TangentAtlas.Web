@@ -36,7 +36,7 @@ public sealed partial class LiveLedgers(
     /// table the site writes must be here too: a write waits until it comes back by the sync.
     /// </summary>
     public static readonly IReadOnlyList<string> Tables =
-        ["Position", "EffectivePrice", "CurrencyRate", "AccountFlow", "AccountDay", "AccountStatistic", "Weight", "Symbol", "Institution", "Edge", "Portfolio", "PortfolioDay", "PortfolioStatistic", "Favorite", "Restriction", "Chart", "ChartMember", "Alert", "ModelThermostat", "IndexModel"];
+        ["Position", "EffectivePrice", "CurrencyRate", "AccountFlow", "AccountDay", "AccountStatistic", "Weight", "Symbol", "Institution", "Edge", "Portfolio", "PortfolioDay", "PortfolioStatistic", "Favorite", "Restriction", "Chart", "ChartMember", "Alert", "PortfolioThermostat", "IndexModel", "Listing", "UserSetting"];
 
     /// <summary>The ledger's JSON: web names, enums as their names.</summary>
     internal static readonly JsonSerializerOptions Json = CreateJson();
@@ -291,11 +291,10 @@ public sealed partial class LiveLedgers(
 
             var write = NewPortfolios.Build(plan, context, DateTimeOffset.UtcNow, () => Guid.CreateVersion7());
             await this.PostAsync($"v1/tenants/{plan.TenantId}/batch", write.Rows, Json, "The ledger didn't take the new portfolio", cancellationToken);
-            await this.PostAsync($"v1/tenants/{plan.TenantId}/events", write.Deposit, EventMessages.Options, "The portfolio is there, but its Play Money deposit wasn't taken", cancellationToken);
 
             // Its rows arrive by the sync; wait (briefly) so the page it opens already shows it.
             var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
-            while (DateTimeOffset.UtcNow < deadline && !this.Holds(plan.TenantId, write.PortfolioId, write.AccountId))
+            while (DateTimeOffset.UtcNow < deadline && !this.Holds(plan.TenantId, write.PortfolioId))
             {
                 await Task.Delay(100, cancellationToken);
             }
@@ -330,6 +329,23 @@ public sealed partial class LiveLedgers(
             }
 
             var write = NewAccounts.Build(plan, context, DateTimeOffset.UtcNow, () => Guid.CreateVersion7());
+
+            // A second brokerage account: the one the portfolio trades through is named its primary broker in the same batch.
+            if (this.view is { } view && NewAccounts.PrimaryToKeep(plan.Kind, LedgerProjection.FindPortfolio(view, plan.PortfolioId)) is { } keep
+                && this.replica.FindPartition(plan.TenantId) is { } partition)
+            {
+                lock (partition.SyncRoot)
+                {
+                    if (partition.FindPortfolio(plan.PortfolioId) is { } portfolio)
+                    {
+                        write = write with
+                        {
+                            Rows = new LedgerScript([.. write.Rows.Operations, NewPortfolios.UpdateRow("Portfolio", new { portfolio.PortfolioId }, new PortfolioDto { PortfolioId = portfolio.PortfolioId, ModelId = portfolio.ModelId, BaseCurrency = portfolio.BaseCurrency, PrimaryAccountId = keep, ReserveAssetId = portfolio.ReserveAssetId, RowVersion = portfolio.RowVersion })]),
+                        };
+                    }
+                }
+            }
+
             await this.PostAsync($"v1/tenants/{plan.TenantId}/batch", write.Rows, Json, "The ledger didn't take the new account", cancellationToken);
             if (write.Balance is { } balance)
             {
@@ -406,7 +422,7 @@ public sealed partial class LiveLedgers(
                     throw new LedgerWriteException($"{currency} isn't a currency this household holds.");
                 }
 
-                row = new PortfolioDto { PortfolioId = portfolio.PortfolioId, ModelId = portfolio.ModelId, BaseCurrency = currency == Currencies.Dollar ? null : currency, PrimaryAccountId = portfolio.PrimaryAccountId, RowVersion = portfolio.RowVersion };
+                row = new PortfolioDto { PortfolioId = portfolio.PortfolioId, ModelId = portfolio.ModelId, BaseCurrency = currency == Currencies.Dollar ? null : currency, PrimaryAccountId = portfolio.PrimaryAccountId, ReserveAssetId = portfolio.ReserveAssetId, RowVersion = portfolio.RowVersion };
             }
 
             var script = new LedgerScript([NewPortfolios.UpdateRow("Portfolio", new { row.PortfolioId }, row)]);
@@ -449,7 +465,7 @@ public sealed partial class LiveLedgers(
                     throw new LedgerWriteException("Only a brokerage account that can be traded can be the primary.");
                 }
 
-                row = new PortfolioDto { PortfolioId = portfolio.PortfolioId, ModelId = portfolio.ModelId, BaseCurrency = portfolio.BaseCurrency, PrimaryAccountId = accountId, RowVersion = portfolio.RowVersion };
+                row = new PortfolioDto { PortfolioId = portfolio.PortfolioId, ModelId = portfolio.ModelId, BaseCurrency = portfolio.BaseCurrency, PrimaryAccountId = accountId, ReserveAssetId = portfolio.ReserveAssetId, RowVersion = portfolio.RowVersion };
             }
 
             var script = new LedgerScript([NewPortfolios.UpdateRow("Portfolio", new { row.PortfolioId }, row)]);
@@ -460,6 +476,49 @@ public sealed partial class LiveLedgers(
                     lock (partition.SyncRoot)
                     {
                         return partition.FindPortfolio(portfolioId)?.PrimaryAccountId == accountId;
+                    }
+                },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Sets a portfolio's reserve asset as the person (founder, December 8, 2026; a setting, set once): what its model holds
+        /// whatever it doesn't put in its securities.  It must be what the trading broker offers: its cash (saved as none) or
+        /// one of its listings.  Returns once the person's Replica has the change.
+        /// </summary>
+        /// <exception cref="LedgerWriteException">Not one of their portfolios, not something its broker offers, or the ledger
+        /// refused it.</exception>
+        public async Task SetReserveAssetAsync(Guid portfolioId, Guid? assetId, CancellationToken cancellationToken)
+        {
+            if (this.TenantOf(portfolioId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
+            {
+                throw new LedgerWriteException("That portfolio isn't one of yours.");
+            }
+
+            PortfolioDto row;
+            lock (partition.SyncRoot)
+            {
+                if (partition.FindPortfolio(portfolioId) is not { } portfolio)
+                {
+                    throw new LedgerWriteException("That portfolio isn't one of yours.");
+                }
+
+                if (assetId is { } chosen && partition.FindAsset(chosen) is not { AssetType: not AtlasLedger.Model.AssetType.Cash })
+                {
+                    throw new LedgerWriteException("The reserve asset is a security its broker offers, or none for the broker's cash.");
+                }
+
+                row = new PortfolioDto { PortfolioId = portfolio.PortfolioId, ModelId = portfolio.ModelId, BaseCurrency = portfolio.BaseCurrency, PrimaryAccountId = portfolio.PrimaryAccountId, ReserveAssetId = assetId, RowVersion = portfolio.RowVersion };
+            }
+
+            var script = new LedgerScript([NewPortfolios.UpdateRow("Portfolio", new { row.PortfolioId }, row)]);
+            await this.PostAsync($"v1/tenants/{tenantId}/batch", script, Json, "The ledger didn't take the reserve asset", cancellationToken);
+            await this.WaitUntilAsync(
+                () =>
+                {
+                    lock (partition.SyncRoot)
+                    {
+                        return partition.FindPortfolio(portfolioId)?.ReserveAssetId == assetId;
                     }
                 },
                 cancellationToken);
@@ -504,11 +563,11 @@ public sealed partial class LiveLedgers(
 
                 var governing = portfolio.Model ?? inherited;
                 var context = new ManagementContext(
-                    new PortfolioDto { PortfolioId = portfolio.PortfolioId, ModelId = portfolio.ModelId, BaseCurrency = portfolio.BaseCurrency, PrimaryAccountId = portfolio.PrimaryAccountId, RowVersion = portfolio.RowVersion },
+                    new PortfolioDto { PortfolioId = portfolio.PortfolioId, ModelId = portfolio.ModelId, BaseCurrency = portfolio.BaseCurrency, PrimaryAccountId = portfolio.PrimaryAccountId, ReserveAssetId = portfolio.ReserveAssetId, RowVersion = portfolio.RowVersion },
                     node.DisplayName,
-                    governing is null ? null : new ModelDto { ModelId = governing.ModelId, Name = governing.Name, ModelKind = governing.ModelKind, CashRule = governing.CashRule, CashAmount = governing.CashAmount, VolatilityTarget = governing.VolatilityTarget, VolatilityWindow = governing.VolatilityWindow, VolatilityBand = governing.VolatilityBand, Band = governing.Band, RowVersion = governing.RowVersion, },
+                    governing is null ? null : new ModelDto { ModelId = governing.ModelId, Name = governing.Name, ModelKind = governing.ModelKind, CashRule = governing.CashRule, CashAmount = governing.CashAmount, Band = governing.Band, RowVersion = governing.RowVersion, },
                     portfolio.Model is not null,
-                    portfolio.Model?.IndexModel is { } index ? new IndexModelDto { ModelId = index.ModelId, Companies = index.Companies, IndexCode = index.IndexCode, RowVersion = index.RowVersion } : null,
+                    portfolio.Model?.IndexModel is { } index ? new IndexModelDto { ModelId = index.ModelId, Companies = index.Companies, IndexCode = index.IndexCode, VolatilityTarget = index.VolatilityTarget, RowVersion = index.RowVersion } : null,
                     parent,
                     [.. shown.Holdings.Where(holding => !holding.IsCash).Select(holding => new SecurityChoice(holding.Symbol, holding.Name, holding.Class, holding.SecurityCurrency))],
                     ModelChanges.ListingsOf(partition));
@@ -598,7 +657,7 @@ public sealed partial class LiveLedgers(
                     var stored = currency == Currencies.Dollar ? null : currency;
                     if (portfolio.BaseCurrency != stored)
                     {
-                        operations.Add(NewPortfolios.UpdateRow("Portfolio", new { portfolio.PortfolioId }, new PortfolioDto { PortfolioId = portfolio.PortfolioId, ModelId = portfolio.ModelId, BaseCurrency = stored, PrimaryAccountId = portfolio.PrimaryAccountId, RowVersion = portfolio.RowVersion }));
+                        operations.Add(NewPortfolios.UpdateRow("Portfolio", new { portfolio.PortfolioId }, new PortfolioDto { PortfolioId = portfolio.PortfolioId, ModelId = portfolio.ModelId, BaseCurrency = stored, PrimaryAccountId = portfolio.PrimaryAccountId, ReserveAssetId = portfolio.ReserveAssetId, RowVersion = portfolio.RowVersion }));
                     }
                 }
             }
@@ -677,6 +736,85 @@ public sealed partial class LiveLedgers(
                     lock (partition.SyncRoot)
                     {
                         return partition.Favorites.Any(favorite => favorite.UserId == me && favorite.NodeId == nodeId) == starred;
+                    }
+                },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// One of the person's own settings in the household a member belongs to (founder, December 8: the same on every device
+        /// they use); null when they haven't made it.
+        /// </summary>
+        /// <param name="nodeId">A member of the household (the portfolio whose page is shown).</param>
+        /// <param name="name">The setting's name ("holdings.view").</param>
+        /// <returns>Its value, or null.</returns>
+        public string? SettingOf(Guid nodeId, string name)
+        {
+            if (this.TenantOf(nodeId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
+            {
+                return null;
+            }
+
+            Guid me;
+            lock (this.viewGate)
+            {
+                if (!this.myUserIds.TryGetValue(tenantId, out me))
+                {
+                    return null;
+                }
+            }
+
+            lock (partition.SyncRoot)
+            {
+                return partition.UserSettings.FirstOrDefault(setting => setting.UserId == me && setting.Name == name)?.Value;
+            }
+        }
+
+        /// <summary>
+        /// Saves one of the person's own settings in the household a member belongs to, so every device they use shows the
+        /// same (founder, December 8).  Returns once the person's Replica has it.
+        /// </summary>
+        /// <exception cref="LedgerWriteException">Not one of their members, the ledger hasn't said who they are in its
+        /// household, or the ledger refused it.</exception>
+        public async Task SetSettingAsync(Guid nodeId, string name, string value, CancellationToken cancellationToken)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(name);
+            ArgumentNullException.ThrowIfNull(value);
+            if (this.TenantOf(nodeId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
+            {
+                throw new LedgerWriteException("That isn't one of yours.");
+            }
+
+            Guid me;
+            lock (this.viewGate)
+            {
+                if (!this.myUserIds.TryGetValue(tenantId, out me))
+                {
+                    throw new LedgerWriteException("Your setting can't be saved just now: the ledger hasn't said who you are in this household yet.");
+                }
+            }
+
+            LedgerScriptOperation operation;
+            lock (partition.SyncRoot)
+            {
+                var existing = partition.UserSettings.FirstOrDefault(setting => setting.UserId == me && setting.Name == name);
+                if (existing?.Value == value)
+                {
+                    return;   // already as asked
+                }
+
+                operation = existing is null
+                    ? NewPortfolios.InsertRow("UserSetting", new UserSettingDto { UserId = me, Name = name, Value = value })
+                    : NewPortfolios.UpdateRow("UserSetting", new { existing.UserId, existing.Name }, new UserSettingDto { UserId = me, Name = name, Value = value, RowVersion = existing.RowVersion });
+            }
+
+            await this.PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript([operation]), Json, "The ledger didn't take the setting", cancellationToken);
+            await this.WaitUntilAsync(
+                () =>
+                {
+                    lock (partition.SyncRoot)
+                    {
+                        return partition.UserSettings.Any(setting => setting.UserId == me && setting.Name == name && setting.Value == value);
                     }
                 },
                 cancellationToken);
@@ -867,11 +1005,12 @@ public sealed partial class LiveLedgers(
         /// <summary>
         /// Commit Changes (founder, November 27; <c>model-lines-design.md</c>): what the person added and removed on a
         /// portfolio's page, saved to its own model in one batch: each security added a line with no weight (held as it is),
-        /// each holding removed a line of zero (sold at the next rebalance).  Returns once the person's Replica has them.
+        /// each holding removed a line of zero (sold at the next rebalance), each weight typed the line's fraction.  Returns
+        /// once the person's Replica has them.
         /// </summary>
         /// <exception cref="LedgerWriteException">Not one of their portfolios, its model can't take lines (a parent's, or a
         /// personal index), or the ledger refused it.</exception>
-        public async Task CommitModelAsync(Guid portfolioId, IReadOnlyList<SecurityChoice> added, IReadOnlyCollection<string> removed, CancellationToken cancellationToken)
+        public async Task CommitModelAsync(Guid portfolioId, IReadOnlyList<SecurityChoice> added, IReadOnlyCollection<string> removed, IReadOnlyDictionary<string, decimal> weights, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(added);
             ArgumentNullException.ThrowIfNull(removed);
@@ -889,7 +1028,7 @@ public sealed partial class LiveLedgers(
             IReadOnlyList<LedgerScriptOperation> rows;
             lock (partition.SyncRoot)
             {
-                rows = ModelChanges.Build(model!, added, removed, ModelChanges.ListingsOf(partition), () => Guid.CreateVersion7());
+                rows = ModelChanges.Build(model!, added, removed, ModelChanges.ListingsOf(partition), () => Guid.CreateVersion7(), weights);
             }
 
             if (rows.Count == 0)
@@ -1415,7 +1554,7 @@ public sealed partial class LiveLedgers(
             this.Refresh();
         }
 
-        private bool Holds(Guid tenantId, Guid portfolioId, Guid accountId)
+        private bool Holds(Guid tenantId, Guid portfolioId)
         {
             if (this.replica.FindPartition(tenantId) is not { } partition)
             {
@@ -1424,7 +1563,7 @@ public sealed partial class LiveLedgers(
 
             lock (partition.SyncRoot)
             {
-                return partition.FindPortfolio(portfolioId) is not null && partition.FindAccount(accountId) is { } account && account.AccountFlows.Count > 0;
+                return partition.FindPortfolio(portfolioId) is not null;
             }
         }
 

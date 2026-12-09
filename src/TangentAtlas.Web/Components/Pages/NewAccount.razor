@@ -2,9 +2,12 @@
 @attribute [Authorize]
 @layout TangentAtlas.Web.Components.Layout.AppLayout
 @inherits LedgerPage
-@* A new Play Money account (Members' "+ New"), in a portfolio or at the top level, in no portfolio: a brokerage account,
-   which trades under its portfolio's model (at the top level, none: tracked, not managed), or a read-only checking,
-   savings, card or loan account whose balance is entered by hand. *@
+@using TangentAtlas.Web.Pictures
+@* A new account (Members' "+ New"), in a portfolio or at the top level, in no portfolio, in three steps, each its own
+   address so Back works (founder, December 2): what kind (brokerage, checking, savings, credit card, loan); where it is
+   (tiles with each broker's logo: the Play Money Brokerage, our own mark, and the brokers to link later); then its name,
+   description and opening balance.  A Play Money brokerage account trades under its portfolio's model (at the top level,
+   none: tracked, not managed); the others are read-only, their balances entered by hand. *@
 <PageTitle>New account · Tangent Atlas</PageTitle>
 <SectionContent SectionName="app-title"><Breadcrumb Trail="@(Parent is { } parent ? [.. LedgerProjection.TrailTo(Ledger, parent.PortfolioId), new Crumb(parent.Name, $"portfolios/{parent.PortfolioId}")] : [])" Current="New account" /></SectionContent>
 
@@ -26,88 +29,140 @@
     }
     else
     {
-        <form class="ta-card ta-form" @onsubmit="CreateAsync" @onsubmit:preventDefault>
-            <h1 class="ta-card-title">@(Parent is { } inside ? $"New account in {inside.Name}" : "New account at the top level")</h1>
-            <fieldset class="ta-step" disabled="@IsDisabled">
-                <legend>Where is it</legend>
-                <label class="ta-radio">
-                    <input type="radio" name="account-institution" checked />
-                    <span>Play Money<span class="ta-hint-inline">At @NewPortfolios.PlayMoneyBroker: $1,000,000 or whatever you choose, to try things with</span></span>
-                </label>
-                @foreach (var institution in Linkable)
-                {
-                    <label class="ta-radio ta-radio-disabled">
-                        <input type="radio" name="account-institution" disabled />
-                        <span>@institution<span class="ta-hint-inline">Linking comes later</span></span>
-                    </label>
-                }
-            </fieldset>
-
-            <fieldset class="ta-step" disabled="@IsDisabled">
-                <legend>What kind</legend>
-                @foreach (var choice in Enum.GetValues<NewAccountKind>())
-                {
-                    <label class="ta-radio">
-                        <input type="radio" name="account-kind" checked="@(kind == choice)" @onchange="() => Choose(choice)" />
-                        <span>@NewAccounts.Label(choice)<span class="ta-hint-inline">@Explain(choice)</span></span>
-                    </label>
-                }
-            </fieldset>
-
-            <fieldset class="ta-step" disabled="@IsDisabled">
-                <legend>Name and balance</legend>
-                <label class="ta-field">
-                    <span>Name</span>
-                    <input class="ta-input" maxlength="@NewPortfolios.MaximumNameLength" @bind="name" />
-                </label>
-                <label class="ta-field">
-                    <span>Description <span class="ta-hint">(optional)</span></span>
-                    <textarea class="ta-input ta-input-description" rows="2" maxlength="@NewPortfolios.MaximumDescriptionLength" @bind="description"></textarea>
-                </label>
-                <label class="ta-field">
-                    <span>@NewAccounts.AmountLabel(kind)</span>
-                    <span class="ta-input-prefix">$<input class="ta-input ta-input-money" type="number" min="0" step="0.01" @bind="amount" /></span>
-                </label>
-            </fieldset>
-
-            @if (problems.Count > 0)
-            {
-                <ul class="ta-problems" role="alert">
-                    @foreach (var problem in problems)
+        @if (Kind is not { } chosenKind)
+        {
+            @* 1. What kind. *@
+            <section class="ta-card ta-form">
+                <h1 class="ta-card-title">@Heading</h1>
+                <p class="ta-card-sub">What kind of account is it?</p>
+                <ul class="ta-choice-list">
+                    @foreach (var choice in Enum.GetValues<NewAccountKind>())
                     {
-                        <li>@problem</li>
+                        <li>
+                            <a class="ta-choice" href="@StepHref(choice, null)">
+                                <span class="ta-choice-label">@NewAccounts.Label(choice)</span>
+                                <span class="ta-hint-inline">@Explain(choice)</span>
+                                <span class="ta-choice-chevron" aria-hidden="true">›</span>
+                            </a>
+                        </li>
                     }
                 </ul>
-            }
+                <div class="ta-form-actions">
+                    <a class="ta-btn ta-btn-outline" href="@CancelHref">Cancel</a>
+                </div>
+            </section>
+        }
+        else if (Institution is not { IsAvailable: true } at)
+        {
+            @* 2. Where it is: a tile for each broker (or bank), its logo on it. *@
+            <section class="ta-card ta-form">
+                <h1 class="ta-card-title">@Heading</h1>
+                <p class="ta-card-sub">@(chosenKind == NewAccountKind.Brokerage ? "Which broker is it with?" : $"Where is the {NewAccounts.Label(chosenKind).ToLowerInvariant()} account?")</p>
+                <ul class="ta-institution-tiles">
+                    @foreach (var institution in NewAccounts.InstitutionsFor(chosenKind))
+                    {
+                        <li>
+                            @if (institution.IsAvailable)
+                            {
+                                <a class="ta-institution-tile" href="@StepHref(chosenKind, institution.Key)">
+                                    @InstitutionPicture(institution)
+                                    <span class="ta-institution-name">@institution.Name</span>
+                                    <span class="ta-hint">@institution.Caption</span>
+                                </a>
+                            }
+                            else
+                            {
+                                <span class="ta-institution-tile ta-institution-later" aria-disabled="true">
+                                    @InstitutionPicture(institution)
+                                    <span class="ta-institution-name">@institution.Name</span>
+                                    <span class="ta-hint">@institution.Caption</span>
+                                </span>
+                            }
+                        </li>
+                    }
+                </ul>
+                <div class="ta-form-actions">
+                    <a class="ta-btn ta-btn-outline" href="@StepHref(null, null)">Back</a>
+                    <a class="ta-btn ta-btn-outline" href="@CancelHref">Cancel</a>
+                </div>
+            </section>
+        }
+        else
+        {
+            @* 3. Its name, description and opening balance. *@
+            <form class="ta-card ta-form" @onsubmit="CreateAsync" @onsubmit:preventDefault>
+                <div class="ta-new-account-head">
+                    @InstitutionPicture(at)
+                    <div>
+                        <h1 class="ta-card-title">@Heading</h1>
+                        <p class="ta-card-sub">@($"A {NewAccounts.Label(chosenKind).ToLowerInvariant()} account at {at.Name}.") @Explain(chosenKind)</p>
+                    </div>
+                </div>
+                <fieldset class="ta-step" disabled="@IsDisabled">
+                    <label class="ta-field">
+                        <span>Name</span>
+                        <input class="ta-input" maxlength="@NewPortfolios.MaximumNameLength" @bind="name" />
+                    </label>
+                    <label class="ta-field">
+                        <span>Description <span class="ta-hint">(optional)</span></span>
+                        <textarea class="ta-input ta-input-description" rows="2" maxlength="@NewPortfolios.MaximumDescriptionLength" @bind="description"></textarea>
+                    </label>
+                    <label class="ta-field">
+                        <span>@NewAccounts.AmountLabel(chosenKind)</span>
+                        <span class="ta-input-prefix">$<input class="ta-input ta-input-money" type="number" min="0" step="0.01" @bind="amount" /></span>
+                    </label>
+                </fieldset>
 
-            <div class="ta-form-actions">
-                <button type="submit" class="ta-btn ta-btn-primary" disabled="@IsDisabled">@(saving ? "Adding…" : "Add account")</button>
-                <a class="ta-btn ta-btn-outline" href="@(Parent is { } back ? $"portfolios/{back.PortfolioId}" : "dashboard")">Cancel</a>
-                @if (kind == NewAccountKind.Brokerage && Parent?.ModelName is { } model)
+                @if (problems.Count > 0)
                 {
-                    <span class="ta-hint">The @model model trades it at the next rebalance.</span>
+                    <ul class="ta-problems" role="alert">
+                        @foreach (var problem in problems)
+                        {
+                            <li>@problem</li>
+                        }
+                    </ul>
                 }
-            </div>
-        </form>
+
+                <div class="ta-form-actions">
+                    <button type="submit" class="ta-btn ta-btn-primary" disabled="@IsDisabled">@(saving ? "Adding…" : "Add account")</button>
+                    <a class="ta-btn ta-btn-outline" href="@StepHref(chosenKind, null)">Back</a>
+                    <a class="ta-btn ta-btn-outline" href="@CancelHref">Cancel</a>
+                    @if (chosenKind == NewAccountKind.Brokerage && Parent?.ModelName is { } model)
+                    {
+                        <span class="ta-hint">The @model model trades it at the next rebalance.</span>
+                    }
+                </div>
+            </form>
+        }
     }
 </div>
 
 @code {
-    /// <summary>Where else an account can be, once linking opens (Schwab first; banks and cards through Plaid).</summary>
-    private static readonly string[] Linkable = ["Charles Schwab", "Interactive Brokers", "Fidelity", "A bank or card account"];
-
     [SupplyParameterFromQuery(Name = "portfolio")] private Guid? PortfolioQuery { get; set; }
 
+    [SupplyParameterFromQuery(Name = "kind")] private string? KindQuery { get; set; }
+
+    [SupplyParameterFromQuery(Name = "at")] private string? AtQuery { get; set; }
+
     private NewPortfolioContext? context;
-    private NewAccountKind kind = NewAccountKind.Brokerage;
-    private string name = NewAccounts.Label(NewAccountKind.Brokerage);
+    private string? name;
     private string? description;
-    private decimal amount;
+    private decimal? amount;
     private bool saving;
     private List<string> problems = [];
 
     /// <summary>The portfolio it goes in.</summary>
     private PortfolioView? Parent => PortfolioQuery is { } portfolioId ? LedgerProjection.FindPortfolio(Ledger, portfolioId) : null;
+
+    /// <summary>The kind chosen (step 1), from the address.</summary>
+    private NewAccountKind? Kind => NewAccounts.FromSlug(KindQuery);
+
+    /// <summary>Where it is (step 2), from the address.</summary>
+    private NewAccountInstitution? Institution => Kind is { } chosen ? NewAccounts.InstitutionsFor(chosen).FirstOrDefault(institution => institution.Key == AtQuery) : null;
+
+    private string Heading => Parent is { } inside ? $"New account in {inside.Name}" : "New account at the top level";
+
+    private string CancelHref => Parent is { } back ? $"portfolios/{back.PortfolioId}" : "dashboard";
 
     /// <summary>Disabled until the page is live (a form can't be sent from the first, static rendering) and while saving.</summary>
     private bool IsDisabled => saving || !RendererInfo.IsInteractive;
@@ -118,6 +173,49 @@
         context = PortfolioQuery is { } portfolioId ? Lease?.NewPortfolioContextOf(portfolioId) : Lease?.NewPortfolioContexts().FirstOrDefault();
     }
 
+    /// <summary>The name starts as the kind's ("Brokerage"), until the person types their own; the balance as the kind's.</summary>
+    protected override void OnParametersSet()
+    {
+        base.OnParametersSet();
+        if (Kind is { } kind && (name is null || Enum.GetValues<NewAccountKind>().Any(other => name == NewAccounts.Label(other))))
+        {
+            name = NewAccounts.Label(kind);
+        }
+
+        // A Play Money brokerage account opens with the million its tile offers; the others start at nothing.
+        if (Kind is { } chosen && amount is null)
+        {
+            amount = chosen == NewAccountKind.Brokerage ? 1_000_000m : 0m;
+        }
+    }
+
+    /// <summary>A step's address: the kind and where, as far as chosen, in the portfolio it goes in.</summary>
+    private string StepHref(NewAccountKind? chosen, string? at)
+    {
+        var query = new List<string>();
+        if (PortfolioQuery is { } portfolioId)
+        {
+            query.Add($"portfolio={portfolioId}");
+        }
+
+        if (chosen is { } kind)
+        {
+            query.Add($"kind={NewAccounts.Slug(kind)}");
+        }
+
+        if (at is not null)
+        {
+            query.Add($"at={at}");
+        }
+
+        return query.Count == 0 ? "accounts/new" : $"accounts/new?{string.Join('&', query)}";
+    }
+
+    /// <summary>A broker's picture: our own mark for Play Money, the broker's logo from the picture library, else its letters.</summary>
+    private static RenderFragment InstitutionPicture(NewAccountInstitution institution) => institution.Key == NewAccounts.PlayMoneyKey
+        ? @<PlayMoneyMark />
+        : @<span class="ta-institution-picture"><Picture Kind="PictureKind.Ticker" Code="@(institution.Ticker ?? institution.Name)" /></span>;
+
     private static string Explain(NewAccountKind choice) => choice switch
     {
         NewAccountKind.Brokerage => "It trades, under its portfolio's model.",
@@ -125,25 +223,14 @@
         _ => "Read-only: its balance, entered by hand.",
     };
 
-    /// <summary>A new kind; the name follows it until the person types their own.</summary>
-    private void Choose(NewAccountKind choice)
-    {
-        if (name.Trim().Length == 0 || name == NewAccounts.Label(kind))
-        {
-            name = NewAccounts.Label(choice);
-        }
-
-        kind = choice;
-    }
-
     private async Task CreateAsync()
     {
-        if (Lease is null || context is null || (PortfolioQuery is not null && Parent is null) || saving)
+        if (Lease is null || context is null || (PortfolioQuery is not null && Parent is null) || Kind is not { } kind || Institution is not { IsAvailable: true } || saving)
         {
             return;
         }
 
-        var plan = new NewAccountPlan(context.TenantId, Parent?.PortfolioId ?? context.HouseholdId, kind, name, description, amount);
+        var plan = new NewAccountPlan(context.TenantId, Parent?.PortfolioId ?? context.HouseholdId, kind, name ?? NewAccounts.Label(kind), description, amount ?? 0m);
         problems = [.. NewAccounts.Problems(plan, context)];
         if (problems.Count > 0)
         {

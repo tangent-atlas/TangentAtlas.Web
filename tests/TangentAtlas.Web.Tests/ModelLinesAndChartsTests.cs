@@ -56,6 +56,24 @@ public class ModelLinesAndChartsTests
     }
 
     [Fact]
+    public void AWeightTypedIsTheLinesFraction()
+    {
+        // Typed for a line in the model, for one added, for one re-added, and for a holding the model doesn't name yet
+        // (December 2: target weights seek the weights given in the model).
+        var weights = new Dictionary<string, decimal> { ["USD|MSFT"] = 0.40m, ["USD|NVDA"] = 0.15m, ["USD|AAPL"] = 0.05m };
+        var rows = ModelChanges.Build(Joe10(), [new SecurityChoice("AAPL", "Apple", AssetClass.Stocks, "USD")], [], Listings, Guid.NewGuid, weights);
+
+        Assert.Equal(
+            [("Update", Aapl, (decimal?)0.05m), ("Update", Msft, 0.40m), ("Insert", Nvda, 0.15m)],
+            rows.Select(row => (row.Action, WeightOf(row).AssetId, WeightOf(row).Fraction)));
+
+        // The model's own weight typed back changes nothing; a removed line's weight is its zero.
+        Assert.Empty(ModelChanges.Build(Joe10(), [], [], Listings, Guid.NewGuid, new Dictionary<string, decimal> { ["USD|MSFT"] = 0.54m }));
+        var gone = ModelChanges.Build(Joe10(), [], ["USD|MSFT"], Listings, Guid.NewGuid, new Dictionary<string, decimal> { ["USD|MSFT"] = 0.30m }).Single();
+        Assert.Equal((Msft, (decimal?)0m), (WeightOf(gone).AssetId, WeightOf(gone).Fraction));
+    }
+
+    [Fact]
     public void OnlyThePortfoliosOwnModelOfFixedWeightsTakesLines()
     {
         Assert.Null(ModelChanges.Problem(Joe10()));

@@ -117,41 +117,56 @@ public static class Management
                 break;
 
             case ManagedAs.PersonalIndex when current == ManagedAs.PersonalIndex:
-                if (context.OwnIndex is { } index && index.Companies != plan.Companies)
+                // Its companies and its volatility target are on its index row (model 1.2): one update.  The reserve asset is the
+                // portfolio's, set in its settings.
+                if (context.OwnIndex is { } index)
                 {
-                    rows.Add(NewPortfolios.UpdateRow("IndexModel", new { index.ModelId }, new IndexModelDto { ModelId = index.ModelId, Companies = plan.Companies!.Value, IndexCode = index.IndexCode, RowVersion = index.RowVersion }));
+                    var changed = new IndexModelDto
+                    {
+                        ModelId = index.ModelId,
+                        Companies = plan.Companies!.Value,
+                        IndexCode = index.IndexCode,
+                        VolatilityTarget = plan.Risk is { } risk ? risk.VolatilityTarget ?? 0m : index.VolatilityTarget,
+                        RowVersion = index.RowVersion,
+                    };
+                    if (changed.Companies != index.Companies || changed.VolatilityTarget != index.VolatilityTarget)
+                    {
+                        rows.Add(NewPortfolios.UpdateRow("IndexModel", new { index.ModelId }, changed));
+                    }
                 }
 
-                rows.AddRange(RiskRows(context, plan.Risk));
                 break;
 
             case ManagedAs.PersonalIndex:
                 {
-                    var model = NewModel(context, ModelKind.ConstantWeightIndex, newKey, plan.Risk);
+                    // A new personal index starts at the dial's setting (0% unless turned: all in the reserve, founder, December 6).
+                    // Its reserve is the portfolio's (none: the broker's cash, founder, December 8).
+                    var model = NewModel(context, ModelKind.ConstantWeightIndex, newKey);
                     rows.Add(NewPortfolios.InsertRow("Model", model));
-                    rows.Add(NewPortfolios.InsertRow("IndexModel", new IndexModelDto { ModelId = model.ModelId, Companies = plan.Companies!.Value, IndexCode = IndexCode }));
+                    rows.Add(NewPortfolios.InsertRow("IndexModel", new IndexModelDto
+                    {
+                        ModelId = model.ModelId,
+                        Companies = plan.Companies!.Value,
+                        IndexCode = IndexCode,
+                        VolatilityTarget = plan.Risk?.VolatilityTarget ?? 0m,
+                    }));
                     rows.Add(PointAt(context.Portfolio, model.ModelId));
                     break;
                 }
 
             case ManagedAs.TargetWeights when current == ManagedAs.TargetWeights:
-                if (plan.Risk is null)
-                {
-                    throw new ArgumentException("It is already managed by target weights: commit its lines instead.", nameof(plan));
-                }
-
-                rows.AddRange(RiskRows(context, plan.Risk));
-                break;
+                throw new ArgumentException("It is already managed by target weights: commit its lines instead.", nameof(plan));
 
             case ManagedAs.TargetWeights:
                 {
                     // Everything it holds comes in with no weight, so nothing is bought or sold until the person gives weights;
-                    // what was removed on the page is a zero (sold), what was added a line with no weight.
-                    var model = NewModel(context, ModelKind.FixedWeights, newKey, plan.Risk);
+                    // what was removed on the page is a zero (sold), what was added a line with no weight.  Fully invested: only a
+                    // personal index has a volatility target.
+                    var model = NewModel(context, ModelKind.FixedWeights, newKey);
                     rows.Add(NewPortfolios.InsertRow("Model", model));
                     var gone = removed.ToHashSet(StringComparer.Ordinal);
                     var kept = context.Holdings.Where(holding => !gone.Contains(Workspace.KeyOf(holding.Symbol, holding.Currency))).Concat(added);
-                    var empty = new ModelView(model.Name, ModelKind.FixedWeights, model.CashRule, model.VolatilityTarget, null, [], false, model.ModelId);
+                    var empty = new ModelView(model.Name, ModelKind.FixedWeights, model.CashRule, null, null, [], false, model.ModelId);
                     rows.AddRange(ModelChanges.Build(empty, kept, gone, context.Listings, newKey));
                     rows.Add(PointAt(context.Portfolio, model.ModelId));
                     break;
@@ -170,64 +185,17 @@ public static class Management
         _ => ManagedAs.TargetWeights,
     };
 
-    /// <summary>A new model of its own, named for the portfolio, keeping the risk setting that governs it now (none if none does).</summary>
-    /// <summary>The risk dial's row: the portfolio's own model with the new target, when the dial was turned to a new one.</summary>
-    private static IEnumerable<LedgerScriptOperation> RiskRows(ManagementContext context, RiskChange? risk)
+    /// <summary>A new model of its own, named for the portfolio: fully invested, or keeping a fixed amount of cash if the model
+    /// that governs it now keeps one.  The thermostat's setting is on a personal index's own row, not here.</summary>
+    private static ModelDto NewModel(ManagementContext context, ModelKind kind, Func<Guid> newKey) => new()
     {
-        if (risk is null || !context.OwnsModel || context.Governing is not { } model)
-        {
-            yield break;
-        }
-
-        var changed = WithRisk(model, risk);
-        if (changed.CashRule != model.CashRule || changed.VolatilityTarget != model.VolatilityTarget)
-        {
-            yield return NewPortfolios.UpdateRow("Model", new { model.ModelId }, changed);
-        }
-    }
-
-    /// <summary>
-    /// A model with the risk dial's setting: a volatility target (its window kept, or the thermostat's 21 days), or fully
-    /// invested; the rest as it was.
-    /// </summary>
-    private static ModelDto WithRisk(ModelDto model, RiskChange? risk)
-    {
-        if (risk is null)
-        {
-            return model;
-        }
-
-        return new ModelDto
-        {
-            ModelId = model.ModelId,
-            Name = model.Name,
-            ModelKind = model.ModelKind,
-            CashRule = risk.VolatilityTarget is not null ? CashRule.VolatilityTarget : model.CashRule == CashRule.VolatilityTarget ? CashRule.None : model.CashRule,
-            CashAmount = model.CashAmount,
-            VolatilityTarget = risk.VolatilityTarget,
-            VolatilityWindow = risk.VolatilityTarget is null ? model.VolatilityWindow : (model.VolatilityWindow ?? NewPortfolios.VolatilityWindow),
-            VolatilityBand = model.VolatilityBand,
-            Band = model.Band,
-            RowVersion = model.RowVersion,
-        };
-    }
-
-    private static ModelDto NewModel(ManagementContext context, ModelKind kind, Func<Guid> newKey, RiskChange? change)
-    {
-        var risk = context.Governing is { } governing ? WithRisk(governing, change) : change is null ? null : WithRisk(new ModelDto { Band = NewPortfolios.Band }, change);
-        return new ModelDto
-        {
-            ModelId = newKey(),
-            Name = context.Name.Length > 64 ? context.Name[..64] : context.Name,
-            ModelKind = kind,
-            CashRule = risk?.CashRule ?? CashRule.None,
-            CashAmount = risk?.CashAmount,
-            VolatilityTarget = risk?.VolatilityTarget,
-            VolatilityWindow = risk?.VolatilityWindow,
-            VolatilityBand = risk?.VolatilityBand,
-            Band = risk?.Band ?? NewPortfolios.Band,
-        };
-    }
+        ModelId = newKey(),
+        Name = context.Name.Length > 64 ? context.Name[..64] : context.Name,
+        ModelKind = kind,
+        CashRule = context.Governing?.CashRule ?? CashRule.None,
+        CashAmount = context.Governing?.CashAmount,
+        Band = context.Governing?.Band ?? NewPortfolios.Band,
+    };
 
     private static LedgerScriptOperation PointAt(PortfolioDto portfolio, Guid? modelId) =>
         NewPortfolios.UpdateRow("Portfolio", new { portfolio.PortfolioId }, new PortfolioDto
@@ -236,6 +204,7 @@ public static class Management
             ModelId = modelId,
             BaseCurrency = portfolio.BaseCurrency,
             PrimaryAccountId = portfolio.PrimaryAccountId,
+            ReserveAssetId = portfolio.ReserveAssetId,
             RowVersion = portfolio.RowVersion,
         });
 }

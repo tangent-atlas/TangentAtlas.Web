@@ -15,7 +15,9 @@ namespace TangentAtlas.Web.Ledger;
 /// the page keeps hidden for now.</param>
 /// <param name="Rate">The rate its value was converted at (1 in its own currency); null when there is none.</param>
 /// <param name="Kind">Its asset class, from the ledger's kind of asset; when not given, cash or stocks.</param>
-public sealed record HoldingView(string Name, string Symbol, string? FullName, decimal Quantity, decimal? Price, decimal? MarketValue, decimal? Weight, decimal? TargetWeight, bool IsCash, string SecurityCurrency = Currencies.Dollar, decimal? Rate = 1m, AssetClass? Kind = null)
+/// <param name="Accounts">The accounts it is held in, each with its part (a portfolio's holdings; founder, December 8:
+/// the Account column and grouping); none on an account's own page.</param>
+public sealed record HoldingView(string Name, string Symbol, string? FullName, decimal Quantity, decimal? Price, decimal? MarketValue, decimal? Weight, decimal? TargetWeight, bool IsCash, string SecurityCurrency = Currencies.Dollar, decimal? Rate = 1m, AssetClass? Kind = null, IReadOnlyList<HoldingShare>? Accounts = null)
 {
     /// <summary>Gets its asset class: the dashboard's bar and the portfolio page's tiles group by it.</summary>
     public AssetClass Class => this.Kind ?? (this.IsCash ? AssetClass.Cash : AssetClass.Stocks);

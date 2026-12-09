@@ -29,7 +29,8 @@ public sealed record WorkspaceLine(
     bool IsAdded,
     RestrictionView? Restriction = null,
     bool IsUnweighted = false,
-    bool IsLeaving = false)
+    bool IsLeaving = false,
+    IReadOnlyList<HoldingShare>? Accounts = null)
 {
     /// <summary>Gets a value indicating whether whether it is restricted: a dead tile, never bought, sold where held.</summary>
     public bool IsRestricted => this.Restriction is not null;
@@ -39,6 +40,17 @@ public sealed record WorkspaceLine(
     /// currency's line (model-lines-design.md).  A restricted line can only be allowed.
     /// </summary>
     public bool IsRemovable => !this.IsCash && !this.IsRestricted;
+
+    /// <summary>
+    /// Gets where it is held, for the Details view's Account column (founder, December 8): the account's name, "2 accounts"
+    /// when it is held in more than one, or empty when it isn't held yet.
+    /// </summary>
+    public string AccountLabel => this.Accounts switch
+    {
+        null or [] => string.Empty,
+        [var only] => only.AccountName,
+        var several => $"{several.Count} accounts",
+    };
 
     /// <summary>Gets a value indicating whether whether this portfolio can allow it: it set the restriction itself (a parent's is a hard no).</summary>
     public bool CanAllow => this.Restriction is { IsInherited: false };

@@ -38,7 +38,7 @@ public class PlayMoneyWriteTests(SignedInLedgerSiteFactory factory) : IClassFixt
         using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
         var context = lease!.NewPortfolioContexts().Single();
 
-        var plan = new NewPortfolioPlan(context.TenantId, "A benchmark with a longer name", context.HouseholdId, [new NewHolding("SPY", 100m, AssetType.Fund)], 0.15m, 1_000m, true, "SPY at the Joe 10's risk");
+        var plan = new NewPortfolioPlan(context.TenantId, "A benchmark with a longer name", context.HouseholdId, true, "SPY at the Joe 10's risk");
         var portfolioId = await lease.CreatePortfolioAsync(plan, cancellationToken);
 
         Assert.Equal(("A benchmark with a longer name", "SPY at the Joe 10's risk"), (LedgerProjection.FindPortfolio(lease.View, portfolioId)!.Name, LedgerProjection.FindPortfolio(lease.View, portfolioId)!.Description));
@@ -52,10 +52,22 @@ public class PlayMoneyWriteTests(SignedInLedgerSiteFactory factory) : IClassFixt
         Assert.Contains($"href=\"portfolios/new?parent={Joe10}\"", page, StringComparison.Ordinal);
         Assert.Contains($"href=\"accounts/new?portfolio={Joe10}\"", page, StringComparison.Ordinal);
 
-        var form = await client.GetStringAsync($"/accounts/new?portfolio={Joe10}", TestContext.Current.CancellationToken);
-        Assert.Contains("New account in Joe 10", form, StringComparison.Ordinal);
-        Assert.Contains("Credit card", form, StringComparison.Ordinal);
-        Assert.Contains("Add account", form, StringComparison.Ordinal);
+        // Three steps, each its own address (December 2): the kind, then the broker's tile, then the name, description and
+        // opening balance.
+        var kinds = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync($"/accounts/new?portfolio={Joe10}", TestContext.Current.CancellationToken));
+        Assert.Contains("New account in Joe 10", kinds, StringComparison.Ordinal);
+        Assert.Contains($"href=\"accounts/new?portfolio={Joe10}&kind=credit-card\"", kinds, StringComparison.Ordinal);
+        Assert.DoesNotContain("Add account", kinds, StringComparison.Ordinal);
+
+        var brokers = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync($"/accounts/new?portfolio={Joe10}&kind=brokerage", TestContext.Current.CancellationToken));
+        Assert.Contains($"href=\"accounts/new?portfolio={Joe10}&kind=brokerage&at=play-money\"", brokers, StringComparison.Ordinal);
+        Assert.Contains("Interactive Brokers", brokers, StringComparison.Ordinal);
+
+        var details = await client.GetStringAsync($"/accounts/new?portfolio={Joe10}&kind=brokerage&at=play-money", TestContext.Current.CancellationToken);
+        Assert.Matches(@"<span>Name</span>[\s\S]*<span>Description[\s\S]*<span>Opening balance</span>", details);   // name and description first
+        Assert.Contains("Add account", details, StringComparison.Ordinal);
+        Assert.Contains("A brokerage account at Play Money Brokerage.", details, StringComparison.Ordinal);
+        Assert.Matches(@"type=""number""[^>]*value=""1000000""", details);   // the million its tile offers
     }
 
     [Fact]

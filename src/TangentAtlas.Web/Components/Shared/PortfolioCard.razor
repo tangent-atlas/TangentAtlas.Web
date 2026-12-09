@@ -6,9 +6,14 @@
    unless the page chose another).  The card doesn't name it: dollars and Play Money are both written with "$", and the
    portfolio's page says which. *@
 @{ var bar = PortfolioCards.Classes(Portfolio); }
-<div class="ta-holdings">
+<div class="ta-holdings@(History is null ? "" : " ta-summary")">
     <div class="ta-portfolio-card-head">
-        @if (Link)
+        @if (Title is not null)
+        {
+            @* A static title, as Holdings has (founder, December 6): the portfolio's name is on the navigation bar. *@
+            <h2 class="ta-card-title ta-portfolio-card-title">@Title</h2>
+        }
+        else if (Link)
         {
             <a class="ta-holdings-name ta-card-link" href="@($"portfolios/{Portfolio.PortfolioId}")">@Portfolio.Name</a>
         }
@@ -32,7 +37,7 @@
     {
         <p class="ta-portfolio-reminder@(Link ? " ta-portfolio-reminder-short" : "")" title="@(Link ? Portfolio.Description : null)">@Portfolio.Description</p>
     }
-    @if (PortfolioStatus.Of(Portfolio) is { } status)
+    @if (ShowStatus && PortfolioStatus.Of(Portfolio) is { } status)
     {
         <p class="ta-portfolio-status">@status</p>
     }
@@ -75,6 +80,10 @@
            isn't committed).  No copy after the headings: the dials say what the history is of. *@
         <section class="ta-stat-section" aria-label="Actual">
             <h3 class="ta-stat-title">Actual</h3>
+            @if (ShowTemperature && PortfolioCards.StockPercent(Portfolio) is { } actual)
+            {
+                <TemperatureBar Stocks="actual" />
+            }
             <div class="ta-stat-row">
                 @foreach (var figure in PortfolioCards.Figures(Portfolio))
                 {
@@ -83,7 +92,11 @@
             </div>
         </section>
         <section class="ta-stat-section@(HistoryChanged ? " ta-stat-changed" : "")" aria-label="Five Year History">
-            <h3 class="ta-stat-title">Five Year History</h3>
+            <h3 class="ta-stat-title" title="@HistoryPeriod">Five Year History</h3>
+            @if (ShowTemperature && PortfolioCards.InvestedPercent(HistoryStocks) is { } invested)
+            {
+                <TemperatureBar Stocks="invested" />
+            }
             <div class="ta-stat-row" aria-live="polite">
                 @foreach (var figure in History)
                 {
@@ -97,17 +110,38 @@
 @code {
     [Parameter, EditorRequired] public PortfolioView Portfolio { get; set; } = default!;
 
+    /// <summary>A static title in place of the name (the portfolio page's card says "Summary"; the name is on the navigation bar).</summary>
+    [Parameter] public string? Title { get; set; }
+
     /// <summary>Whether the name opens the portfolio's page.</summary>
     [Parameter] public bool Link { get; set; }
 
+    /// <summary>
+    /// Whether it shows Tangent Atlas's status line under the description (the dashboard); the portfolio's page leaves it
+    /// out, since its Strategy card shows the same settings (founder, December 8).
+    /// </summary>
+    [Parameter] public bool ShowStatus { get; set; } = true;
+
     /// <summary>Whether it shows the bar of its asset classes (the dashboard); its own page shows its holdings in full instead.</summary>
     [Parameter] public bool ShowBar { get; set; } = true;
+
+    /// <summary>Whether the Actual and Five Year History sections show their temperature bar: stocks hot, the reserve cold (its page).</summary>
+    [Parameter] public bool ShowTemperature { get; set; }
+
+    /// <summary>The share invested in the Five Year History (one is fully invested); null when there is no history yet.</summary>
+    [Parameter] public decimal? HistoryStocks { get; set; }
 
     /// <summary>Decimal places for its value: whole dollars on the dashboard, to the penny on its own page.</summary>
     [Parameter] public int Places { get; set; }
 
     /// <summary>The Five Year History's figures, on the portfolio's own page; null on the dashboard (one row, as before).</summary>
     [Parameter] public IReadOnlyList<CardFigure>? History { get; set; }
+
+    /// <summary>
+    /// The days the history runs over ("December 7, 2021 – December 7, 2026"), shown on hover over its heading (founder,
+    /// December 8: explanations in hovers, not copy on the card); null when there is none.
+    /// </summary>
+    [Parameter] public string? HistoryPeriod { get; set; }
 
     /// <summary>Whether the history is of settings turned on the page and not yet committed.</summary>
     [Parameter] public bool HistoryChanged { get; set; }

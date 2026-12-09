@@ -20,6 +20,41 @@ public class WorkspaceTests
     ];
 
     [Fact]
+    public void CashIsNamedAsTheAssetAndEachLineSaysWhichAccountHoldsIt()
+    {
+        // Founder, December 8: "PMD Brokerage" read as if the account were the asset; it is the Play Money Dollar.  Two lines
+        // of the same name are fine: the Account column says where each is.
+        var (checking, card) = (Guid.NewGuid(), Guid.NewGuid());
+        var portfolio = Of(Cash(checking, "Checking", "USD", "US Dollar", 25_000m), Cash(card, "Mastercard", "USD", "US Dollar", -18_500m));
+        var lines = Workspace.Groups(portfolio, [], new HashSet<string>()).SelectMany(group => group.Lines).OrderBy(line => line.AccountLabel, StringComparer.Ordinal).ToArray();
+        Assert.Equal([("US Dollar", "Checking"), ("US Dollar", "Mastercard")], lines.Select(line => (line.Name, line.AccountLabel)));
+        Assert.Equal(2, lines.Select(line => line.Key).Distinct().Count());
+    }
+
+    [Fact]
+    public void GroupedByAccountASecurityHeldInTwoIsALineInEachWithItsOwnPart()
+    {
+        var (schwab, ira) = (Guid.NewGuid(), Guid.NewGuid());
+        HoldingView Apple(params HoldingShare[] shares) =>
+            new("AAPL", "AAPL", "Apple Inc.", shares.Sum(share => share.Quantity), 300m, shares.Sum(share => share.Value!.Value), 0.75m, null, false, Accounts: shares);
+        var portfolio = Of(
+            Apple(new HoldingShare(schwab, "Schwab ••0110", 6m, 1_800m), new HoldingShare(ira, "Schwab IRA ••4821", 4m, 1_200m)),
+            Cash(schwab, "Schwab ••0110", "USD", "US Dollar", 1_000m, 0.25m));
+        var groups = Workspace.Groups(portfolio, [new SecurityChoice("MSFT", "Microsoft", AssetClass.Stocks, "USD")], new HashSet<string>());
+
+        // Not grouped: one AAPL line, held in two accounts.
+        var apple = groups.SelectMany(group => group.Lines).Single(line => line.Symbol == "AAPL");
+        Assert.Equal(("2 accounts", 10m), (apple.AccountLabel, apple.Quantity));
+
+        // By account: a line in each, its own shares, value and weight; what isn't held yet comes last.
+        var sections = HoldingsArrangement.Arrange(groups, HoldingsArrangement.ByAccount, TileSort.Value, descending: true);
+        Assert.Equal(["Schwab ••0110", "Schwab IRA ••4821", HoldingsArrangement.NotHeldYet], sections.Select(section => section.Label));
+        Assert.Equal([("AAPL", 6m, 1_800m, 0.45m), ("USD", 0m, 1_000m, 0.25m)], sections[0].Lines.Select(line => (line.Symbol, line.Symbol == "USD" ? 0m : line.Quantity, line.Value!.Value, Math.Round(line.Weight!.Value, 2))));
+        Assert.Equal([("AAPL", 4m, 1_200m)], sections[1].Lines.Select(line => (line.Symbol, line.Quantity, line.Value!.Value)));
+        Assert.Equal(["MSFT"], sections[2].Lines.Select(line => line.Symbol));
+    }
+
+    [Fact]
     public void AnExactTickerComesFirstThenATickerThatStartsWithItThenAWordOfTheName()
     {
         Assert.Equal("AMD", SecuritySearch.Find("amd", Choices)[0].Symbol);
@@ -166,6 +201,12 @@ public class WorkspaceTests
     }
 
     /// <summary>A Play Money portfolio worth $1,000,000: NVDA $200,000, AAPL $100,000, SPY $100,000 and $600,000 in cash.</summary>
+    private static HoldingView Cash(Guid accountId, string account, string symbol, string name, decimal amount, decimal? weight = null) =>
+        new(symbol, symbol, name, amount, 1m, amount, weight, null, true, symbol, Accounts: [new HoldingShare(accountId, account, amount, amount)]);
+
+    private static PortfolioView Of(params HoldingView[] holdings) =>
+        new(Guid.NewGuid(), "Mine", holdings.Sum(holding => holding.MarketValue!.Value), holdings, null, 0m, [], [], false, [], "Mine", false, []);
+
     private static PortfolioView Joe10() => new(
         Guid.NewGuid(),
         "Joe 10",

@@ -1,0 +1,24 @@
+@* A toolbar button that opens a short menu of choices, as File Explorer's Sort and View (founder, December 8): an icon, a
+   word and a chevron; in the menu, a dot beside each current choice and lines between sets of choices.  A native
+   disclosure (details/summary), as the ⋯ menus are; js/menus.js closes it on a choice, a click elsewhere or Esc, and moves
+   through it with the arrow keys. *@
+<details class="ta-item-menu ta-tool-menu">
+    <summary class="ta-tool-menu-button" aria-label="@Label"><Icon Name="@IconName" /><span>@Text</span><Icon Name="chevron-down" Class="ta-tool-menu-chevron" /></summary>
+    <div class="ta-menu ta-item-menu-list ta-tool-menu-list" role="menu" aria-label="@Label">
+        @ChildContent
+    </div>
+</details>
+
+@code {
+    /// <summary>The button's word: "Sort", "View".</summary>
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+
+    /// <summary>The button's icon, from the site's icons.</summary>
+    [Parameter, EditorRequired] public string IconName { get; set; } = "";
+
+    /// <summary>What it says to a screen reader: "Sort holdings".</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    /// <summary>The choices: buttons with role="menuitemradio" and aria-checked, and role="separator" lines between sets.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

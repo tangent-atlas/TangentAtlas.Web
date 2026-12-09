@@ -16,6 +16,17 @@ public static class NewAccounts
     /// <summary>The most Play Money (or debt) an account starts with.</summary>
     public const decimal MaximumAmount = NewPortfolios.MaximumStartingCash;
 
+    /// <summary>The key in the New account page's address for the Play Money broker.</summary>
+    public const string PlayMoneyKey = "play-money";
+
+    private static IReadOnlyList<NewAccountInstitution> Brokers { get; } =
+    [
+        new(PlayMoneyKey, NewPortfolios.PlayMoneyBroker, null, "$1,000,000 or whatever you choose, to try things with", true),
+        new("schwab", "Charles Schwab", "SCHW", "Linking comes later", false),
+        new("interactive-brokers", "Interactive Brokers", "IBKR", "Linking comes later", false),
+        new("fidelity", "Fidelity", null, "Linking comes later", false),
+    ];
+
     /// <summary>What the page calls a kind.</summary>
     public static string Label(NewAccountKind kind) => kind switch
     {
@@ -33,10 +44,24 @@ public static class NewAccounts
     /// <summary>What the page calls the amount for a kind.</summary>
     public static string AmountLabel(NewAccountKind kind) => kind switch
     {
-        NewAccountKind.Brokerage => "Play Money to start with",
+        NewAccountKind.Brokerage => "Opening balance",
         NewAccountKind.CreditCard or NewAccountKind.Loan => "What is owed",
         _ => "Balance",
     };
+
+    /// <summary>A kind in the New account page's address: "brokerage", "credit-card".</summary>
+    public static string Slug(NewAccountKind kind) => Label(kind).ToLowerInvariant().Replace(' ', '-');
+
+    /// <summary>The kind an address names, if any.</summary>
+    public static NewAccountKind? FromSlug(string? slug) =>
+        Enum.GetValues<NewAccountKind>().Cast<NewAccountKind?>().FirstOrDefault(kind => Slug(kind!.Value) == slug);
+
+    /// <summary>
+    /// Where an account of a kind can be (founder, December 2: the kind first, then the brokers as tiles with their logos):
+    /// for a brokerage account the Play Money broker and the brokers to link later; for the others Play Money, its balance
+    /// entered by hand, and the person's own bank or card, through Plaid later.
+    /// </summary>
+    public static IReadOnlyList<NewAccountInstitution> InstitutionsFor(NewAccountKind kind) => kind == NewAccountKind.Brokerage ? Brokers : Banks(kind);
 
     /// <summary>The ledger's kind of account.</summary>
     public static AccountType TypeOf(NewAccountKind kind) => kind switch
@@ -77,6 +102,20 @@ public static class NewAccounts
         return problems;
     }
 
+    /// <summary>
+    /// The brokerage account to name the portfolio's primary broker as a second one is added (founder, December 2): the one
+    /// it already trades through, so adding an account never stops its model.  None when the new account isn't a brokerage
+    /// account, the portfolio has no brokerage account yet (the new one is the primary by being the only one), or it already
+    /// names one, or has several and names none (the person chooses).
+    /// </summary>
+    /// <param name="kind">The new account's kind.</param>
+    /// <param name="portfolio">The portfolio it is going into, as the person's Replica has it.</param>
+    /// <returns>The account to name, or none.</returns>
+    public static Guid? PrimaryToKeep(NewAccountKind kind, PortfolioView? portfolio) =>
+        kind == NewAccountKind.Brokerage && portfolio is { PrimaryChoices: { Count: 1 } brokers } && brokers[0].AccountId != portfolio.PrimaryAccountId
+            ? brokers[0].AccountId
+            : null;
+
     /// <summary>The writes for a plan with no problems.</summary>
     /// <param name="plan">The plan.</param>
     /// <param name="context">The tenant, as the person's Replica has it.</param>
@@ -99,7 +138,9 @@ public static class NewAccounts
         var brokerId = context.PlayMoneyBrokerId ?? newKey();
         if (context.PlayMoneyBrokerId is null)
         {
-            rows.Add(NewPortfolios.InsertRow("Institution", new InstitutionDto { InstitutionId = brokerId, Name = NewPortfolios.PlayMoneyBroker, Source = EventSource.Simulator }));
+            // The Play Money broker settles in Play Money (model 1.2): its cash first, so the broker's settlement asset exists.
+            var settlement = NewPortfolios.PlayMoneyCash(rows, context, newKey);
+            rows.Add(NewPortfolios.InsertRow("Institution", new InstitutionDto { InstitutionId = brokerId, Name = NewPortfolios.PlayMoneyBroker, Source = EventSource.Simulator, SettlementAssetId = settlement }));
         }
 
         var number = NewPortfolios.NextAccountNumber(context.AccountNumbers);
@@ -139,7 +180,7 @@ public static class NewAccounts
                 AccountId = accountId,
                 TradeDate = today,
                 Method = plan.Kind == NewAccountKind.Brokerage ? CashMethod.Ach : CashMethod.Other,
-                Items = [new ActivityItem(NewPortfolios.PlayMoneyCash(rows, context, newKey), amount, amount)],
+                Items = [new ActivityItem(context.PlayMoneyId ?? CurrencyAssets.PlayMoneyId, amount, amount)],
             };
             balance = new TransactionMessage
             {
@@ -150,4 +191,10 @@ public static class NewAccounts
 
         return new NewAccountWrite(accountId, new LedgerScript(rows), balance);
     }
+
+    private static IReadOnlyList<NewAccountInstitution> Banks(NewAccountKind kind) =>
+    [
+        new(PlayMoneyKey, "Play Money", null, IsOwed(kind) ? "What is owed, entered by hand" : "Its balance, entered by hand", true),
+        new("linked", IsOwed(kind) ? "Your card or lender" : "Your bank", null, "Linking comes later", false),
+    ];
 }

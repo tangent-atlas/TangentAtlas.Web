@@ -73,10 +73,11 @@ public class MemberTests(SignedInLedgerSiteFactory factory) : IClassFixture<Sign
         using var client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         var html = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/dashboard", cancellationToken));
         Assert.Matches(@"<span class=""ta-member-kind""><svg class=""ta-icon ta-node-icon""[^>]*aria-label=""Account""[\s\S]*?</svg></span>\s*<span class=""ta-member-name"">Charles Schwab ••\d{4}</span>", html);
-        var form = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/accounts/new", cancellationToken));
+        var form = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/accounts/new?kind=brokerage", cancellationToken));
         Assert.Contains("New account at the top level", form, StringComparison.Ordinal);
-        Assert.Contains("<legend>Where is it</legend>", form, StringComparison.Ordinal);   // Play Money now; linked institutions later
-        Assert.Matches(@"name=""account-institution"" disabled[^>]*>\s*<span>Charles Schwab<span class=""ta-hint-inline"">Linking comes later", form);
+        Assert.Contains("Which broker is it with?", form, StringComparison.Ordinal);   // Play Money now; linked brokers later
+        Assert.Matches(@"<a class=""ta-institution-tile"" href=""accounts/new\?kind=brokerage&at=play-money"">\s*<svg class=""ta-play-money-mark""", form);
+        Assert.Matches(@"<span class=""ta-institution-tile ta-institution-later"" aria-disabled=""true"">[\s\S]*?<span class=""ta-institution-name"">Charles Schwab</span>\s*<span class=""ta-hint"">Linking comes later", form);
 
         // Deleting it closes it: it leaves the dashboard.  A portfolio with something in it can't be deleted.
         await lease.CloseAsync(accountId, cancellationToken);

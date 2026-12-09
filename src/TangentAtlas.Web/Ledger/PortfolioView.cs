@@ -26,8 +26,8 @@ namespace TangentAtlas.Web.Ledger;
 /// <param name="Views">The same portfolio's figures in each other currency the tenant has.</param>
 /// <param name="PrimaryAccountId">Its primary brokerage account, if the person chose one.</param>
 /// <param name="Model">The model that governs it, in full; null when none does.</param>
-/// <param name="PrimaryChoices">The tradable accounts beneath it when more than one of them holds the same currency, so a
-/// primary is needed (model-rules.md rule 4); empty when each currency is held by one, and the choice isn't shown.</param>
+/// <param name="PrimaryChoices">The brokerage accounts beneath it a model can trade: the choices for its primary broker
+/// (founder, December 2).</param>
 /// <param name="Restrictions">Its restricted list in full: each restriction, and the portfolio that set it.</param>
 /// <param name="Charts">The charts in it.</param>
 public sealed record PortfolioView(
@@ -54,8 +54,35 @@ public sealed record PortfolioView(
     IReadOnlyList<RestrictionView>? Restrictions = null,
     IReadOnlyList<ChartView>? Charts = null)
 {
+    /// <summary>
+    /// Gets its primary broker (founder, December 2): the brokerage account its model trades through, as the ledger decides
+    /// it (<c>Rebalancing.PrimaryBrokerOf</c>).  The one chosen, when it is still one of the choices; otherwise the only
+    /// choice; otherwise none, until the person chooses.
+    /// </summary>
+    public AccountView? PrimaryBroker => this.PrimaryChoices is not { Count: > 0 } choices
+        ? null
+        : choices.FirstOrDefault(choice => choice.AccountId == this.PrimaryAccountId) ?? (choices.Count == 1 ? choices[0] : null);
+
+    /// <summary>Gets what a personal index here may hold as its reserve asset: what its trading broker offers; empty with none.</summary>
+    public IReadOnlyList<ReserveChoice> ReserveChoices => this.PrimaryBroker?.Offers ?? [];
+
+    /// <summary>
+    /// Gets the currency its model trades in: its primary broker's (Play Money at the Play Money broker, dollars at a real
+    /// one); its base currency when it has no primary broker.  The base currency is only what its figures are shown in.
+    /// </summary>
+    public string TradingCurrency => this.PrimaryBroker is { } broker ? TradingCurrencyOf(broker) : this.BaseCurrency;
+
     /// <summary>Gets the currencies it can be shown in, alphabetically.</summary>
     public IReadOnlyList<string> Choices => this.Views is null ? [this.Currency] : [.. this.Views.Keys.Append(this.Currency).Distinct().Order(StringComparer.Ordinal)];
+
+    /// <summary>The currency a brokerage account trades in: Play Money at the Play Money broker, dollars at a real one.</summary>
+    /// <param name="account">The account.</param>
+    /// <returns>The currency.</returns>
+    public static string TradingCurrencyOf(AccountView account)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        return account.IsPlayMoney ? Currencies.PlayMoney : Currencies.Dollar;
+    }
 
     /// <summary>
     /// The portfolio's figures in a currency: worth, holdings, statistics, paid in and days all converted.  Its structure
