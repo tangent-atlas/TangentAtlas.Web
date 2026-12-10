@@ -17,7 +17,12 @@ namespace TangentAtlas.Web.Ledger;
 /// <param name="Kind">Its asset class, from the ledger's kind of asset; when not given, cash or stocks.</param>
 /// <param name="Accounts">The accounts it is held in, each with its part (a portfolio's holdings; founder, December 8:
 /// the Account column and grouping); none on an account's own page.</param>
-public sealed record HoldingView(string Name, string Symbol, string? FullName, decimal Quantity, decimal? Price, decimal? MarketValue, decimal? Weight, decimal? TargetWeight, bool IsCash, string SecurityCurrency = Currencies.Dollar, decimal? Rate = 1m, AssetClass? Kind = null, IReadOnlyList<HoldingShare>? Accounts = null)
+/// <param name="Status">Its status symbol: what its stored trades are doing (state-machine design §15); none when nothing is.</param>
+/// <param name="FailedTrades">The stored trades in it that didn't fill, waiting to be cleared.</param>
+/// <remarks>Quantity and MarketValue are what is held plus what the day's decided trades will still buy or sell, both legs
+/// (founder, December 9): a purchase adds to the stock's line and takes its cost from the cash line, so the lines still add up
+/// to the account's value.  Before the day's run they are what is held.</remarks>
+public sealed record HoldingView(string Name, string Symbol, string? FullName, decimal Quantity, decimal? Price, decimal? MarketValue, decimal? Weight, decimal? TargetWeight, bool IsCash, string SecurityCurrency = Currencies.Dollar, decimal? Rate = 1m, AssetClass? Kind = null, IReadOnlyList<HoldingShare>? Accounts = null, HoldingStatus? Status = null, IReadOnlyList<Guid>? FailedTrades = null)
 {
     /// <summary>Gets its asset class: the dashboard's bar and the portfolio page's tiles group by it.</summary>
     public AssetClass Class => this.Kind ?? (this.IsCash ? AssetClass.Cash : AssetClass.Stocks);

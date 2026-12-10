@@ -17,7 +17,7 @@ using AtlasLedger.Model;
 /// <param name="ModelId">The model.</param>
 /// <param name="Thermostats">Its thermostat in each currency, as the ledger last measured it (a personal index only).</param>
 /// <param name="Reserve">A personal index's reserve asset: what it holds whatever it doesn't put in stocks; null for the other models.</param>
-public sealed record ModelView(string Name, ModelKind Kind, CashRule CashRule, decimal? VolatilityTarget, int? Companies, IReadOnlyList<ModelLineView> Lines, bool IsInherited, Guid ModelId = default, IReadOnlyList<ThermostatView>? Thermostats = null, ReserveChoice? Reserve = null)
+public sealed record ModelView(string Name, ModelKind Kind, CashRule CashRule, decimal? VolatilityTarget, int? Companies, IReadOnlyList<ModelLineView> Lines, bool IsInherited, Guid ModelId = default, IReadOnlyList<ThermostatView>? Thermostats = null, ReserveChoice? Reserve = null, decimal Band = 0m)
 {
     /// <summary>
     /// Gets a value indicating whether whether Commit Changes can save what the page adds and removes: the portfolio's own model of fixed weights.  A parent's

@@ -95,14 +95,13 @@ public class PersonalIndexTests
         MarketRankingAnswer[] rankings = [Ranking(March, ("A", 300m), ("B", 100m)), Ranking(June, ("B", 300m), ("A", 100m))];
         var data = Data(("A", 0.01), ("B", -0.01));
 
-        var returns = PersonalIndexHistory.Returns(rankings, data, 1, new HashSet<string>())!;
+        var periods = PersonalIndexHistory.Periods(rankings, data, 1, new HashSet<string>())!;
 
-        Assert.All(returns.Where(day => day.Date > March.AddDays(7) && day.Date <= June.AddDays(7)), day => Assert.Equal(0.01, day.Return, 12));
-        Assert.All(returns.Where(day => day.Date > June.AddDays(7)), day => Assert.Equal(-0.01, day.Return, 12));
+        Assert.Equal([(March.AddDays(7), "A"), (June.AddDays(7), "B")], periods.Select(period => (period.Start, period.Values.Keys.Single())));
         Assert.Equal(["A", "B"], PersonalIndexHistory.Tickers(rankings, 1, new HashSet<string>(), DateOnly.FromDayNumber(data.From)));
 
         // Restricting A holds B throughout.
-        Assert.All(PersonalIndexHistory.Returns(rankings, data, 1, new HashSet<string>(["A"]))!, day => Assert.Equal(-0.01, day.Return, 12));
+        Assert.All(PersonalIndexHistory.Periods(rankings, data, 1, new HashSet<string>(["A"]))!, period => Assert.Equal("B", period.Values.Keys.Single()));
     }
 
     [Fact]
@@ -112,9 +111,9 @@ public class PersonalIndexTests
         MarketRankingAnswer[] rankings = [Ranking(March, ("A", 300m), ("B", 100m))];
         var data = Data(March.AddDays(7), ("A", 0.02), ("B", -0.02));
 
-        var returns = PersonalIndexHistory.Returns(rankings, data, 2, new HashSet<string>())!;
+        var period = PersonalIndexHistory.Periods(rankings, data, 2, new HashSet<string>())!.Single();
 
-        Assert.All(returns.Where(day => day.Date > March.AddDays(7)), day => Assert.Equal((0.75 * 0.02) + (0.25 * -0.02), day.Return, 12));
+        Assert.Equal((0.75m, 0.25m), (period.Values["A"], period.Values["B"]));
     }
 
     [Fact]

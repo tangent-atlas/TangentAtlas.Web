@@ -9,9 +9,8 @@ using AtlasLedger.Model;
 
 /// <summary>
 /// The portfolio card's Five Year History (founder, December 1): what the dials' settings would have done over the last
-/// five years, as the card's own five figures, worked out on our server by the shared function the ledger trades by
-/// (<see cref="Preview.Run(IReadOnlyList{ValueTuple{DateOnly, double}}, decimal?, int, IReadOnlyDictionary{DateOnly, decimal}, DateOnly, decimal)"/>)
-/// from the daily total returns the five-year preview already loads (<see cref="MarketReturns"/>).  Prices stay on our
+/// five years, as the card's own five figures, worked out on our server by pre-registration §20's rules, as the backtests
+/// and the forward test hold a portfolio (<see cref="Preview"/>), from the daily total returns the five-year preview already loads (<see cref="MarketReturns"/>).  Prices stay on our
 /// servers.
 /// </summary>
 public static class FiveYearHistory
@@ -42,17 +41,11 @@ public static class FiveYearHistory
             return null;
         }
 
-        var returns = Thermostat.MixReturns(
-        [
-            .. parts.Select(item =>
-            {
-                var ticker = data.Tickers[item.Ticker];
-                IReadOnlyDictionary<DateOnly, double> byDay = ticker.Days.Zip(ticker.Returns).ToDictionary(pair => DateOnly.FromDayNumber(pair.First), pair => pair.Second);
-                return (byDay, item.Percent);
-            }),
-        ]);
+        // One period: the mix held from the first day every holding trades.
+        var bars = parts.Select(item => item.Ticker).Distinct(StringComparer.Ordinal).ToDictionary(ticker => ticker, ticker => data.Tickers[ticker].Bars(), StringComparer.Ordinal);
+        var weights = parts.GroupBy(item => item.Ticker, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Sum(item => item.Percent), StringComparer.Ordinal);
         var rates = data.RiskFree.GroupBy(pair => (int)pair[0]).ToDictionary(group => DateOnly.FromDayNumber(group.Key), group => (decimal)group.Last()[1]);
-        return Preview.Run(returns, volatilityTarget, data.Window, rates, DateOnly.FromDayNumber(data.From), StartingValue);
+        return Preview.Run([new PreviewPeriod(DateOnly.MinValue, weights)], bars, volatilityTarget, data.Window, rates, DateOnly.FromDayNumber(data.From), StartingValue);
     }
 
     /// <summary>The days a history's figures run over, from its first close to its last: "December 7, 2021 – December 7, 2026".</summary>

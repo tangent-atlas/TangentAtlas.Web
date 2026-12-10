@@ -80,7 +80,7 @@ public class PlayMoneyWriteTests(SignedInLedgerSiteFactory factory) : IClassFixt
     }
 
     [Fact]
-    public async Task HoldingsEditedByHandAreSentAsOneTransaction()
+    public async Task HoldingsEditedByHandAreSentAsWhatTheAccountShouldHold()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
@@ -101,10 +101,62 @@ public class PlayMoneyWriteTests(SignedInLedgerSiteFactory factory) : IClassFixt
         lock (factory.Ledger.Writes)
         {
             var (path, body) = Assert.Single(factory.Ledger.Writes.Skip(before));
-            Assert.Equal($"/v1/tenants/{StandInLedger.Tenant}/events", path);
-            var transaction = JsonSerializer.Deserialize<TransactionMessage>(body, EventMessages.Options)!;
-            var outgoing = NewAccountPlanTests.Payload<ReceiveAndDeliverEvent>(Assert.Single(transaction.Events));
-            Assert.Equal((DeliveryReason.TransferOut, -52m), (outgoing.Reason, outgoing.Items[0].Quantity));
+            Assert.Equal($"/v1/tenants/{StandInLedger.Tenant}/accounts/{StandInLedger.Account}/holdings", path);
+            var change = JsonSerializer.Deserialize<HoldingsChangeRequest>(body, StandInLedger.Json)!;
+            Assert.Equal(new HoldingQuantity(Guid.Parse(StandInLedger.Aapl), 1_000m), Assert.Single(change.Holdings));
+            Assert.Null(change.Cash);
         }
+    }
+
+    [Fact]
+    public async Task AFailedTradeArrivesByTheSyncAndIsClearedByNamingItAlone()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
+        var trade = Guid.NewGuid();
+        factory.Ledger.Publish(Guid.Parse(StandInLedger.Tenant), new LedgerSyncChanges
+        {
+            TradeAllocation = new()
+            {
+                Rows =
+                [
+                    new TradeAllocationDto
+                    {
+                        TradeAllocationId = trade,
+                        PortfolioId = Joe10,
+                        AccountId = Guid.Parse(StandInLedger.Account),
+                        AssetId = Guid.Parse(StandInLedger.Aapl),
+                        SettlementAssetId = Guid.Parse(StandInLedger.Dollar),
+                        OrderId = Guid.NewGuid(),
+                        Side = OrderSide.Buy,
+                        Quantity = 10m,
+                        Price = 342.10m,
+                        Currency = "USD",
+                        Status = TradeAllocationStatus.Failed,
+                        TradingDay = new DateOnly(2026, 11, 13),
+                    },
+                ],
+            },
+        });
+
+        HoldingView Apple() => LedgerProjection.FindPortfolio(lease!.View, Joe10)!.Accounts.Single(account => account.AccountId == Guid.Parse(StandInLedger.Account)).Holdings.Single(holding => holding.Symbol == "AAPL");
+        for (var tries = 0; tries < 100 && Apple().Status is null; tries++)
+        {
+            await Task.Delay(50, cancellationToken);
+        }
+
+        Assert.Equal(HoldingStatus.Error, Apple().Status);
+        Assert.Equal([trade], Apple().FailedTrades);
+
+        await lease!.ClearFailedTradesAsync(Joe10, [trade], cancellationToken);
+
+        Assert.Null(Apple().Status);
+        lock (factory.Ledger.Writes)
+        {
+            var (path, body) = factory.Ledger.Writes[^1];
+            Assert.Equal(($"/v1/tenants/{StandInLedger.Tenant}/failed-trades/{trade}/clear", "{}"), (path, body));
+        }
+
+        await Assert.ThrowsAsync<LedgerWriteException>(() => lease.ClearFailedTradesAsync(Joe10, [trade], cancellationToken));   // no longer there
     }
 }

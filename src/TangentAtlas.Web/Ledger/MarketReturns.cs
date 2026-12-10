@@ -10,8 +10,9 @@ using AtlasLedger.Model;
 /// <summary>
 /// The heavy part of the five-year preview, done on our server once per ticker and shared by everyone: the ledger's closes,
 /// dividends and splits turned into daily total returns by the shared function (<see cref="TickerHistory.TotalReturns"/>,
-/// the one the ledger's thermostat uses).  Kept for the day; the next market day's close brings a fresh copy.  The browser
-/// gets only the returns, and does the light part itself (wwwroot/js/preview.js).
+/// the one the ledger's thermostat uses), with the closes, dividends and splits the history holds whole shares by.  Kept for
+/// the day; the next market day's close brings a fresh copy.  All of it stays on our server: the browser gets only the
+/// figures.
 /// </summary>
 public sealed class MarketReturns(TimeProvider clock)
 {
@@ -29,19 +30,25 @@ public sealed class MarketReturns(TimeProvider clock)
     /// <summary>Gets how many times the ledger has been asked (for tests).</summary>
     public int Fetches { get; private set; }
 
-    /// <summary>The heavy part: closes, dividends and splits into daily total returns, by the shared function.</summary>
+    /// <summary>The heavy part: closes, dividends and splits into daily bars (total returns by the shared function).</summary>
+    /// <param name="history">The ledger's history of one ticker.</param>
+    /// <returns>Its market days.</returns>
     public static TickerReturns Digest(MarketTickerAnswer history)
     {
         ArgumentNullException.ThrowIfNull(history);
-        var returns = new TickerHistory(
+        var bars = DailyBar.Of(new TickerHistory(
                 history.Ticker,
                 history.Closes.ToDictionary(close => close.Date, close => close.Close),
                 history.Dividends.GroupBy(dividend => dividend.ExDate).ToDictionary(group => group.Key, group => group.Sum(dividend => dividend.Amount)),
-                history.Splits.GroupBy(split => split.Date).ToDictionary(group => group.Key, group => group.Aggregate(1m, (product, split) => product * split.Ratio)))
-            .TotalReturns()
+                history.Splits.GroupBy(split => split.Date).ToDictionary(group => group.Key, group => group.Aggregate(1m, (product, split) => product * split.Ratio))))
             .OrderBy(pair => pair.Key)
             .ToArray();
-        return new TickerReturns(returns.Select(pair => pair.Key.DayNumber).ToArray(), returns.Select(pair => pair.Value).ToArray());
+        return new TickerReturns(
+            [.. bars.Select(pair => pair.Key.DayNumber)],
+            [.. bars.Select(pair => pair.Value.Return)],
+            [.. bars.Select(pair => pair.Value.Close)],
+            [.. bars.Select(pair => pair.Value.Dividend)],
+            [.. bars.Select(pair => pair.Value.Split)]);
     }
 
     /// <summary>

@@ -33,6 +33,29 @@ public enum TileSort
 /// </summary>
 public static class Workspace
 {
+    /// <summary>
+    /// Whether a line is off its target by a trade the next run would make: its target in whole shares (rounded down, as the
+    /// ledger's are) differs from what it holds, by at least the band's share of its currency's pool.  Cash, lines without a
+    /// target or a unit value, and restricted lines (the ledger sells those on its own rule) are never out of balance here.
+    /// </summary>
+    public static bool IsOutOfBalance(WorkspaceLine line, decimal pool, decimal band)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        if (line.IsCash || line.IsAdded || line.IsRestricted || line.Target is not { } target || pool <= 0m)
+        {
+            return false;
+        }
+
+        var unit = line.Quantity != 0m && line.Value is { } value ? value / line.Quantity : line.Price;
+        if (unit is not > 0m)
+        {
+            return false;
+        }
+
+        var gap = Math.Floor(target * pool / unit.Value) - line.Quantity;
+        return gap != 0m && Math.Abs(gap * unit.Value) >= band * pool;
+    }
+
     /// <summary>The key of a security on the page: its symbol and its currency (PMD|SPY and USD|SPY are two).</summary>
     public static string KeyOf(string symbol, string currency) => $"{currency}|{symbol}";
 
@@ -84,7 +107,9 @@ public static class Workspace
                 false,
                 holding.IsCash ? null : restrictions.GetValueOrDefault(RestrictionKeyOf(AtlasLedger.Model.SymbolScheme.Ticker, holding.Symbol)),
                 !holding.IsCash && Unweighted(KeyOf(holding.Symbol, holding.SecurityCurrency)),
-                Accounts: holding.Accounts))
+                Accounts: holding.Accounts,
+                Status: holding.Status,
+                FailedTrades: holding.FailedTrades))
             .ToList();
         var keys = held.Select(line => line.Key).ToHashSet(StringComparer.Ordinal);
 
@@ -133,6 +158,13 @@ public static class Workspace
             var assetClass = classes is not null && classes.TryGetValue(restriction.Code, out var known) ? known : AssetClass.Stocks;
             held.Add(new WorkspaceLine(key, restriction.Code, names?.GetValueOrDefault(restriction.Code) ?? restriction.Code, assetClass, portfolio.TradingCurrency, 0m, null, 0m, 0m, null, false, false, restriction));
         }
+
+        // Before the day's run, a line off its target shows Out of balance when the next run would trade it (state-machine
+        // design §4): its target in whole shares (rounded down) differs from what it holds by a trade worth making, at least
+        // the model's band of its currency's pool.  The ledger decides; this is what the page can see of it.
+        var pools = held.Where(line => line.Value is not null).GroupBy(line => line.Currency, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Sum(line => line.Value!.Value), StringComparer.Ordinal);
+        var band = portfolio.Model?.Band ?? 0m;
+        held = [.. held.Select(line => line.Status is null && IsOutOfBalance(line, pools.GetValueOrDefault(line.Currency), band) ? line with { Status = HoldingStatus.OutOfBalance } : line)];
 
         var lines = held.Where(line => !removed.Contains(line.Key)).ToArray();
         var gross = lines.Any(line => line.Value is null) ? (decimal?)null : lines.Sum(line => Math.Abs(line.Value!.Value));

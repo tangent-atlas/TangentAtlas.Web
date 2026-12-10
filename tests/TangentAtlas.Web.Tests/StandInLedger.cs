@@ -20,6 +20,7 @@ public sealed class StandInLedger : HttpMessageHandler
     public const string Account = "1f6ff65f-711f-8986-a0c0-e238561bf4b6";
     public const string Aapl = "a392f7e0-339b-83d7-b1ff-bf8b60012fb7";
     public const string Broker = "d392f7e0-339b-83d7-b1ff-bf8b60012fb7";
+    public const string Dollar = "c392f7e0-339b-83d7-b1ff-bf8b60012fb7";
     public const string OtherTenant = "0f0f0f0f-0000-0000-0000-00000000000a";
 
     public const string OtherAccount = "0f0f0f0f-0000-0000-0000-00000000000b";
@@ -32,7 +33,6 @@ public sealed class StandInLedger : HttpMessageHandler
     public static readonly JsonSerializerOptions Json = CreateJson();
 
     private const string Msft = "b392f7e0-339b-83d7-b1ff-bf8b60012fb7";
-    private const string Dollar = "c392f7e0-339b-83d7-b1ff-bf8b60012fb7";
     private const string Model = "e392f7e0-339b-83d7-b1ff-bf8b60012fb7";
 
     private readonly Lock gate = new();
@@ -271,7 +271,8 @@ public sealed class StandInLedger : HttpMessageHandler
 
     /// <summary>
     /// Takes a write as the ledger would from a member with Ledger.Write: a batch of inserted rows (the tree's and the
-    /// model's tables come back by the sync), or a transaction (a deposit: its account's net contributions come back).
+    /// model's tables come back by the sync), an account's opening balance (its net contributions come back) or holdings, or
+    /// the clearing of a failed trade (the trade goes).  It takes no events: the ledger takes those only from tools.
     /// </summary>
     private async Task<HttpResponseMessage> WriteAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -281,7 +282,7 @@ public sealed class StandInLedger : HttpMessageHandler
             this.Writes.Add((request.RequestUri!.AbsolutePath, body));
         }
 
-        var match = System.Text.RegularExpressions.Regex.Match(request.RequestUri!.AbsolutePath, "^/v1/tenants/([0-9a-f-]{36})/(batch|events)$");
+        var match = System.Text.RegularExpressions.Regex.Match(request.RequestUri!.AbsolutePath, "^/v1/tenants/([0-9a-f-]{36})/(batch|accounts/([0-9a-f-]{36})/(opening-balance|holdings)|failed-trades/([0-9a-f-]{36})/clear)$");
         if (!match.Success || match.Groups[1].Value != Tenant)
         {
             return new HttpResponseMessage(HttpStatusCode.NotFound);
@@ -289,20 +290,24 @@ public sealed class StandInLedger : HttpMessageHandler
 
         var tenantId = Guid.Parse(Tenant);
         using var document = JsonDocument.Parse(body);
-        if (match.Groups[2].Value == "events")
+        if (match.Groups[5].Success)
         {
-            // A deposit or a balance comes back as its account's net contributions in the deposit's currency (dollars for the
-            // household's dollar, Play Money for any other: the site creates only Play Money); other events (transfers of
-            // securities) are taken without changing what the person sees.
-            var transaction = JsonSerializer.Deserialize<TransactionMessage>(body, EventMessages.Options)!;
-            if (transaction.Events.FirstOrDefault(message => message.EventType == EventType.CashMovement) is { } message)
+            // The ledger discards a cleared trade.
+            this.Publish(tenantId, new LedgerSyncChanges { TradeAllocation = new() { Deleted = [new TradeAllocationDto { TradeAllocationId = Guid.Parse(match.Groups[5].Value) }] } });
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+
+        if (match.Groups[3].Success)
+        {
+            // An opening balance comes back as its account's net contributions, in Play Money; holdings are taken without
+            // changing what the person sees.
+            if (match.Groups[4].Value == "opening-balance")
             {
-                var deposit = JsonSerializer.Deserialize<CashMovementEvent>(message.Payload.GetRawText(), Json)!;
-                var currency = deposit.Items.All(item => item.AssetId == Guid.Parse(Dollar)) ? "USD" : "PMD";
-                this.Publish(tenantId, new LedgerSyncChanges { AccountFlow = Rows(new AccountFlowDto { AccountId = deposit.AccountId, Currency = currency, NetContributions = deposit.Items.Sum(item => item.Amount ?? 0m) }) });
+                var opening = JsonSerializer.Deserialize<OpeningBalanceRequest>(body, Json)!;
+                this.Publish(tenantId, new LedgerSyncChanges { AccountFlow = Rows(new AccountFlowDto { AccountId = Guid.Parse(match.Groups[3].Value), Currency = "PMD", NetContributions = opening.Amount }) });
             }
 
-            return Ok(JsonSerializer.Serialize(new TransactionResult(transaction.TransactionId, TransactionStatus.Committed, this.sequence, []), EventMessages.Options));
+            return Ok(JsonSerializer.Serialize(new TransactionResult(Guid.NewGuid(), TransactionStatus.Committed, this.sequence, []), Json));
         }
 
         T[] Of<T>(string table) => [

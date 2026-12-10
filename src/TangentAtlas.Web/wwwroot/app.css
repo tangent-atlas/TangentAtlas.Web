@@ -3568,6 +3568,19 @@ tr.ta-line-restricted td {
 .ta-severity-information .ta-severity-shape { fill: #2563eb; }
 .ta-severity-information .ta-severity-mark { stroke: #fff; }
 
+/* A holding's status symbol (founder, December 9): on its line before the ticker, and in the upper left of its tile. */
+.ta-holding-status { width: 18px; height: 18px; vertical-align: -3px; }
+.ta-holding-status-error .ta-severity-shape { fill: #d92d20; }
+.ta-holding-status-error .ta-severity-mark { stroke: #fff; }
+.ta-holding-status-warning .ta-severity-shape { fill: #fac515; }
+.ta-holding-status-warning .ta-severity-mark { stroke: #1f1f1f; }
+.ta-holding-status-executing .ta-severity-shape { fill: #2563eb; }
+.ta-holding-status-executing .ta-severity-mark { stroke: #fff; }
+.ta-holding-status-out-of-balance .ta-severity-shape { fill: #6b7280; }
+.ta-holding-status-out-of-balance .ta-severity-mark { stroke: #fff; stroke-width: 2.2; }
+.ta-tile-status { position: absolute; left: 10px; top: 10px; width: 22px; height: 22px; z-index: 1; }
+.ta-line-status { margin-right: 6px; }
+
 /* The compliance page: everything, with its particulars and what it's about. */
 .ta-compliance-clear { margin: 0; font-size: 16px; color: #000; }
 .ta-compliance-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; }

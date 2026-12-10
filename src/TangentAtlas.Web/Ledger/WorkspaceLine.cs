@@ -30,7 +30,9 @@ public sealed record WorkspaceLine(
     RestrictionView? Restriction = null,
     bool IsUnweighted = false,
     bool IsLeaving = false,
-    IReadOnlyList<HoldingShare>? Accounts = null)
+    IReadOnlyList<HoldingShare>? Accounts = null,
+    HoldingStatus? Status = null,
+    IReadOnlyList<Guid>? FailedTrades = null)
 {
     /// <summary>Gets a value indicating whether whether it is restricted: a dead tile, never bought, sold where held.</summary>
     public bool IsRestricted => this.Restriction is not null;

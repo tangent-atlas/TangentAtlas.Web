@@ -202,12 +202,15 @@ public static class LedgerProjection
                 var first = group.First();
                 decimal? value = group.Any(holding => holding.MarketValue is null) ? null : group.Sum(holding => holding.MarketValue!.Value);
                 IReadOnlyList<HoldingShare>? accounts = group.Any(holding => holding.Accounts is not null) ? SharesOf(group) : null;
+                var failedTrades = group.SelectMany(holding => holding.FailedTrades ?? []).Distinct().ToArray();
                 return first with
                 {
                     Quantity = group.Sum(holding => holding.Quantity),
                     MarketValue = value,
                     TargetWeight = null,
                     Accounts = accounts,
+                    Status = group.Max(holding => holding.Status),
+                    FailedTrades = failedTrades.Length == 0 ? null : failedTrades,
                 };
             })
             .ToArray();
@@ -371,7 +374,8 @@ public static class LedgerProjection
             inherited,
             model.ModelId,
             [.. portfolio.PortfolioThermostats.OrderBy(thermostat => thermostat.Currency, StringComparer.Ordinal).Select(thermostat => new ThermostatView(thermostat.Currency, thermostat.InvestedShare, thermostat.Volatility, thermostat.Through, thermostat.Reason, thermostat.ReserveVolatility))],
-            portfolio.Asset is { } reserve ? ChoiceOf(reserve) : null);
+            portfolio.Asset is { } reserve ? ChoiceOf(reserve) : null,
+            model.Band);
 
     /// <summary>An asset as a reserve-asset choice: its symbol and name.</summary>
     private static ReserveChoice ChoiceOf(Asset asset) =>
@@ -427,6 +431,33 @@ public static class LedgerProjection
         var institution = account.Institution;
         var views = new Dictionary<string, AccountView>(StringComparer.Ordinal);
 
+        // What the day's decided trades will still buy or sell (state-machine design §15): one stored row per pair, its asset
+        // leg signed by its side, its settlement leg that quantity at the price it was decided at, the other way.  Each leg
+        // carries its trade's status to its line.
+        var pending = new Dictionary<Guid, decimal>();
+        var statuses = new Dictionary<Guid, HoldingStatus>();
+        var failed = new Dictionary<Guid, List<Guid>>();
+        foreach (var stored in partition.TradeAllocations.Where(stored => stored.AccountId == account.AccountId))
+        {
+            var remaining = (stored.Side == OrderSide.Buy ? 1m : -1m) * Math.Max(0m, stored.Quantity - stored.Filled);
+            pending[stored.AssetId] = pending.GetValueOrDefault(stored.AssetId) + remaining;
+            pending[stored.SettlementAssetId] = pending.GetValueOrDefault(stored.SettlementAssetId) - (remaining * stored.Price);
+            var status = StatusOf(stored.Status);
+            foreach (var assetId in new[] { stored.AssetId, stored.SettlementAssetId })
+            {
+                statuses[assetId] = statuses.TryGetValue(assetId, out var known) && known > status ? known : status;
+                if (stored.Status == TradeAllocationStatus.Failed)
+                {
+                    (failed.TryGetValue(assetId, out var ids) ? ids : failed[assetId] = []).Add(stored.TradeAllocationId);
+                }
+            }
+        }
+
+        // Held, and what isn't held yet but a decided trade buys.
+        var lines = positions.Select(position => (position.Asset, Quantity: position.Quantity + pending.GetValueOrDefault(position.AssetId)))
+            .Concat(pending.Keys.Where(assetId => positions.All(position => position.AssetId != assetId)).Select(partition.FindAsset).OfType<Asset>().Select(asset => (Asset: asset, Quantity: pending[asset.AssetId])))
+            .ToArray();
+
         // What its broker offers a personal index as a reserve asset (founder, December 7, 2026): its cash, then its listings.
         IReadOnlyList<ReserveChoice> offers = institution is null || account.AccountType != AccountType.Brokerage || account.IsReadOnly
             ? []
@@ -434,43 +465,45 @@ public static class LedgerProjection
 
         AccountView Measure(string currency)
         {
-            var valued = positions.Select(position => (Position: position, Rate: Rate(position.QuoteCurrency, currency, partition), Value: MarketValue(position, currency, partition))).ToArray();
+            var valued = lines.Select(line => (line.Asset, line.Quantity, Rate: Rate(line.Asset.QuoteCurrency, currency, partition), Value: MarketValue(line.Asset, line.Quantity, currency, partition))).ToArray();
             decimal? worth = valued.Any(item => item.Value is null) ? null : valued.Sum(item => item.Value!.Value);
             var gross = Gross(valued.Select(item => item.Value));
 
             // Paid in and history are kept per currency; another currency's books convert only at a rate that holds on every
             // day (Play Money's 0) until daily rates are kept.  So in a currency, the account's history is its books in that
             // currency, provided every other currency it holds converts at 0; otherwise unknown.
-            var otherBooks = flows.Select(flow => flow.Currency).Concat(daysByCurrency.Keys).Concat(positions.Select(position => position.QuoteCurrency)).Where(other => other != currency).Distinct(StringComparer.Ordinal).ToArray();
+            var otherBooks = flows.Select(flow => flow.Currency).Concat(daysByCurrency.Keys).Concat(lines.Select(line => line.Asset.QuoteCurrency)).Where(other => other != currency).Distinct(StringComparer.Ordinal).ToArray();
             var isKnown = otherBooks.All(other => HistoryRate(other, currency, partition) == 0m);
             var contributions = flows.Where(flow => flow.Currency == currency).Sum(flow => flow.NetContributions);
             var statistics = isKnown ? books.FirstOrDefault(book => book.Currency == currency) : null;
             var performance = statistics is null ? null : new PerformanceView(statistics.From, statistics.Through, statistics.Returns, statistics.TotalReturn, statistics.AnnualizedReturn, statistics.Volatility, statistics.SharpeRatio, statistics.MaximumDrawdown, statistics.IsRanked);
             var holdings = valued
-                .OrderBy(item => item.Position.AssetType == AssetType.Cash)
+                .OrderBy(item => item.Asset.AssetType == AssetType.Cash)
                 .ThenByDescending(item => item.Value ?? 0m)
-                .ThenBy(item => item.Position.AssetId)
+                .ThenBy(item => item.Asset.AssetId)
                 .Select(item =>
                 {
-                    var position = item.Position;
-                    var node = position.Asset.Node;
-                    var isCash = position.AssetType == AssetType.Cash;
-                    decimal? target = model is null || !namedCurrencies.TryGetValue(position.QuoteCurrency, out var leftOver)
+                    var asset = item.Asset;
+                    var node = asset.Node;
+                    var isCash = asset.AssetType == AssetType.Cash;
+                    decimal? target = model is null || !namedCurrencies.TryGetValue(asset.QuoteCurrency, out var leftOver)
                         ? null
-                        : isCash ? leftOver : targets.GetValueOrDefault(position.AssetId);
+                        : isCash ? leftOver : targets.GetValueOrDefault(asset.AssetId);
                     return new HoldingView(
                         NameOf(node),
                         SymbolOf(node),
                         string.IsNullOrWhiteSpace(node.FullName) ? null : node.FullName,
-                        position.Quantity,
-                        position.Asset.EffectivePrice?.Price,
+                        item.Quantity,
+                        asset.EffectivePrice?.Price,
                         item.Value,
                         WeightOf(item.Value, gross),
                         target,
                         isCash,
-                        position.QuoteCurrency,
+                        asset.QuoteCurrency,
                         item.Rate,
-                        AssetClasses.Of(position.AssetType));
+                        AssetClasses.Of(asset.AssetType),
+                        Status: statuses.TryGetValue(asset.AssetId, out var status) ? status : null,
+                        FailedTrades: failed.TryGetValue(asset.AssetId, out var ids) ? ids : null);
                 })
                 .ToArray();
             var days = isKnown && daysByCurrency.TryGetValue(currency, out var kept)
@@ -483,7 +516,7 @@ public static class LedgerProjection
                 institution?.Name ?? string.Empty,
                 account.ExternalAccountId is { Length: > 0 } external ? "••" + external[Math.Max(0, external.Length - 4)..] : null,
                 worth,
-                valued.Where(item => item.Position.AssetType == AssetType.Cash).Sum(item => item.Value ?? 0m),
+                valued.Where(item => item.Asset.AssetType == AssetType.Cash).Sum(item => item.Value ?? 0m),
                 contributions,
                 isKnown ? worth - contributions : null,
                 model?.Name,
@@ -515,10 +548,18 @@ public static class LedgerProjection
     /// A holding's value in a currency, or null without a price or a rate: a value is never assumed.  At a published rate of
     /// zero (Play Money in dollars) it is zero.
     /// </summary>
-    private static decimal? MarketValue(Position position, string currency, LedgerPartition partition) =>
-        position.Asset.EffectivePrice is { } price && Rate(position.QuoteCurrency, currency, partition) is { } rate
-            ? Valuation.MarketValue(position.Quantity, position.QuantityFactor, price.Price, position.PriceFactor, rate)
+    private static decimal? MarketValue(Asset asset, decimal quantity, string currency, LedgerPartition partition) =>
+        asset.EffectivePrice is { } price && Rate(asset.QuoteCurrency, currency, partition) is { } rate
+            ? Valuation.MarketValue(quantity, asset.QuantityFactor, price.Price, asset.PriceFactor, rate)
             : null;
+
+    /// <summary>A stored trade's status as its line's symbol: decided and not yet at the broker is still out of balance.</summary>
+    private static HoldingStatus StatusOf(TradeAllocationStatus status) => status switch
+    {
+        TradeAllocationStatus.Failed => HoldingStatus.Error,
+        TradeAllocationStatus.Executing => HoldingStatus.Executing,
+        _ => HoldingStatus.OutOfBalance,
+    };
 
     /// <summary>The latest rate from one currency to another: 1 within a currency, otherwise as published, never inverted or chained.</summary>
     private static decimal? Rate(string from, string to, LedgerPartition partition) =>

@@ -1,0 +1,58 @@
+@using TangentAtlas.Web.Ledger
+@* A holding's status at a glance (founder, December 9): the alerts' own symbols for an error (a red disc with a white ×) and a
+   warning (a yellow triangle with a dark !); a trade at the broker a blue disc with a white arrow; out of balance a grey disc
+   with two opposed arrows.  Shapes from Lucide (circle-x, triangle-alert, circle-arrow-right, arrow-left-right; ISC
+   licence). *@
+<svg class="@($"ta-severity ta-holding-status ta-holding-status-{Kind} {Class}")" viewBox="0 0 24 24" role="img" aria-label="@Label" focusable="false">
+    <title>@Label</title>
+    @switch (Status)
+    {
+        case HoldingStatus.Error:
+            <circle class="ta-severity-shape" cx="12" cy="12" r="10" />
+            <path class="ta-severity-mark" d="m15 9-6 6" />
+            <path class="ta-severity-mark" d="m9 9 6 6" />
+            break;
+        case HoldingStatus.Warning:
+            <path class="ta-severity-shape" d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+            <path class="ta-severity-mark" d="M12 9v4" />
+            <path class="ta-severity-mark" d="M12 17h.01" />
+            break;
+        case HoldingStatus.Executing:
+            <circle class="ta-severity-shape" cx="12" cy="12" r="10" />
+            <path class="ta-severity-mark" d="m12 16 4-4-4-4" />
+            <path class="ta-severity-mark" d="M8 12h8" />
+            break;
+        default:
+            <circle class="ta-severity-shape" cx="12" cy="12" r="10" />
+            <path class="ta-severity-mark" d="m10 6-3 3 3 3" />
+            <path class="ta-severity-mark" d="M7 9h10" />
+            <path class="ta-severity-mark" d="m14 18 3-3-3-3" />
+            <path class="ta-severity-mark" d="M17 15H7" />
+            break;
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public HoldingStatus Status { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Gets what it says, for its title and screen readers.</summary>
+    public static string LabelOf(HoldingStatus status) => status switch
+    {
+        HoldingStatus.Error => "Error: a trade didn't fill",
+        HoldingStatus.Warning => "Warning",
+        HoldingStatus.Executing => "Executing: its trade is at the broker",
+        _ => "Out of balance",
+    };
+
+    private string Label => LabelOf(this.Status);
+
+    private string Kind => this.Status switch
+    {
+        HoldingStatus.Error => "error",
+        HoldingStatus.Warning => "warning",
+        HoldingStatus.Executing => "executing",
+        _ => "out-of-balance",
+    };
+}

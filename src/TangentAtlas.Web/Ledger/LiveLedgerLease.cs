@@ -56,6 +56,10 @@ public sealed class LiveLedgerLease : IDisposable
     /// <inheritdoc cref="LiveLedgers.LiveLedger.SetBaseCurrencyAsync"/>
     public Task SetBaseCurrencyAsync(Guid portfolioId, string currency, CancellationToken cancellationToken) => this.ledger.SetBaseCurrencyAsync(portfolioId, currency, cancellationToken);
 
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.ClearFailedTradesAsync"/>
+    public Task ClearFailedTradesAsync(Guid portfolioId, IReadOnlyCollection<Guid> tradeAllocationIds, CancellationToken cancellationToken) =>
+        this.ledger.ClearFailedTradesAsync(portfolioId, tradeAllocationIds, cancellationToken);
+
     /// <inheritdoc cref="LiveLedgers.LiveLedger.SetRestrictedAsync"/>
     public Task SetRestrictedAsync(Guid portfolioId, string scheme, string code, bool restricted, CancellationToken cancellationToken) =>
         this.ledger.SetRestrictedAsync(portfolioId, scheme, code, restricted, cancellationToken);

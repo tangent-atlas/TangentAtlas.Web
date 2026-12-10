@@ -36,7 +36,7 @@ public sealed partial class LiveLedgers(
     /// table the site writes must be here too: a write waits until it comes back by the sync.
     /// </summary>
     public static readonly IReadOnlyList<string> Tables =
-        ["Position", "EffectivePrice", "CurrencyRate", "AccountFlow", "AccountDay", "AccountStatistic", "Weight", "Symbol", "Institution", "Edge", "Portfolio", "PortfolioDay", "PortfolioStatistic", "Favorite", "Restriction", "Chart", "ChartMember", "Alert", "PortfolioThermostat", "IndexModel", "Listing", "UserSetting"];
+        ["Position", "EffectivePrice", "CurrencyRate", "AccountFlow", "AccountDay", "AccountStatistic", "Weight", "Symbol", "Institution", "Edge", "Portfolio", "PortfolioDay", "PortfolioStatistic", "Favorite", "Restriction", "Chart", "ChartMember", "Alert", "PortfolioThermostat", "IndexModel", "Listing", "UserSetting", "TradeAllocation"];
 
     /// <summary>The ledger's JSON: web names, enums as their names.</summary>
     internal static readonly JsonSerializerOptions Json = CreateJson();
@@ -349,7 +349,7 @@ public sealed partial class LiveLedgers(
             await this.PostAsync($"v1/tenants/{plan.TenantId}/batch", write.Rows, Json, "The ledger didn't take the new account", cancellationToken);
             if (write.Balance is { } balance)
             {
-                await this.PostAsync($"v1/tenants/{plan.TenantId}/events", balance, EventMessages.Options, "The account is there, but its balance wasn't taken", cancellationToken);
+                await this.PostAsync($"v1/tenants/{plan.TenantId}/accounts/{write.AccountId}/opening-balance", balance, Json, "The account is there, but its balance wasn't taken", cancellationToken);
             }
 
             // Until the Replica has the account, and its balance if it was given one, so the page that follows shows both.
@@ -362,8 +362,8 @@ public sealed partial class LiveLedgers(
             this.TenantOf(accountId) is { } tenantId && this.replica.FindPartition(tenantId) is { } partition ? HoldingEdits.ContextOf(partition, tenantId, accountId) : null;
 
         /// <summary>
-        /// Writes a Play Money account's holdings as the person wants them: rows for any new ticker, then the changes as one
-        /// transaction; returns once the person's Replica has seen the change.
+        /// Writes a Play Money account's holdings as the person wants them: rows for any new ticker, then what it should
+        /// hold, from which the ledger works out what changes; returns once the person's Replica has seen the change.
         /// </summary>
         /// <exception cref="LedgerWriteException">The plan has problems, or the ledger refused it.</exception>
         public async Task EditHoldingsAsync(HoldingsEditPlan plan, CancellationToken cancellationToken)
@@ -379,7 +379,7 @@ public sealed partial class LiveLedgers(
                 throw new LedgerWriteException(string.Join(" ", problems));
             }
 
-            var write = HoldingEdits.Build(plan, context, DateTimeOffset.UtcNow, () => Guid.CreateVersion7());
+            var write = HoldingEdits.Build(plan, context, () => Guid.CreateVersion7());
             if (write.Rows.Operations.Count > 0)
             {
                 await this.PostAsync($"v1/tenants/{plan.TenantId}/batch", write.Rows, Json, "The ledger didn't take the new tickers", cancellationToken);
@@ -387,7 +387,7 @@ public sealed partial class LiveLedgers(
 
             if (write.Changes is { } changes)
             {
-                await this.PostAsync($"v1/tenants/{plan.TenantId}/events", changes, EventMessages.Options, "The ledger didn't take the changes", cancellationToken);
+                await this.PostAsync($"v1/tenants/{plan.TenantId}/accounts/{plan.AccountId}/holdings", changes, Json, "The ledger didn't take the changes", cancellationToken);
                 var before = context.Holdings.Select(holding => (holding.AssetId, holding.Quantity)).Append((Guid.Empty, context.Cash)).ToArray();
                 await this.WaitUntilAsync(
                     () => this.HoldingsEditContextOf(plan.AccountId) is { } now && !now.Holdings.Select(holding => (holding.AssetId, holding.Quantity)).Append((Guid.Empty, now.Cash)).SequenceEqual(before),
@@ -1187,6 +1187,49 @@ public sealed partial class LiveLedgers(
         }
 
         /// <summary>
+        /// Clears failed trades in a portfolio (state-machine design §15; founder, December 9): the site names the trade,
+        /// and the ledger checks that it failed, records who cleared it and when, and discards it, both legs; the next run decides again from the holdings as
+        /// they are.  Only a trade that failed, in an account in this portfolio, is cleared.
+        /// </summary>
+        /// <param name="portfolioId">The portfolio.</param>
+        /// <param name="tradeAllocationIds">The failed trades.</param>
+        /// <param name="cancellationToken">Cancels the wait.</param>
+        /// <returns>A task that completes once the ledger has discarded them.</returns>
+        /// <exception cref="LedgerWriteException">One isn't a failed trade of this portfolio's, or the ledger refused.</exception>
+        public async Task ClearFailedTradesAsync(Guid portfolioId, IReadOnlyCollection<Guid> tradeAllocationIds, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(tradeAllocationIds);
+            if (this.TenantOf(portfolioId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
+            {
+                throw new LedgerWriteException("That portfolio isn't one of yours.");
+            }
+
+            var trades = tradeAllocationIds.Distinct().ToArray();
+            lock (partition.SyncRoot)
+            {
+                if (!trades.All(id => partition.FindTradeAllocation(id) is { Status: TradeAllocationStatus.Failed } stored && partition.FindNode(stored.AccountId) is { } account && IsWithin(account, portfolioId)))
+                {
+                    throw new LedgerWriteException("That trade isn't a failed trade of this portfolio's.");
+                }
+            }
+
+            foreach (var id in trades)
+            {
+                await this.PostAsync($"v1/tenants/{tenantId}/failed-trades/{id}/clear", new { }, Json, "The ledger didn't clear the trade", cancellationToken);
+            }
+
+            await this.WaitUntilAsync(
+                () =>
+                {
+                    lock (partition.SyncRoot)
+                    {
+                        return trades.All(id => partition.FindTradeAllocation(id) is null);
+                    }
+                },
+                cancellationToken);
+        }
+
+        /// <summary>
         /// The ledger's US list, searched (a query) or looked up (tickers), as securities a portfolio can hold: each offered
         /// in the portfolio's currency (a Play Money portfolio's are the Play Money listings, which take the real one's
         /// market data).  Empty while the ledger's list isn't loaded.
@@ -1260,6 +1303,21 @@ public sealed partial class LiveLedgers(
 
             return await response.Content.ReadFromJsonAsync<MarketRankingsAnswer>(Json, cancellationToken)
                 ?? throw new LedgerUnavailableException("The ledger's rankings were empty.");
+        }
+
+        /// <summary>Whether a node is a portfolio or sits beneath it.</summary>
+        private static bool IsWithin(Node node, Guid portfolioId)
+        {
+            var seen = new HashSet<Guid>();
+            for (var current = node; current is not null && seen.Add(current.NodeId); current = current.EdgeByChild?.Parent)
+            {
+                if (current.NodeId == portfolioId)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>A chart's members must be active portfolios at the chart's own level (founder, November 28).</summary>

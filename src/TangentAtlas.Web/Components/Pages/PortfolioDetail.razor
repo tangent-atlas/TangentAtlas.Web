@@ -180,6 +180,10 @@
                                 @foreach (var line in section.Lines)
                                 {
                                     <div @key="line.Key" class="@TileClass(line)" title="@RestrictedText(line)">
+                                        @if (line.Status is { } tileStatus)
+                                        {
+                                            <HoldingStatusIcon Status="tileStatus" Class="ta-tile-status" />
+                                        }
                                         <Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" />
                                         <div class="ta-holding-symbol">@line.Symbol</div>
                                         <div class="ta-holding-shares">@TileText(line)</div>
@@ -212,7 +216,10 @@
                                 {
                                     <li @key="line.Key" class="@((line.IsAdded ? "ta-line-added " : "") + (line.IsRestricted ? "ta-line-restricted" : ""))">
                                         <Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" />
-                                        <span class="ta-class-list-symbol">@line.Symbol</span>
+                                        <span class="ta-class-list-symbol">@if (line.Status is { } listStatus)
+                                        {
+                                            <HoldingStatusIcon Status="listStatus" Class="ta-line-status" />
+                                        }@line.Symbol</span>
                                         <span class="ta-muted">@ListText(line)</span>
                                         @LineActions(line, "ta-item-menu-hover")
                                     </li>
@@ -251,7 +258,10 @@
                                 @foreach (var line in section.Lines)
                                 {
                                     <tr @key="line.Key" class="@((line.IsAdded ? "ta-line-added " : "") + (line.IsRestricted ? "ta-line-restricted" : "") + (Grouped ? " ta-line-grouped" : ""))">
-                                        <th scope="row"><span class="ta-details-name"><Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" /><span>@($"{line.Symbol} ")<span class="ta-muted">@line.Name</span></span></span></th>
+                                        <th scope="row"><span class="ta-details-name"><Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" /><span>@if (line.Status is { } rowStatus)
+                                        {
+                                            <HoldingStatusIcon Status="rowStatus" Class="ta-line-status" />
+                                        }@($"{line.Symbol} ")<span class="ta-muted">@line.Name</span></span></span></th>
                                         <td>@(line.IsCash ? "" : line.Quantity.ToString("N0", English))</td>
                                         <td>@(line.IsCash || PriceOf(line) is not { } price ? "" : Money(price, line.Currency, 2))</td>
                                         <td>@Money(line.Value ?? 0m, portfolio.Currency, 2)</td>
@@ -1153,10 +1163,14 @@
     /// </summary>
     private RenderFragment LineActions(WorkspaceLine line, string place) =>
         @<span class="ta-line-actions">
-            @if ((line.IsRemovable && Chosen != ManagedAs.Manual) || line.IsRestricted)
+            @if ((line.IsRemovable && Chosen != ManagedAs.Manual) || line.IsRestricted || line.FailedTrades is { Count: > 0 })
             {
                 <ItemMenu Label="@($"Actions for {line.Symbol}")" Class="@place">
-                    @if (!line.IsRestricted)
+                    @if (line.FailedTrades is { Count: > 0 } failedTrades)
+                    {
+                        <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => ClearFailedTradesAsync(failedTrades)"><Icon Name="remove" />Clear failed trade</button>
+                    }
+                    @if (line.IsRemovable && Chosen != ManagedAs.Manual)
                     {
                         @if (Management.TakesLines(Chosen))
                         {
@@ -1164,11 +1178,11 @@
                         }
                         <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => RestrictAsync(line.Symbol, line.Class)"><Icon Name="restrict" />Restrict</button>
                     }
-                    else if (line.CanAllow)
+                    else if (line.IsRestricted && line.CanAllow)
                     {
                         <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => AllowAsync(line.Symbol)"><Icon Name="allow" />Unrestrict</button>
                     }
-                    else
+                    else if (line.IsRestricted)
                     {
                         <button type="button" role="menuitem" class="ta-menu-with-icon" disabled title="@($"Restricted by {line.Restriction?.SetBy}: only it can unrestrict it")"><Icon Name="allow" />Unrestrict</button>
                     }
@@ -1204,6 +1218,33 @@
             removed.Remove(key);
             undo = null;
             await Lease.SetRestrictedAsync(PortfolioId, assetClass == AssetClass.Cash ? SymbolScheme.Currency : SymbolScheme.Ticker, symbol, true, CancellationToken.None);
+        }
+        catch (LedgerWriteException exception)
+        {
+            saveProblem = exception.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    /// <summary>
+    /// Clears a line's failed trades (state-machine design §15): the ledger discards them, both legs, and the next run decides
+    /// again from the holdings as they are.
+    /// </summary>
+    private async Task ClearFailedTradesAsync(IReadOnlyList<Guid> tradeAllocationIds)
+    {
+        if (Lease is null || saving)
+        {
+            return;
+        }
+
+        saving = true;
+        saveProblem = null;
+        try
+        {
+            await Lease.ClearFailedTradesAsync(PortfolioId, tradeAllocationIds, CancellationToken.None);
         }
         catch (LedgerWriteException exception)
         {

@@ -186,7 +186,9 @@ public static class Management
     };
 
     /// <summary>A new model of its own, named for the portfolio: fully invested, or keeping a fixed amount of cash if the model
-    /// that governs it now keeps one.  The thermostat's setting is on a personal index's own row, not here.</summary>
+    /// that governs it now keeps one.  The thermostat's setting is on a personal index's own row, not here.  A personal
+    /// index's band is pre-registration §20's 0.5%, whatever the old model's (founder, December 9: what is shown is what was
+    /// tested).</summary>
     private static ModelDto NewModel(ManagementContext context, ModelKind kind, Func<Guid> newKey) => new()
     {
         ModelId = newKey(),
@@ -194,7 +196,7 @@ public static class Management
         ModelKind = kind,
         CashRule = context.Governing?.CashRule ?? CashRule.None,
         CashAmount = context.Governing?.CashAmount,
-        Band = context.Governing?.Band ?? NewPortfolios.Band,
+        Band = kind is ModelKind.ConstantWeightIndex or ModelKind.IndexWeightIndex ? NewPortfolios.Band : context.Governing?.Band ?? NewPortfolios.Band,
     };
 
     private static LedgerScriptOperation PointAt(PortfolioDto portfolio, Guid? modelId) =>
