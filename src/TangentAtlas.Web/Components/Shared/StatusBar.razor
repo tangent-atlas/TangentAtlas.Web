@@ -11,9 +11,9 @@
     <dl class="ta-status-figures">
         <div><dt>Return</dt><dd>@Percent(Performance?.TotalReturn)</dd></div>
         <div><dt>Volatility</dt><dd>@Percent(Performance?.Volatility)</dd></div>
-        <div><dt>Worth</dt><dd>@Currencies.Format(Worth, Currency)</dd></div>
-        <div><dt>Put in</dt><dd>@Currencies.Format(PutIn, Currency)</dd></div>
-        <div><dt>Gain</dt><dd>@Currencies.Format(Gain, Currency)</dd></div>
+        <div><dt>Worth</dt><dd title="@Currencies.Format(Worth, Currency, 2)">@Currencies.Abbreviate(Worth, Currency)</dd></div>
+        <div><dt>Put in</dt><dd title="@Currencies.Format(PutIn, Currency, 2)">@Currencies.Abbreviate(PutIn, Currency)</dd></div>
+        <div><dt>Gain</dt><dd title="@Currencies.Format(Gain, Currency, 2)">@Currencies.Abbreviate(Gain, Currency)</dd></div>
     </dl>
 </section>
 

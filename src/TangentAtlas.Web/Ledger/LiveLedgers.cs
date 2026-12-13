@@ -1,4 +1,4 @@
-// <copyright file="LiveLedgers.cs" company="Tangent Atlas">
+﻿// <copyright file="LiveLedgers.cs" company="Tangent Atlas">
 //    Copyright © Tangent Atlas. All rights reserved.
 // </copyright>
 // <author>Donald Airey</author>
@@ -36,7 +36,7 @@ public sealed partial class LiveLedgers(
     /// table the site writes must be here too: a write waits until it comes back by the sync.
     /// </summary>
     public static readonly IReadOnlyList<string> Tables =
-        ["Position", "EffectivePrice", "CurrencyRate", "AccountFlow", "AccountDay", "AccountStatistic", "Weight", "Symbol", "Institution", "Edge", "Portfolio", "PortfolioDay", "PortfolioStatistic", "Favorite", "Restriction", "Chart", "ChartMember", "Alert", "PortfolioThermostat", "IndexModel", "Listing", "UserSetting", "TradeAllocation"];
+        ["Position", "EffectivePrice", "CurrencyRate", "AccountFlow", "AccountDay", "AccountStatistic", "Weight", "Symbol", "Institution", "Edge", "Portfolio", "PortfolioDay", "PortfolioStatistic", "Favorite", "Restriction", "Chart", "ChartMember", "Alert", "PortfolioThermostat", "IndexModel", "Listing", "UserSetting", "TradeAllocation", "OpenAllocation"];
 
     /// <summary>The ledger's JSON: web names, enums as their names.</summary>
     internal static readonly JsonSerializerOptions Json = CreateJson();
@@ -1050,6 +1050,27 @@ public sealed partial class LiveLedgers(
         }
 
         /// <summary>
+        /// A security's latest price, as the ledger has it, in the household that holds a portfolio: the price of the asset
+        /// listed under the ticker in the currency (founder, December 12: the website gets every price from the ledger).  Null
+        /// when the household has no such asset (an addition not yet committed) or the ledger hasn't priced it.
+        /// </summary>
+        public LatestPrice? LatestPriceOf(Guid portfolioId, string ticker, string currency)
+        {
+            if (this.TenantOf(portfolioId) is not { } tenantId || this.replica.FindPartition(tenantId) is not { } partition)
+            {
+                return null;
+            }
+
+            lock (partition.SyncRoot)
+            {
+                var scheme = string.Equals(ticker, currency, StringComparison.Ordinal) ? SymbolScheme.Currency : SymbolScheme.Ticker;
+                return partition.FindSymbol(scheme, ticker, currency) is { } symbol && partition.FindAsset(symbol.NodeId)?.EffectivePrice is { } price
+                    ? new LatestPrice(price.Price, price.AsOf)
+                    : null;
+            }
+        }
+
+        /// <summary>
         /// What the portfolio page's search looks through, for a portfolio: the household's securities listed in a currency
         /// (the portfolio's base currency, the currency its accounts trade in), largest holding first.  The full US list comes
         /// with the ledger's ticker list (model-lines-design.md §8, step 2).  Empty if the portfolio isn't the person's.
@@ -1303,6 +1324,31 @@ public sealed partial class LiveLedgers(
 
             return await response.Content.ReadFromJsonAsync<MarketRankingsAnswer>(Json, cancellationToken)
                 ?? throw new LedgerUnavailableException("The ledger's rankings were empty.");
+        }
+
+        /// <summary>A security's fundamentals; null when the vendor has none for it.</summary>
+        /// <param name="tenantId">A tenant the person belongs to (the route's).</param>
+        /// <param name="ticker">The ticker.</param>
+        /// <param name="cancellationToken">Cancels the request.</param>
+        /// <returns>Its fundamentals, or null.</returns>
+        public async Task<SecurityFundamentalsAnswer?> GetFundamentalsAsync(Guid tenantId, string ticker, CancellationToken cancellationToken)
+        {
+            var path = $"v1/tenants/{tenantId}/securities/{Uri.EscapeDataString(ticker)}/fundamentals";
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
+            await this.AuthorizeAsync(request, cancellationToken);
+            using var response = await this.http.SendAsync(request, cancellationToken);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                return null;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new LedgerUnavailableException($"The ledger answered {(int)response.StatusCode} to {path}.");
+            }
+
+            return await response.Content.ReadFromJsonAsync<SecurityFundamentalsAnswer>(Json, cancellationToken);
         }
 
         /// <summary>Whether a node is a portfolio or sits beneath it.</summary>

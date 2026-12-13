@@ -1,4 +1,4 @@
-// <copyright file="PersonalIndexTests.cs" company="Tangent Atlas">
+﻿// <copyright file="PersonalIndexTests.cs" company="Tangent Atlas">
 //    Copyright © Tangent Atlas. All rights reserved.
 // </copyright>
 // <author>Donald Airey</author>
@@ -31,14 +31,39 @@ public class PersonalIndexTests
     }
 
     [Fact]
-    public void TheRankingInForceIsTheLatestOnOrBeforeTheDay()
+    public void TheRankingInForceIsTheLatestWhoseRebalanceHasClosedAsTheLedgerTradesIt()
     {
+        // Founder, December 11: the website and the ledger agree at all times.  A ranking takes effect at its rebalance's close
+        // (4:00 pm in New York, a week after its ranking day); until then the one before stays in force.
         MarketRankingAnswer[] rankings = [Ranking(June, ("B", 1m)), Ranking(March, ("A", 1m))];
+        var marchClose = new DateTimeOffset(2021, 3, 19, 20, 0, 0, TimeSpan.Zero);   // 4:00 pm EDT
+        var juneClose = new DateTimeOffset(2021, 6, 18, 20, 0, 0, TimeSpan.Zero);
 
-        Assert.Null(PersonalIndex.LatestOn(rankings, March.AddDays(-1)));
-        Assert.Equal(March, PersonalIndex.LatestOn(rankings, March)!.RankingDay);
-        Assert.Equal(June, PersonalIndex.LatestOn(rankings, new DateOnly(2026, 12, 1))!.RankingDay);
+        Assert.Null(PersonalIndex.InForce(rankings, March.ToDateTime(TimeOnly.MinValue)));   // ranked, not yet in force
+        Assert.Null(PersonalIndex.InForce(rankings, marchClose.AddMinutes(-1)));
+        Assert.Equal(March, PersonalIndex.InForce(rankings, marchClose)!.RankingDay);
+        Assert.Equal(March, PersonalIndex.InForce(rankings, juneClose.AddMinutes(-1))!.RankingDay);   // June's ranked, March's in force
+        Assert.Equal(June, PersonalIndex.InForce(rankings, juneClose)!.RankingDay);
         Assert.Equal(June.AddDays(7), rankings[0].RebalanceDay);   // the third Friday
+    }
+
+    [Fact]
+    public void ATargetIsAShareOfTheWholePortfolio()
+    {
+        // Founder, December 11: 25% of the stocks with half the portfolio in stocks is a target of 12.5%, what its value over
+        // the whole portfolio's would be.  No exceptions.  Weighted by each company's value at the rebalance.
+        var ranking = Ranking(March, ("MSFT", 400m), ("NVDA", 300m), ("AAPL", 200m), ("GOOGL", 100m));
+        var portfolio = Portfolio();
+        var groups = Workspace.Groups(portfolio, [], new HashSet<string>());
+
+        var half = Stocks(PersonalIndexTiles.Groups(portfolio, groups, ranking, 4, 0.5m));
+        var grown = Stocks(PersonalIndexTiles.Groups(portfolio, groups, ranking, 4, 0.5m, company => company.Ticker == "GOOGL" ? 400m : company.MarketValue));
+        var unknown = Stocks(PersonalIndexTiles.Groups(portfolio, groups, ranking, 4, null));
+
+        Assert.Equal([0.2m, 0.15m, 0.1m, 0.05m], half.Select(line => line.Target));
+        Assert.Equal(0.5m, half.Sum(line => line.Target));
+        Assert.Equal(0.5m * 400m / 1_300m, grown.Single(line => line.Symbol == "GOOGL").Target);
+        Assert.All(unknown, line => Assert.Null(line.Target));
     }
 
     [Fact]
@@ -49,15 +74,15 @@ public class PersonalIndexTests
         var groups = Workspace.Groups(portfolio, [], new HashSet<string>());
 
         // Two: Microsoft added, NVIDIA kept at its new weight, Apple (held) sold; the fund group untouched.
-        var two = Stocks(PersonalIndexTiles.Groups(portfolio, groups, ranking, 2));
+        var two = Stocks(PersonalIndexTiles.Groups(portfolio, groups, ranking, 2, 1m));
         Assert.Equal(["MSFT", "NVDA", "AAPL"], two.Select(line => line.Symbol));
         Assert.True(two[0].IsAdded && two[0].Target == 400m / 700m);
         Assert.True(!two[1].IsAdded && two[1].Target == 300m / 700m && two[1].Quantity == 1_000m);
         Assert.True(two[2].IsLeaving && two[2].Target == 0m);
-        Assert.Contains(PersonalIndexTiles.Groups(portfolio, groups, ranking, 2), group => group.Class == AssetClass.Funds);
+        Assert.Contains(PersonalIndexTiles.Groups(portfolio, groups, ranking, 2, 1m), group => group.Class == AssetClass.Funds);
 
         // Four: every company, in rank order.
-        Assert.Equal(["MSFT", "NVDA", "AAPL", "GOOGL"], Stocks(PersonalIndexTiles.Groups(portfolio, groups, ranking, 4)).Select(line => line.Symbol));
+        Assert.Equal(["MSFT", "NVDA", "AAPL", "GOOGL"], Stocks(PersonalIndexTiles.Groups(portfolio, groups, ranking, 4, 1m)).Select(line => line.Symbol));
     }
 
     [Fact]
@@ -67,10 +92,73 @@ public class PersonalIndexTests
         var cash = Portfolio() with { Holdings = [.. Portfolio().Holdings.Where(holding => holding.IsCash)] };
         var groups = Workspace.Groups(cash, [], new HashSet<string>());
 
-        Assert.DoesNotContain(PersonalIndexTiles.Groups(cash, groups, ranking, 0), group => group.Class == AssetClass.Stocks);
-        var one = Stocks(PersonalIndexTiles.Groups(cash, groups, ranking, 1));
+        Assert.DoesNotContain(PersonalIndexTiles.Groups(cash, groups, ranking, 0, 1m), group => group.Class == AssetClass.Stocks);
+        var one = Stocks(PersonalIndexTiles.Groups(cash, groups, ranking, 1, 1m));
         Assert.Equal(["MSFT"], one.Select(line => line.Symbol));
         Assert.Equal(1m, one[0].Target);
+    }
+
+    [Fact]
+    public void CommittedACompanyNotHeldIsATargetOutOfBalanceNotAnAdd()
+    {
+        // A new household in cash commits a personal index of two (addendum-10, December 9: committed changes show as Target
+        // until bought; before the run, a line the run will trade shows Out of balance).
+        var ranking = Ranking(March, ("MSFT", 400m), ("NVDA", 300m));
+        var cash = Portfolio() with { Holdings = [.. Portfolio().Holdings.Where(holding => holding.IsCash)] };
+        var groups = Workspace.Groups(cash, [], new HashSet<string>());
+        var prices = new Dictionary<string, decimal> { ["MSFT"] = 400m, ["NVDA"] = 150m };
+
+        var pending = Stocks(PersonalIndexTiles.Groups(cash, groups, ranking, 2, 1m));
+        var committed = Stocks(PersonalIndexTiles.Groups(cash, groups, ranking, 2, 1m, committedPrice: ticker => prices.GetValueOrDefault(ticker)));
+
+        Assert.All(pending, line => Assert.True(line.IsAdded && line.Status == HoldingStatus.OutOfBalance));   // founder, December 13: an add is a purchase
+        Assert.All(committed, line => Assert.True(!line.IsAdded && line.Status == HoldingStatus.OutOfBalance));
+        Assert.Equal([400m, 150m], committed.Select(line => line.Price));
+        Assert.Equal(400m / 700m, committed[0].Target);
+
+        // Held and sold out of the index (Apple) is out of balance too, once committed; and as the dial turns, before Commit
+        // Changes (founder, December 12: the weight goes to zero and the sync sign comes on, by the same rule).
+        var portfolio = Portfolio();
+        var held = Stocks(PersonalIndexTiles.Groups(portfolio, Workspace.Groups(portfolio, [], new HashSet<string>()), ranking, 2, 1m, committedPrice: ticker => prices.GetValueOrDefault(ticker)));
+        var turning = Stocks(PersonalIndexTiles.Groups(portfolio, Workspace.Groups(portfolio, [], new HashSet<string>()), ranking, 2, 1m));
+        Assert.Equal(HoldingStatus.OutOfBalance, held.Single(line => line.Symbol == "AAPL").Status);
+        Assert.Equal((0m, HoldingStatus.OutOfBalance), (turning.Single(line => line.Symbol == "AAPL").Target!.Value, turning.Single(line => line.Symbol == "AAPL").Status!.Value));
+    }
+
+    [Fact]
+    public void ASaleUnderTheBandIsOutOfSyncWhileARebalanceIsComing()
+    {
+        // Founder, December 12: BAC, $4,941 under a band of $5,021, showed no sign when the dial dropped it, though the ledger
+        // would sell it: committing rewrites the weights and makes the next close a rebalance, at which every holding trades to
+        // its weight, whatever the band.  Here Apple, $100,000 of $1,000,000, under a band of 20%.
+        var ranking = Ranking(March, ("MSFT", 400m), ("NVDA", 300m));
+        var wide = Portfolio() with { Model = Portfolio().Model! with { Band = 0.2m } };
+        var groups = Workspace.Groups(wide, [], new HashSet<string>());
+        var prices = new Dictionary<string, decimal> { ["MSFT"] = 400m, ["NVDA"] = 200m };
+        var saturday = new DateTimeOffset(2026, 12, 12, 17, 0, 0, TimeSpan.Zero);   // noon in New York
+        HoldingStatus? Apple(PortfolioView portfolio, bool committed, DateTimeOffset now) =>
+            Stocks(PersonalIndexTiles.Groups(portfolio, groups, ranking, 2, 1m, committedPrice: committed ? ticker => prices.GetValueOrDefault(ticker) : null, now: now)).Single(line => line.Symbol == "AAPL").Status;
+
+        Assert.Equal(HoldingStatus.OutOfBalance, Apple(wide, false, saturday));   // the dial turned: committing rebalances
+        Assert.Null(Apple(wide, true, saturday));   // committed long ago: the band stands
+        Assert.Equal(HoldingStatus.OutOfBalance, Apple(wide with { Model = wide.Model! with { RebalanceDay = new DateOnly(2026, 12, 14) } }, true, saturday));   // Monday's close rebalances
+        Assert.Null(Apple(wide with { Model = wide.Model! with { RebalanceDay = new DateOnly(2026, 12, 11) } }, true, saturday));   // Friday's has run
+    }
+
+    [Fact]
+    public void TheCashIsOutOfSyncWhenTheRunTradesInItsCurrency()
+    {
+        // Founder, December 13: turning the volatility target, the cash shows the sign; every trade is paid from it or into it.
+        // NVDA two parts to Apple's one: at 30% in stocks, exactly the 1,000 and 2,000 shares held.
+        var ranking = Ranking(March, ("NVDA", 200m), ("AAPL", 100m));
+        var portfolio = Portfolio();
+        var groups = Workspace.Groups(portfolio, [], new HashSet<string>());
+        HoldingStatus? Cash(decimal invested) =>
+            PersonalIndexTiles.Groups(portfolio, groups, ranking, 2, invested).SelectMany(group => group.Lines).Single(line => line.IsCash).Status;
+
+        Assert.Null(Cash(0.3m));   // nothing to trade
+        Assert.Equal(HoldingStatus.OutOfBalance, Cash(0.45m));   // more in stocks: bought with the cash
+        Assert.Equal(HoldingStatus.OutOfBalance, Cash(0.15m));   // less: sold into it
     }
 
     [Fact]
@@ -80,7 +168,7 @@ public class PersonalIndexTests
         var portfolio = Portfolio() with { Restrictions = [new RestrictionView("Ticker", "MSFT", Guid.NewGuid(), "Joe 10", false)] };
         var groups = Workspace.Groups(portfolio, [], new HashSet<string>());
 
-        var lines = Stocks(PersonalIndexTiles.Groups(portfolio, groups, ranking, 2));
+        var lines = Stocks(PersonalIndexTiles.Groups(portfolio, groups, ranking, 2, 1m));
 
         Assert.Equal(["MSFT", "NVDA", "AAPL"], lines.Select(line => line.Symbol));
         Assert.True(lines[0].IsRestricted);

@@ -159,6 +159,31 @@ public sealed class StandInLedger : HttpMessageHandler
             return Ok(JsonSerializer.Serialize(found.ToArray(), Json));
         }
 
+        // Fundamentals (made up): MSFT has some, every other ticker none.
+        var fundamentals = System.Text.RegularExpressions.Regex.Match(request.RequestUri.AbsolutePath, "^/v1/tenants/([0-9a-f-]{36})/securities/([^/]+)/fundamentals$");
+        if (fundamentals.Success)
+        {
+            return fundamentals.Groups[2].Value != "MSFT"
+                ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                : Ok(JsonSerializer.Serialize(
+                    new
+                    {
+                        ticker = "MSFT",
+                        currency = "USD",
+                        sector = "Technology",
+                        industry = "Software",
+                        headOffice = "Springfield, IL, United States",
+                        marketCapitalization = 2_345_678_901_234m,
+                        sharesOutstanding = 7_430_000_000m,
+                        priceEarningsRatio = 31.25m,
+                        dividendYield = 0.0075m,
+                        fiftyTwoWeekLow = 344.79m,
+                        fiftyTwoWeekHigh = 468.35m,
+                        nextEarnings = new DateOnly(2027, 1, 28),
+                    },
+                    Json));
+        }
+
         // Market history: five years and a quarter of weekday closes for any ticker but NOPE, and the risk-free rate.
         var market = System.Text.RegularExpressions.Regex.Match(request.RequestUri.AbsolutePath, "^/v1/tenants/([0-9a-f-]{36})/market/history$");
         if (market.Success)

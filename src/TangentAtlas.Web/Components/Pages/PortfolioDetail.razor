@@ -1,4 +1,4 @@
-@page "/portfolios/{PortfolioId:guid}"
+﻿@page "/portfolios/{PortfolioId:guid}"
 @attribute [Authorize]
 @layout TangentAtlas.Web.Components.Layout.AppLayout
 @inherits LedgerPage
@@ -180,21 +180,14 @@
                                 @foreach (var line in section.Lines)
                                 {
                                     <div @key="line.Key" class="@TileClass(line)" title="@RestrictedText(line)">
-                                        @if (line.Status is { } tileStatus)
+                                        @if (ShownStatus(line) is { } tileStatus)
                                         {
                                             <HoldingStatusIcon Status="tileStatus" Class="ta-tile-status" />
                                         }
                                         <Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" />
                                         <div class="ta-holding-symbol">@line.Symbol</div>
                                         <div class="ta-holding-shares">@TileText(line)</div>
-                                        @if (line.IsRestricted)
-                                        {
-                                            @* The restricted list on the tiles themselves (founder, December 1): the universal "do not" sign over
-                                               the whole tile, in charcoal (red is the site's errors; a restriction is the person's own rule), the
-                                               tile faded beneath it.  Its words are for screen readers. *@
-                                            <svg class="ta-restricted-sign" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="40" /><line x1="22" y1="22" x2="78" y2="78" /></svg>
-                                            <span class="ta-visually-hidden">@RestrictedText(line)</span>
-                                        }
+                                        @OpenLink(line)
                                         @LineActions(line, "ta-item-menu-corner")
                                     </div>
                                 }
@@ -216,11 +209,12 @@
                                 {
                                     <li @key="line.Key" class="@((line.IsAdded ? "ta-line-added " : "") + (line.IsRestricted ? "ta-line-restricted" : ""))">
                                         <Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" />
-                                        <span class="ta-class-list-symbol">@if (line.Status is { } listStatus)
+                                        <span class="ta-class-list-symbol">@if (ShownStatus(line) is { } listStatus)
                                         {
                                             <HoldingStatusIcon Status="listStatus" Class="ta-line-status" />
                                         }@line.Symbol</span>
                                         <span class="ta-muted">@ListText(line)</span>
+                                        @OpenLink(line)
                                         @LineActions(line, "ta-item-menu-hover")
                                     </li>
                                 }
@@ -233,8 +227,20 @@
             {
                 @* Details, as File Explorer's grouped details: one table, each group a heading row spanning it, its holdings beneath. *@
                 <table class="ta-paper-holdings ta-class-details">
+                    @* Fixed widths (founder, December 11): a price or a value gaining or losing a digit never moves a column. *@
+                    <colgroup>
+                        <col class="ta-col-status" />
+                        <col class="ta-col-name" />
+                        <col class="ta-col-shares" />
+                        <col class="ta-col-price" />
+                        <col class="ta-col-value" />
+                        <col class="ta-col-current" />
+                        <col class="ta-col-target" />
+                        <col class="ta-col-actions" />
+                    </colgroup>
                     <thead>
                         <tr>
+                            <th scope="col" class="ta-details-status"><span class="ta-visually-hidden">Status</span></th>
                             <th scope="col" aria-sort="@AriaSort(TileSort.Ticker)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Ticker)">Name@(Mark(TileSort.Ticker))</button></th>
                             <th scope="col" aria-sort="@AriaSort(TileSort.Shares)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Shares)">Shares@(Mark(TileSort.Shares))</button></th>
                             <th scope="col"><span class="ta-sort-btn">Price</span></th>
@@ -250,7 +256,7 @@
                             @if (Grouped)
                             {
                                 <tr class="ta-group-row">
-                                    <th scope="rowgroup" colspan="7">@GroupHead(section, portfolio.Currency)</th>
+                                    <th scope="rowgroup" colspan="8">@GroupHead(section, portfolio.Currency)</th>
                                 </tr>
                             }
                             @if (IsOpen(section))
@@ -258,13 +264,32 @@
                                 @foreach (var line in section.Lines)
                                 {
                                     <tr @key="line.Key" class="@((line.IsAdded ? "ta-line-added " : "") + (line.IsRestricted ? "ta-line-restricted" : "") + (Grouped ? " ta-line-grouped" : ""))">
-                                        <th scope="row"><span class="ta-details-name"><Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" /><span>@if (line.Status is { } rowStatus)
+                                        @* The status in a column of its own, first (founder, December 11), not in the name. *@
+                                        <td class="ta-details-status">@if (ShownStatus(line) is { } rowStatus)
                                         {
-                                            <HoldingStatusIcon Status="rowStatus" Class="ta-line-status" />
-                                        }@($"{line.Symbol} ")<span class="ta-muted">@line.Name</span></span></span></th>
-                                        <td>@(line.IsCash ? "" : line.Quantity.ToString("N0", English))</td>
-                                        <td>@(line.IsCash || PriceOf(line) is not { } price ? "" : Money(price, line.Currency, 2))</td>
-                                        <td>@Money(line.Value ?? 0m, portfolio.Currency, 2)</td>
+                                            <HoldingStatusIcon Status="rowStatus" />
+                                        }</td>
+                                        @* One line (founder, December 11): the name is cut at 32 characters, and its hover shows it whole. *@
+                                        <th scope="row" title="@line.Name"><span class="ta-details-name"><Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" /><span class="ta-details-name-text">@if (line.IsAdded) { @($"{line.Symbol} ") } else { <a class="ta-details-open" href="@HoldingHref(line)">@line.Symbol</a>@(" ") }<span class="ta-muted">@Shortened(line.Name)</span></span></span></th>
+                                        @* Cash is a holding like any other (founder, December 11): its shares are its amount, its price one
+                                           unit's worth in the portfolio's currency (1.00 in its own). *@
+                                        <td title="@line.Quantity.ToString("N0", English)">@Currencies.Compact(line.Quantity)</td>
+                                        @* No currency sign on each row (founder, December 11), as on a trading screen: the column is in the
+                                           portfolio's currency.  A price in another currency keeps its sign, so it can't be misread. *@
+                                        <td>@if (line.IsCash)
+                                        {
+                                            @if (CashPriceOf(line, portfolio.Currency) is { } unit)
+                                            {
+                                                @Figure(unit, portfolio.Currency, portfolio.Currency)
+                                            }
+                                        }
+                                        else if (PriceOf(line) is { } price)
+                                        {
+                                            <MovingNumber Value="price" Text="@Figure(price, line.Currency, portfolio.Currency)" />
+                                        }</td>
+                                        @* Whole dollars (founder, December 11): exact, so the column reconciles with the broker's statement and
+                                           its rows compare; cents only on prices. *@
+                                        <td title="@Figure(line.Value ?? 0m, portfolio.Currency, portfolio.Currency, 0)">@Currencies.Compact(line.Value ?? 0m)</td>
                                         <td>@((line.Weight ?? 0m).ToString("P1", English))</td>
                                         <td>@TargetCell(line)</td>
                                         <td class="ta-details-actions">@LineActions(line, "ta-item-menu-margin")</td>
@@ -573,12 +598,13 @@
     private PreviewData? indexData;
     private readonly HashSet<string> indexTickers = new(StringComparer.Ordinal);
     private bool loadingIndex;
-    private (string Key, IReadOnlyList<CardFigure> Figures, decimal? Invested, string? Period)? indexMemo;
+    private (string Key, IReadOnlyList<CardFigure> Figures, decimal? Invested, string? Period, decimal? LastInvested)? indexMemo;
 
     /// <summary>Whether the stocks are a personal index's, drawn from the ranking by the dial.</summary>
     private bool indexStocks;
 
-    private MarketRankingAnswer? LatestRanking => rankings is { } kept ? PersonalIndex.LatestOn(kept.Rankings, DateOnly.FromDateTime(DateTime.Today)) : null;
+    /// <summary>The ranking in force, by the shared rule the ledger trades by (founder, December 11: they agree at all times).</summary>
+    private MarketRankingAnswer? LatestRanking => rankings is { } kept ? PersonalIndex.InForce(kept.Rankings, DateTimeOffset.UtcNow) : null;
 
     /// <summary>
     /// Said under the dials only when there is no ranking to draw from (founder, December 8: no other copy under the dials;
@@ -598,13 +624,57 @@
     private IReadOnlyList<WorkspaceGroup> WithIndex(PortfolioView portfolio, IReadOnlyList<WorkspaceGroup> groups)
     {
         indexStocks = Chosen == ManagedAs.PersonalIndex && LatestRanking is not null;
-        return indexStocks ? PersonalIndexTiles.Groups(portfolio, groups, LatestRanking!, Companies) : groups;
+        Func<string, decimal?>? committedPrice = indexStocks && !ModeChanged && !CompaniesChanged
+            ? ticker => Lease?.LatestPriceOf(PortfolioId, ticker, portfolio.TradingCurrency)?.Price
+            : null;
+        if (!indexStocks)
+        {
+            reserveTarget = null;
+            return groups;
+        }
+
+        if (!ModeChanged && !CompaniesChanged && !RiskChanged)
+        {
+            // Committed: the model's own rows, as the ledger wrote them and trades to them (founder, December 11: the target is
+            // the model's weight, exactly, for every kind of model).  The reserve's is what the other rows leave.
+            var rows = (portfolio.Model?.Lines ?? []).Where(line => line.Class != AssetClass.Cash && line.Fraction is not null).ToArray();
+            var reserve = portfolio.Model?.Reserve;
+            reserveTarget = rows.Length == 0 ? null : Math.Max(0m, 1m - rows.Where(line => reserve is null || line.Symbol != reserve.Symbol || line.SecurityCurrency != reserve.Currency).Sum(line => line.Fraction!.Value));
+            return groups;
+        }
+
+        // A setting not committed yet: what it would hold, by the shared rules (the preview), at the share its thermostat
+        // would put in stocks.
+        var invested = StocksShare(portfolio);
+        reserveTarget = 1m - invested;
+        return PersonalIndexTiles.Groups(portfolio, groups, LatestRanking!, Companies, invested, PersonalIndex.RebalanceValues(LatestRanking!, indexData), committedPrice);
+    }
+
+    /// <summary>A personal index's reserve's target, a share of the whole portfolio; null when it isn't known (or not an index).</summary>
+    private decimal? reserveTarget;
+
+    /// <summary>
+    /// The share of the whole portfolio in stocks that the targets apply to (founder, December 11: a target is a share of the
+    /// whole portfolio, its weight among the stocks times this): the ledger's thermostat's, as it trades the committed setting
+    /// (all of it until it has measured it); for a setting not committed yet, the share the history's thermostat holds at the
+    /// last close, by the same shared rules; null until that is worked out.
+    /// </summary>
+    private decimal? StocksShare(PortfolioView portfolio)
+    {
+        if (!RiskChanged && !ModeChanged)
+        {
+            return portfolio.Model?.ShareIn(portfolio.TradingCurrency) ?? 1m;
+        }
+
+        IndexHistory(portfolio);
+        return indexLastInvested;
     }
 
     /// <summary>A personal index's Five Year History: from the rankings of each quarter (dashes until they reach back five years).</summary>
     private IReadOnlyList<CardFigure> IndexHistory(PortfolioView portfolio)
     {
         historyInvested = null;
+        indexLastInvested = null;
         if (rankings is null || indexData is null)
         {
             indexProblem = null;
@@ -618,6 +688,7 @@
         {
             historyInvested = memo.Invested;
             historyPeriod = memo.Period;
+            indexLastInvested = memo.LastInvested;
             return memo.Figures;
         }
 
@@ -626,7 +697,8 @@
         var figures = FiveYearHistory.Figures(result);
         historyInvested = Invested(result);
         historyPeriod = FiveYearHistory.Period(result);
-        indexMemo = (key, figures, historyInvested, historyPeriod);
+        indexLastInvested = result is { Problem: null } ? result.LastInvested : null;
+        indexMemo = (key, figures, historyInvested, historyPeriod, indexLastInvested);
         return figures;
     }
 
@@ -660,6 +732,9 @@
 
     /// <summary>Why the last load of the personal index's market history failed; null when it didn't.</summary>
     private string? indexLoadProblem;
+
+    /// <summary>The share in stocks the personal index's history holds at its last close; null when there is no history.</summary>
+    private decimal? indexLastInvested;
 
     /// <summary>The share invested the history's settings average, set by the last History call; null when there is no history.</summary>
     private decimal? historyInvested;
@@ -793,11 +868,11 @@
 
     /// <summary>
     /// A tile's line: its weight, restricted or not (the sign says it is restricted); in a personal index, the weight the
-    /// dial sets ("Adds · 4.1%" for one not held yet, "Sells" for one it leaves out).
+    /// dial sets ("Adds · 4.1%" for one not held yet; 0.0% for one it leaves out, founder, December 12: a weight like any
+    /// other, and out of sync by the same rule as any other).
     /// </summary>
     private string TileText(WorkspaceLine line) =>
         line.IsRestricted ? WholePercent(line.Weight ?? 0m)
-        : line.IsLeaving ? "Sells"
         : indexStocks && line.Class == AssetClass.Stocks && line.Target is { } target ? (line.IsAdded ? "Adds · " : "") + target.ToString("P1", English)
         : WeightText(line);
 
@@ -813,7 +888,6 @@
     /// </summary>
     private string ListText(WorkspaceLine line) =>
         line.IsRestricted ? "Restricted"
-        : line.IsLeaving ? "Sells"
         : indexStocks && line.Class == AssetClass.Stocks && line.Target is { } target ? target.ToString("P1", English)
         : WeightText(line);
 
@@ -827,12 +901,12 @@
 
     /// <summary>
     /// A line's target weight: the model's weight for it (a personal index's, from the dial, even before it is held), else
-    /// "No weight" for one in the model without one.
+    /// "No weight" for one in the model without one.  A restricted line's is 0.0%, the model's explicit zero (founder,
+    /// December 11: the faded row and the sign already say "restricted"; a figure reads more easily in a column of figures).
     /// </summary>
-    private string TargetText(WorkspaceLine line) => IsReserve(line) ? "Reserve"
+    private string TargetText(WorkspaceLine line) => IsReserve(line) ? (indexStocks && reserveTarget is { } reserveShare ? reserveShare.ToString("P1", English) : "Reserve")
         : line.IsCash ? "—"
-        : line.Restriction is { } restriction ? (restriction.IsInherited ? $"Restricted by {restriction.SetBy}" : "Restricted")
-        : line.IsLeaving ? "Sells"
+        : line.IsRestricted ? 0m.ToString("P1", English)
         : line.Target is { } target ? target.ToString("P1", English)
         : line.IsAdded || line.IsUnweighted ? "No weight" : "—";
 
@@ -840,7 +914,28 @@
     /// A line's last price: the ledger's, where it holds or prices the security; otherwise the last close in the market
     /// history loaded for the page (EODHD's, last night's), until there is a live feed (founder, December 2).
     /// </summary>
-    private decimal? PriceOf(WorkspaceLine line) => line.Price ?? (line.IsCash ? null : Returns.LastClose(line.Symbol)?.Close);
+    /// <summary>The longest name the Details view shows on its one line (founder, December 11: start at 32).</summary>
+    private const int NameLength = 32;
+
+    /// <summary>A name cut to <see cref="NameLength"/> characters, with an ellipsis when cut.</summary>
+    private static string? Shortened(string? name) =>
+        name is { Length: > NameLength } ? name[..NameLength].TrimEnd() + "…" : name;
+
+    /// <summary>A figure in the Details view: bare in the portfolio's currency, with its sign in any other.</summary>
+    private static string Figure(decimal value, string currency, string portfolioCurrency, int places = 2) =>
+        string.Equals(currency, portfolioCurrency, StringComparison.Ordinal) ? value.ToString(places == 0 ? "N0" : "N2", English) : Money(value, currency, places);
+
+    /// <summary>
+    /// Cash's price: one unit's worth in the portfolio's currency (founder, December 11): exactly 1 in the portfolio's own
+    /// currency, otherwise its value over its amount (the rate it is valued at).
+    /// </summary>
+    private static decimal? CashPriceOf(WorkspaceLine line, string portfolioCurrency) =>
+        string.Equals(line.Currency, portfolioCurrency, StringComparison.Ordinal) ? 1m
+            : line.Quantity != 0m && line.Value is { } value ? Math.Round(value / line.Quantity, 4, MidpointRounding.ToEven)
+            : null;
+
+    /// <summary>A line's price: the ledger's, and nothing else (founder, December 12); an addition not yet committed has none.</summary>
+    private static decimal? PriceOf(WorkspaceLine line) => line.Price;
 
     private static string Describe(WorkspaceLine line, string currency) =>
         $"{line.Symbol} · {line.Name} · {Currencies.Format(line.Value, currency, 2)}{(line.IsAdded ? " · added, not yet committed" : "")}";
@@ -1163,9 +1258,14 @@
     /// </summary>
     private RenderFragment LineActions(WorkspaceLine line, string place) =>
         @<span class="ta-line-actions">
-            @if ((line.IsRemovable && Chosen != ManagedAs.Manual) || line.IsRestricted || line.FailedTrades is { Count: > 0 })
+            @* Every holding has a menu (founder, December 11): Open first, then what can be done to it. *@
+            @if (!line.IsAdded || line.IsRemovable)
             {
                 <ItemMenu Label="@($"Actions for {line.Symbol}")" Class="@place">
+                    @if (!line.IsAdded)
+                    {
+                        <a role="menuitem" class="ta-menu-with-icon" href="@HoldingHref(line)"><Icon Name="open" />Open</a>
+                    }
                     @if (line.FailedTrades is { Count: > 0 } failedTrades)
                     {
                         <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => ClearFailedTradesAsync(failedTrades)"><Icon Name="remove" />Clear failed trade</button>
@@ -1190,7 +1290,29 @@
             }
         </span>;
 
-    private static string TileClass(WorkspaceLine line) => "ta-holding-tile" + (line.IsAdded ? " ta-line-added" : "") + (line.IsRestricted ? " ta-line-restricted" : "") + (line.IsLeaving ? " ta-line-leaving" : "");
+    /// <summary>A holding's own page, in this portfolio (founder, December 11): from its menu's Open, or a click on it.</summary>
+    private string HoldingHref(WorkspaceLine line) =>
+        $"portfolios/{PortfolioId}/holdings/{Uri.EscapeDataString(line.Symbol)}?currency={Uri.EscapeDataString(line.Currency)}";
+
+    /// <summary>
+    /// The whole tile or list line opens its holding with one click, as a card does on the web (founder, December 11): a link
+    /// stretched over it, the ⋯ menu above.  An added line, not yet committed, has no page.
+    /// </summary>
+    private RenderFragment OpenLink(WorkspaceLine line) => line.IsAdded
+        ? @<text></text>
+        : @<a class="ta-card-link ta-line-open" href="@HoldingHref(line)" aria-label="@($"Open {line.Symbol}")"></a>;
+
+    /// <summary>
+    /// The status a line shows (founder, December 11: the restricted sign moves to the tile's upper left, with the other
+    /// statuses, and the tile stays faded): an error or a warning first, since they need looking at; then a restriction; then a
+    /// trade's status.
+    /// </summary>
+    private static HoldingStatus? ShownStatus(WorkspaceLine line) =>
+        line.Status is HoldingStatus.Error or HoldingStatus.Warning ? line.Status
+            : line.IsRestricted ? HoldingStatus.Restricted
+            : line.Status;
+
+    private static string TileClass(WorkspaceLine line) => "ta-holding-tile" + (line.IsAdded ? " ta-line-added" : "") + (line.IsRestricted ? " ta-line-restricted" : "");
 
     /// <summary>Whether a search result is restricted here.</summary>
     private static bool IsRestricted(PortfolioView portfolio, SecurityChoice choice) =>

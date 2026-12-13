@@ -44,11 +44,10 @@ public static class PersonalIndexHistory
             return null;
         }
 
-        var byTicker = ByTicker(data);
         return quarters.Select(quarter =>
         {
-            // Weighted by full market value at the rebalance's close: the ranking day's value grown by the week's returns.
-            var (members, _) = PersonalIndex.Members(quarter, companies, restricted, company => company.MarketValue * Growth(byTicker, company.Ticker, quarter.TradingDay.DayNumber, quarter.RebalanceDay.DayNumber));
+            // Weighted by full market value at the rebalance's close, by the shared rule the ledger trades by.
+            var (members, _) = PersonalIndex.Members(quarter, companies, restricted, PersonalIndex.RebalanceValues(quarter, data));
             IReadOnlyDictionary<string, decimal> weights = members.GroupBy(member => NewPortfolios.Normalize(member.Company.Ticker), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Sum(member => member.Weight), StringComparer.Ordinal);
             return new PreviewPeriod(quarter.RebalanceDay, weights);
         }).ToArray();
@@ -103,27 +102,5 @@ public static class PersonalIndexHistory
         }
 
         return first < 0 ? ordered : ordered.GetRange(first, ordered.Count - first);
-    }
-
-    private static Dictionary<string, Dictionary<int, double>> ByTicker(PreviewData data) =>
-        data.Tickers.ToDictionary(pair => pair.Key, pair => pair.Value.Days.Zip(pair.Value.Returns).ToDictionary(day => day.First, day => day.Second), StringComparer.Ordinal);
-
-    private static decimal Growth(Dictionary<string, Dictionary<int, double>> byTicker, string ticker, int after, int through)
-    {
-        if (!byTicker.TryGetValue(NewPortfolios.Normalize(ticker), out var returns))
-        {
-            return 1m;
-        }
-
-        var growth = 1.0;
-        foreach (var (day, value) in returns)
-        {
-            if (day > after && day <= through)
-            {
-                growth *= 1 + value;
-            }
-        }
-
-        return (decimal)growth;
     }
 }

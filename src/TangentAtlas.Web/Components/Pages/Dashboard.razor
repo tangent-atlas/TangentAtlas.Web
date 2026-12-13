@@ -65,7 +65,7 @@
                             <div class="ta-holdings">
                                 <div class="ta-portfolio-card-head">
                                     <a class="ta-holdings-name ta-card-link" href="@($"accounts/{account.AccountId}")">@(account.Name + (account.Number is { } number ? $" {number}" : ""))</a>
-                                    <span class="ta-portfolio-card-worth">@Currencies.Format(account.MarketValue, account.Currency, 0)</span>
+                                    <span class="ta-portfolio-card-worth" title="@Currencies.Format(account.MarketValue, account.Currency, 2)">@Currencies.Abbreviate(account.MarketValue, account.Currency)</span>
                                 </div>
                                 <div class="ta-plan-stats">
                                     @foreach (var figure in PortfolioCards.Figures(account))

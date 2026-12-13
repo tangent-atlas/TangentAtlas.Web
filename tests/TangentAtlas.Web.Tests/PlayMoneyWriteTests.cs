@@ -159,4 +159,36 @@ public class PlayMoneyWriteTests(SignedInLedgerSiteFactory factory) : IClassFixt
 
         await Assert.ThrowsAsync<LedgerWriteException>(() => lease.ClearFailedTradesAsync(Joe10, [trade], cancellationToken));   // no longer there
     }
+
+    [Fact]
+    public async Task AnAllocationBeforeTheRunShowsWhereTheHoldingIsGoing()
+    {
+        // Founder, December 11: Shares, Value and Current show the positions and every allocation together, from Commit
+        // Changes on.  The rules allocate 10 more Microsoft (at $510.00), paid for with the account's dollars.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
+        var (tenantId, accountId, msft, dollar) = (Guid.Parse(StandInLedger.Tenant), Guid.Parse(StandInLedger.Account), Guid.Parse("b392f7e0-339b-83d7-b1ff-bf8b60012fb7"), Guid.Parse(StandInLedger.Dollar));
+        IReadOnlyList<HoldingView> Holdings() => LedgerProjection.FindPortfolio(lease!.View, Joe10)!.Accounts.Single(account => account.AccountId == accountId).Holdings;
+        var before = Holdings();
+        var allocation = new OpenAllocationDto { AllocationId = Guid.NewGuid(), PortfolioId = Joe10, AccountId = accountId, AssetId = msft, SettlementAssetId = dollar, Currency = "USD", Side = OrderSide.Buy, Quantity = 10m };
+
+        factory.Ledger.Publish(tenantId, new LedgerSyncChanges { OpenAllocation = new() { Rows = [allocation] } });
+        for (var tries = 0; tries < 100 && Holdings().Single(holding => holding.Symbol == "MSFT").Status is null; tries++)
+        {
+            await Task.Delay(50, cancellationToken);
+        }
+
+        var (microsoft, cash) = (Holdings().Single(holding => holding.Symbol == "MSFT"), Holdings().Single(holding => holding.IsCash));
+        var (wasMicrosoft, wasCash) = (before.Single(holding => holding.Symbol == "MSFT"), before.Single(holding => holding.IsCash));
+        Assert.Equal((wasMicrosoft.Quantity + 10m, wasMicrosoft.MarketValue + 5_100m, HoldingStatus.OutOfBalance), (microsoft.Quantity, microsoft.MarketValue, microsoft.Status));
+        Assert.Equal(wasCash.MarketValue - 5_100m, cash.MarketValue);   // a balanced pair: the account's value doesn't move
+
+        factory.Ledger.Publish(tenantId, new LedgerSyncChanges { OpenAllocation = new() { Deleted = [allocation] } });
+        for (var tries = 0; tries < 100 && Holdings().Single(holding => holding.Symbol == "MSFT").Status is not null; tries++)
+        {
+            await Task.Delay(50, cancellationToken);
+        }
+
+        Assert.Equal(wasMicrosoft.Quantity, Holdings().Single(holding => holding.Symbol == "MSFT").Quantity);
+    }
 }

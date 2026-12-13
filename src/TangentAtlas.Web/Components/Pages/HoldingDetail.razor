@@ -1,0 +1,421 @@
+﻿@page "/portfolios/{PortfolioId:guid}/holdings/{Symbol}"
+@attribute [Authorize]
+@layout TangentAtlas.Web.Components.Layout.AppLayout
+@inherits LedgerPage
+@using AtlasLedger.Model
+@inject MarketReturns Returns
+@* One holding in one portfolio (founder, December 11): opened from the holding's ⋯ menu or by double-clicking it.  First
+   row, what it is and its alerts (the centre of the page); second, its part of the portfolio and its position in each
+   account, now and to come; then its fundamentals; then its trades. *@
+<PageTitle>@Symbol · @(Portfolio?.Name ?? "Portfolio") · Tangent Atlas</PageTitle>
+<SectionContent SectionName="app-title"><Breadcrumb Trail="Trail" Current="@Symbol" /></SectionContent>
+
+<div class="ta-dashboard-main">
+    @if (LedgerProblem is not null)
+    {
+        <div class="ta-status" role="status"><span class="ta-chip ta-chip-warning">Ledger</span><span>@LedgerProblem</span></div>
+    }
+
+    @if (Portfolio is not { } portfolio || Line is not { } line)
+    {
+        if (LedgerProblem is null)
+        {
+            <section class="ta-card">
+                <h1 class="ta-card-title">Not in this portfolio</h1>
+                <p class="ta-card-sub">@Symbol isn't one of this portfolio's holdings.</p>
+            </section>
+        }
+    }
+    else
+    {
+        <div class="ta-holding-page">
+            <section class="ta-card ta-holding-security" aria-labelledby="holding-heading">
+                <div class="ta-holding-head">
+                    <Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" />
+                    <div class="ta-holding-names">
+                        <h1 id="holding-heading" class="ta-card-title">@line.Name</h1>
+                        <p class="ta-card-sub">@line.Symbol · @Currencies.Name(line.Currency) · @KindText(line.Class)</p>
+                    </div>
+                    @if (!line.IsCash)
+                    {
+                        @if (line.IsRestricted)
+                        {
+                            <button type="button" class="ta-btn ta-btn-small ta-btn-outline" disabled="@(saving || !line.CanAllow || !RendererInfo.IsInteractive)" title="@(line.CanAllow ? null : $"Restricted by {line.Restriction?.SetBy}: only it can unrestrict it")" @onclick="() => SetRestrictedAsync(line, false)"><Icon Name="allow" />Unrestrict</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="ta-btn ta-btn-small ta-btn-outline" disabled="@(saving || !RendererInfo.IsInteractive)" @onclick="() => SetRestrictedAsync(line, true)"><Icon Name="restrict" />Restrict</button>
+                        }
+                    }
+                </div>
+                @if (saveProblem is not null)
+                {
+                    <p class="ta-caption ta-problem" role="alert">@saveProblem</p>
+                }
+                <div class="ta-holding-price">
+                    <span class="ta-card-figure">@(line.Price is { } price ? Currencies.Format(price, line.Currency, 2) : "—")</span>
+                    @if (!line.IsCash && Lease?.LatestPriceOf(PortfolioId, line.Symbol, line.Currency) is { } latest)
+                    {
+                        <span class="ta-card-sub">As of @AsOfText(latest.AsOf)</span>
+                    }
+                </div>
+                @if (!line.IsCash)
+                {
+                    <ValueChart Points="Closes" Empty="@(historyProblem ?? "Loading its history…")" />
+                }
+            </section>
+
+            <section class="ta-card ta-holding-alerts" aria-labelledby="holding-alerts-heading">
+                <h2 id="holding-alerts-heading" class="ta-holding-alerts-title">Alerts</h2>
+                @* Empty when there are none (founder, December 11): no sentence saying so. *@
+                @if (Alerts.Count > 0 || line.FailedTrades is { Count: > 0 } || line.IsRestricted)
+                {
+                    <ul class="ta-holding-alert-list">
+                        @if (line.FailedTrades is { Count: > 0 } failedTrades)
+                        {
+                            <li class="ta-holding-alert ta-holding-alert-error">
+                                <SeverityIcon Severity="AlertSeverity.Error" />
+                                <span class="ta-holding-alert-text">@(failedTrades.Count == 1 ? "A trade didn't fill." : $"{failedTrades.Count} trades didn't fill.")</span>
+                                <button type="button" class="ta-btn ta-btn-small ta-btn-outline" disabled="@(saving || !RendererInfo.IsInteractive)" @onclick="() => ClearAsync(failedTrades)">Clear</button>
+                            </li>
+                        }
+                        @foreach (var alert in Alerts)
+                        {
+                            <li @key="alert.AlertId" class="ta-holding-alert">
+                                <SeverityIcon Severity="alert.Severity" />
+                                <span class="ta-holding-alert-text">@alert.Message</span>
+                            </li>
+                        }
+                        @if (line.IsRestricted)
+                        {
+                            <li class="ta-holding-alert">
+                                <HoldingStatusIcon Status="HoldingStatus.Restricted" />
+                                <span class="ta-holding-alert-text">Restricted@(line.Restriction is { IsInherited: true, SetBy: var setBy } ? $" by {setBy}" : string.Empty): never bought, sold where held.</span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            <section class="ta-card" aria-labelledby="holding-part-heading">
+                <h2 id="holding-part-heading" class="ta-card-title">In @portfolio.Name</h2>
+                <div class="ta-holding-part">
+                    @{ var weight = Math.Clamp(line.Weight ?? 0m, 0m, 1m); var circumference = 2 * Math.PI * 52; var filled = (double)weight * circumference; }
+                    <svg class="ta-holding-ring" width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="@RingLabel(line)">
+                        <circle cx="66" cy="66" r="52" class="ta-holding-ring-rest"></circle>
+                        <circle cx="66" cy="66" r="52" class="ta-holding-ring-part" stroke-dasharray="@($"{F(filled)} {F(circumference)}")" transform="rotate(-90 66 66)"></circle>
+                        @if (line.Target is { } target)
+                        {
+                            <line x1="66" y1="4" x2="66" y2="24" class="ta-holding-ring-target" transform="@($"rotate({F((double)Math.Clamp(target, 0m, 1m) * 360)} 66 66)")"></line>
+                        }
+                        <text x="66" y="72" text-anchor="middle" class="ta-holding-ring-figure">@((line.Weight ?? 0m).ToString("P1", English))</text>
+                    </svg>
+                    <dl class="ta-holding-facts">
+                        <dt>Shares</dt><dd>@Shares(line.Quantity)</dd>
+                        <dt>Value</dt><dd title="@(line.Value is { } exact ? Currencies.Format(exact, portfolio.Currency, 2) : null)">@Currencies.Abbreviate(line.Value, portfolio.Currency)</dd>
+                        <dt>Current</dt><dd>@((line.Weight ?? 0m).ToString("P1", English))</dd>
+                        <dt>Target</dt><dd>@(line.IsRestricted ? 0m.ToString("P1", English) : line.Target is { } aim ? aim.ToString("P1", English) : "—")</dd>
+                        <dt>Status</dt><dd>@StatusText(line)</dd>
+                    </dl>
+                </div>
+            </section>
+
+            <section class="ta-card ta-holding-position" aria-labelledby="holding-position-heading">
+                <h2 id="holding-position-heading" class="ta-card-title">Position, now and to come</h2>
+                <table class="ta-paper-holdings ta-holding-table">
+                    <thead>
+                        <tr><th scope="col">Account</th><th scope="col">Now</th><th scope="col">To come</th><th scope="col">After</th><th scope="col">Value</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var share in line.Accounts ?? [])
+                        {
+                            <tr @key="share.AccountId">
+                                <th scope="row"><a href="@($"accounts/{share.AccountId}")">@AccountName(line, share.AccountId)</a></th>
+                                <td>@Shares(share.Quantity - share.Pending)</td>
+                                <td>@(share.Pending == 0m ? "—" : share.Pending.ToString("+#,##0.####;-#,##0.####", English))</td>
+                                <td>@Shares(share.Quantity)</td>
+                                <td title="@(share.Value is { } exactValue ? Currencies.Format(exactValue, portfolio.Currency, 0) : null)">@Currencies.Abbreviate(share.Value, portfolio.Currency)</td>
+                            </tr>
+                        }
+                    </tbody>
+                    @if (line.Accounts is { Count: > 1 } several)
+                    {
+                        <tfoot>
+                            <tr>
+                                <th scope="row">@portfolio.Name</th>
+                                <td>@Shares(several.Sum(share => share.Quantity - share.Pending))</td>
+                                <td>@(several.Sum(share => share.Pending) is var pending && pending != 0m ? pending.ToString("+#,##0.####;-#,##0.####", English) : "—")</td>
+                                <td>@Shares(line.Quantity)</td>
+                                <td title="@(line.Value is { } total ? Currencies.Format(total, portfolio.Currency, 0) : null)">@Currencies.Abbreviate(line.Value, portfolio.Currency)</td>
+                            </tr>
+                        </tfoot>
+                    }
+                </table>
+            </section>
+
+            <section class="ta-card ta-holding-wide" aria-labelledby="holding-fundamentals-heading">
+                <h2 id="holding-fundamentals-heading" class="ta-card-title">Fundamentals</h2>
+                <dl class="ta-holding-facts ta-holding-fundamentals">
+                    @foreach (var (name, figure, whole) in FundamentalsOf(fundamentals))
+                    {
+                        <dt>@name</dt><dd title="@whole">@figure</dd>
+                    }
+                </dl>
+            </section>
+
+            <section class="ta-card ta-holding-wide" aria-labelledby="holding-trades-heading">
+                <h2 id="holding-trades-heading" class="ta-card-title">Transactions</h2>
+                @if (Holding?.Trades is not { Count: > 0 } trades)
+                {
+                    <p class="ta-holding-empty">No trades waiting.</p>
+                }
+                else
+                {
+                    <table class="ta-paper-holdings ta-holding-table">
+                        <thead>
+                            <tr><th scope="col">Day</th><th scope="col">Trade</th><th scope="col">Account</th><th scope="col">Shares</th><th scope="col">Price</th><th scope="col">Status</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var trade in trades.OrderByDescending(trade => trade.TradingDay ?? DateOnly.MaxValue))
+                            {
+                                <tr>
+                                    <td>@(trade.TradingDay is { } day ? day.ToString("MMM d", English) : "Next run")</td>
+                                    <td>@(trade.Side == OrderSide.Buy ? "Buy" : "Sell")</td>
+                                    <td>@AccountName(line, trade.AccountId)</td>
+                                    <td>@Shares(trade.Quantity)@(trade.Filled > 0m ? $" ({Shares(trade.Filled)} filled)" : string.Empty)</td>
+                                    <td>@(trade.Price is { } at ? Currencies.Format(at, portfolio.TradingCurrency, 2) : "—")</td>
+                                    <td>@TradeStatusText(trade.Status)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+
+    private bool saving;
+    private string? saveProblem;
+    private string? historyFor;
+    private string? historyProblem;
+    private IReadOnlyList<(DateOnly Date, decimal Value)> closes = [];
+    private SecurityFundamentalsAnswer? fundamentals;
+    private string? fundamentalsFor;
+
+    /// <summary>The portfolio it is in.</summary>
+    [Parameter] public Guid PortfolioId { get; set; }
+
+    /// <summary>Its ticker, or its currency's code for cash.</summary>
+    [Parameter] public string Symbol { get; set; } = string.Empty;
+
+    /// <summary>Its security's currency, when the portfolio holds it in more than one.</summary>
+    [SupplyParameterFromQuery] public string? Currency { get; set; }
+
+    private PortfolioView? Portfolio => LedgerProjection.FindPortfolio(Ledger, PortfolioId);
+
+    private IReadOnlyList<Crumb> Trail => Portfolio is { } portfolio
+        ? [.. LedgerProjection.TrailTo(Ledger, PortfolioId), new Crumb(portfolio.Name, $"portfolios/{PortfolioId}")]
+        : [];
+
+    /// <summary>Its line, as the portfolio's own page shows it: the same figures and target.</summary>
+    private WorkspaceLine? Line => Portfolio is { } portfolio
+        ? Workspace.Groups(portfolio, [], new HashSet<string>(StringComparer.Ordinal))
+            .SelectMany(group => group.Lines)
+            .Where(line => string.Equals(line.Symbol, Symbol, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(line => Currency is null || string.Equals(line.Currency, Currency, StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault()
+        : null;
+
+    /// <summary>Its holding in the portfolio, for its trades.</summary>
+    private HoldingView? Holding => Portfolio is { } portfolio && Line is { } line
+        ? portfolio.Holdings.FirstOrDefault(holding => Workspace.KeyOf(holding) == line.Key)
+        : null;
+
+    /// <summary>The household's alerts about this security.</summary>
+    private IReadOnlyList<AlertView> Alerts => Ledger is { } view
+        ? [.. view.AllAlerts.Where(alert => alert.Href is null && string.Equals(alert.Subject, Symbol, StringComparison.OrdinalIgnoreCase)).OrderBy(alert => alert.Rank)]
+        : [];
+
+    private IReadOnlyList<(DateOnly Date, decimal Value)> Closes => closes;
+
+    /// <summary>Its fundamentals, from the ledger (the vendor's, held a day there): dashes until they come, or without them.</summary>
+    protected override async Task OnParametersSetAsync()
+    {
+        await base.OnParametersSetAsync();
+        if (Lease is not { } lease || Ledger?.TenantIds is not { Count: > 0 } tenants || fundamentalsFor == Symbol)
+        {
+            return;
+        }
+
+        fundamentalsFor = Symbol;
+        fundamentals = null;
+        if (Line is not { IsCash: false })
+        {
+            return;
+        }
+
+        try
+        {
+            fundamentals = await lease.GetFundamentalsAsync(tenants[0], Symbol, CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is LedgerUnavailableException or HttpRequestException or TaskCanceledException)
+        {
+            fundamentals = null;   // the card keeps its dashes
+        }
+    }
+
+    /// <summary>
+    /// The card's figures, in its order: the vendor's reported figures only (no estimates); amounts compact with the exact on
+    /// hover.
+    /// </summary>
+    private static IEnumerable<(string Name, string Value, string? Exact)> FundamentalsOf(SecurityFundamentalsAnswer? found)
+    {
+        var currency = found?.Currency ?? Currencies.Dollar;
+        yield return ("Sector", found?.Sector ?? "—", null);
+        yield return ("Industry", found?.Industry ?? "—", null);
+        yield return ("Head office", found?.HeadOffice ?? "—", null);
+        yield return ("Market value", Currencies.Abbreviate(found?.MarketCapitalization, currency), found?.MarketCapitalization is { } value ? Currencies.Format(value, currency) : null);
+        yield return ("Shares outstanding", found?.SharesOutstanding is { } shares ? Currencies.Compact(shares) : "—", found?.SharesOutstanding?.ToString("N0", English));
+        yield return ("P/E", found?.PriceEarningsRatio?.ToString("0.0", English) ?? "—", null);
+        yield return ("Dividend yield", found?.DividendYield?.ToString("P2", English) ?? "—", null);
+        yield return ("52-week range", found is { FiftyTwoWeekLow: { } low, FiftyTwoWeekHigh: { } high } ? $"{Currencies.Format(low, currency, 2)} – {Currencies.Format(high, currency, 2)}" : "—", null);
+        yield return ("Next earnings", found?.NextEarnings?.ToString("MMMM d, yyyy", English) ?? "—", null);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Line is not { IsCash: false } line || Lease is not { } lease || Ledger?.TenantIds is not { Count: > 0 } tenants || historyFor == line.Symbol)
+        {
+            return;
+        }
+
+        historyFor = line.Symbol;
+        try
+        {
+            var data = await Returns.GetAsync((names, token) => lease.GetMarketHistoryAsync(tenants[0], names, token), [line.Symbol], CancellationToken.None);
+            if (data.Tickers.TryGetValue(NewPortfolios.Normalize(line.Symbol), out var returns) && returns.Closes is { } prices)
+            {
+                // Closes as they would have been at today's share count: each before a split divided by it (NVDA's 10-for-1
+                // in June 2024), so a split isn't a fall.
+                var from = DateOnly.FromDayNumber(returns.Days[^1]).AddYears(-MarketReturns.Years).DayNumber;
+                var adjusted = new List<(DateOnly Date, decimal Value)>();
+                var factor = 1d;
+                for (var index = returns.Days.Length - 1; index >= 0 && returns.Days[index] >= from; index--)
+                {
+                    if (prices[index] > 0)
+                    {
+                        adjusted.Add((DateOnly.FromDayNumber(returns.Days[index]), (decimal)(prices[index] / factor)));
+                    }
+
+                    factor *= returns.Splits is { } splits && splits[index] > 0 ? splits[index] : 1d;
+                }
+
+                adjusted.Reverse();
+                closes = adjusted;
+            }
+
+            historyProblem = closes.Count < 2 ? "No market history for it yet." : null;
+        }
+        catch (Exception exception) when (exception is LedgerUnavailableException or HttpRequestException or TaskCanceledException)
+        {
+            historyProblem = exception.Message;
+        }
+
+        StateHasChanged();
+    }
+
+    private static string F(double value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Shares: the compact form from 1,000 on (founder, December 11), a fraction kept below it.</summary>
+    /// <summary>When the ledger's price is from, in New York: "December 11, 4:00 pm".</summary>
+    private static string AsOfText(DateTimeOffset asOf)
+    {
+        var local = TimeZoneInfo.ConvertTime(asOf, NewYork);
+        return local.ToString("MMMM d, h:mm ", English) + (local.Hour < 12 ? "am" : "pm");
+    }
+
+    private static string Shares(decimal quantity) => Math.Abs(quantity) >= 1_000m ? Currencies.Compact(quantity) : quantity.ToString("#,##0.####", English);
+
+    private static string KindText(AssetClass kind) => kind switch
+    {
+        AssetClass.Stocks => "Stock",
+        AssetClass.Cash => "Cash",
+        var other => other.ToString(),
+    };
+
+    private static string RingLabel(WorkspaceLine line) =>
+        $"{line.Symbol} is {(line.Weight ?? 0m).ToString("P1", English)} of the portfolio" + (line.Target is { } target ? $"; its target is {(line.IsRestricted ? 0m : target).ToString("P1", English)}." : ".");
+
+    private static string StatusText(WorkspaceLine line) => line.Status switch
+    {
+        HoldingStatus.Error => "A trade didn't fill",
+        HoldingStatus.Warning => "Needs a look",
+        HoldingStatus.Executing => "At the broker",
+        HoldingStatus.OutOfBalance => "Trades at the next run",
+        _ when line.IsRestricted => "Restricted",
+        _ => "No trades waiting",
+    };
+
+    private static string TradeStatusText(TradeAllocationStatus? status) => status switch
+    {
+        TradeAllocationStatus.Open => "Decided",
+        TradeAllocationStatus.Executing => "At the broker",
+        TradeAllocationStatus.Failed => "Didn't fill",
+        _ => "Planned",
+    };
+
+    /// <summary>An account as the page names it: its name and number ("Brokerage ••0010").</summary>
+    private string AccountName(WorkspaceLine line, Guid accountId) =>
+        (Portfolio is { } portfolio ? LedgerProjection.AllAccounts(portfolio) : LedgerAccounts).FirstOrDefault(account => account.AccountId == accountId) is { } account
+            ? account.Name + (account.Number is { } number ? $" {number}" : string.Empty)
+            : line.Accounts?.FirstOrDefault(share => share.AccountId == accountId)?.AccountName ?? "Account";
+
+    private async Task SetRestrictedAsync(WorkspaceLine line, bool restricted)
+    {
+        if (Lease is null || saving)
+        {
+            return;
+        }
+
+        saving = true;
+        saveProblem = null;
+        try
+        {
+            await Lease.SetRestrictedAsync(PortfolioId, SymbolScheme.Ticker, line.Symbol, restricted, CancellationToken.None);
+        }
+        catch (LedgerWriteException exception)
+        {
+            saveProblem = exception.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task ClearAsync(IReadOnlyList<Guid> tradeAllocationIds)
+    {
+        if (Lease is null || saving)
+        {
+            return;
+        }
+
+        saving = true;
+        saveProblem = null;
+        try
+        {
+            await Lease.ClearFailedTradesAsync(PortfolioId, tradeAllocationIds, CancellationToken.None);
+        }
+        catch (LedgerWriteException exception)
+        {
+            saveProblem = exception.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

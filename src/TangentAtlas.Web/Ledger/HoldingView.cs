@@ -19,10 +19,12 @@ namespace TangentAtlas.Web.Ledger;
 /// the Account column and grouping); none on an account's own page.</param>
 /// <param name="Status">Its status symbol: what its stored trades are doing (state-machine design §15); none when nothing is.</param>
 /// <param name="FailedTrades">The stored trades in it that didn't fill, waiting to be cleared.</param>
+/// <param name="Pending">Of <paramref name="Quantity"/>, what decided trades will still buy (positive) or sell (negative).</param>
+/// <param name="Trades">Its trades not yet filled: stored (open, at the broker, failed) and planned for the next run.</param>
 /// <remarks>Quantity and MarketValue are what is held plus what the day's decided trades will still buy or sell, both legs
 /// (founder, December 9): a purchase adds to the stock's line and takes its cost from the cash line, so the lines still add up
 /// to the account's value.  Before the day's run they are what is held.</remarks>
-public sealed record HoldingView(string Name, string Symbol, string? FullName, decimal Quantity, decimal? Price, decimal? MarketValue, decimal? Weight, decimal? TargetWeight, bool IsCash, string SecurityCurrency = Currencies.Dollar, decimal? Rate = 1m, AssetClass? Kind = null, IReadOnlyList<HoldingShare>? Accounts = null, HoldingStatus? Status = null, IReadOnlyList<Guid>? FailedTrades = null)
+public sealed record HoldingView(string Name, string Symbol, string? FullName, decimal Quantity, decimal? Price, decimal? MarketValue, decimal? Weight, decimal? TargetWeight, bool IsCash, string SecurityCurrency = Currencies.Dollar, decimal? Rate = 1m, AssetClass? Kind = null, IReadOnlyList<HoldingShare>? Accounts = null, HoldingStatus? Status = null, IReadOnlyList<Guid>? FailedTrades = null, decimal Pending = 0m, IReadOnlyList<TradeView>? Trades = null)
 {
     /// <summary>Gets its asset class: the dashboard's bar and the portfolio page's tiles group by it.</summary>
     public AssetClass Class => this.Kind ?? (this.IsCash ? AssetClass.Cash : AssetClass.Stocks);

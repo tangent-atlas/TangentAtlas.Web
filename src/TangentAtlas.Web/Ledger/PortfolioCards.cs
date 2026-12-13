@@ -200,7 +200,7 @@ public static class PortfolioCards
             new CardFigure("Volatility", Percent(TrailingVolatility(days))),
             new CardFigure("Sharpe ratio", performance?.SharpeRatio is { } sharpe ? sharpe.ToString("0.00", english) : "—"),
             new CardFigure("Worst drop", performance?.MaximumDrawdown is { } drop ? (drop == 0m ? "0%" : "−" + drop.ToString("P1", english)) : "—"),
-            new CardFigure($"{Currencies.Format(netFlows, currency)} grew to", Currencies.Abbreviate(marketValue, currency)),
+            new CardFigure($"{Currencies.Abbreviate(netFlows, currency)} grew to", Currencies.Abbreviate(marketValue, currency)),
         ];
     }
 

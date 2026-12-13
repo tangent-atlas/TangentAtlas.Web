@@ -1,11 +1,12 @@
-@page "/compliance"
+﻿@page "/compliance"
 @attribute [Authorize]
 @layout TangentAtlas.Web.Components.Layout.AppLayout
 @inherits LedgerPage
 @using AtlasLedger.Model
 @* Compliance, first pass (founder, November 28): everything the ledger's rules have raised, errors first, then warnings,
    then information.  Each is its plain sentence, the particulars under it, and what it's about (opening its page).  Each
-   goes away by itself when its rule is satisfied again. *@
+   goes away by itself when its rule is satisfied again.  With none, the page is empty, as a bank's alerts are (founder,
+   December 12: no copy that draws the eye and says nothing). *@
 <PageTitle>Compliance · Tangent Atlas</PageTitle>
 <SectionContent SectionName="app-title"><Breadcrumb Current="Compliance" /></SectionContent>
 
@@ -14,13 +15,6 @@
     @if (LedgerProblem is not null)
     {
         <div class="ta-status" role="status"><span class="ta-chip ta-chip-warning">Ledger</span><span>@LedgerProblem</span></div>
-    }
-
-    @if (alerts.Count == 0)
-    {
-        <section class="ta-card">
-            <p class="ta-compliance-clear">Nothing needs your attention.</p>
-        </section>
     }
 
     @foreach (var group in alerts.GroupBy(alert => alert.Severity))

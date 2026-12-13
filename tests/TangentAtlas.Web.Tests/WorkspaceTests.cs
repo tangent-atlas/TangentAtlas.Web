@@ -228,6 +228,17 @@ public class WorkspaceTests
         Assert.False(Workspace.IsOutOfBalance(Line(50m, 0.1m) with { Target = null }, 100_000m, 0.005m));
     }
 
+    [Fact]
+    public void APersonalIndexsTargetIsItsModelsRowExactlyNotScaledAgainByTheThermostat()
+    {
+        // Founder, December 11: the model holds the weights, and every kind works the same.  The ledger wrote NVDA's row as
+        // 10% of the whole portfolio with the thermostat's 50% already in it; the page shows 10%, not 5%.
+        var thermostat = new ThermostatView("PMD", 0.5m, 0.3m, new DateOnly(2026, 12, 10), null);
+        var model = new ModelView("Joe 10 at 15%", AtlasLedger.Model.ModelKind.ConstantWeightIndex, AtlasLedger.Model.CashRule.None, 0.15m, 10, [new ModelLineView("NVDA", "PMD", AssetClass.Stocks, 0.10m), new ModelLineView("MSFT", "PMD", AssetClass.Stocks, 0.07m)], false, Guid.NewGuid(), [thermostat]);
+        var lines = Workspace.Groups(Joe10() with { Model = model }, [], new HashSet<string>()).SelectMany(group => group.Lines).ToDictionary(line => line.Symbol);
+        Assert.Equal((0.10m, 0.07m), (lines["NVDA"].Target, lines["MSFT"].Target));   // MSFT not held yet: its row is its target
+    }
+
     private static HoldingView Cash(Guid accountId, string account, string symbol, string name, decimal amount, decimal? weight = null) =>
         new(symbol, symbol, name, amount, 1m, amount, weight, null, true, symbol, Accounts: [new HoldingShare(accountId, account, amount, amount)]);
 

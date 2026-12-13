@@ -1,4 +1,4 @@
-// <copyright file="Workspace.cs" company="Tangent Atlas">
+﻿// <copyright file="Workspace.cs" company="Tangent Atlas">
 //    Copyright © Tangent Atlas. All rights reserved.
 // </copyright>
 // <author>Donald Airey</author>
@@ -36,12 +36,15 @@ public static class Workspace
     /// <summary>
     /// Whether a line is off its target by a trade the next run would make: its target in whole shares (rounded down, as the
     /// ledger's are) differs from what it holds, by at least the band's share of its currency's pool.  Cash, lines without a
-    /// target or a unit value, and restricted lines (the ledger sells those on its own rule) are never out of balance here.
+    /// target, and restricted lines (the ledger sells those on its own rule) are never out of balance here.  A company being
+    /// added is measured the same way, against none held (founder, December 13: it shows the sign too); with no price on the
+    /// page yet, it is out of balance whenever it has a weight, which is a purchase.  Cash is the trades' other side: see
+    /// <see cref="WithCashInSync"/>.
     /// </summary>
     public static bool IsOutOfBalance(WorkspaceLine line, decimal pool, decimal band)
     {
         ArgumentNullException.ThrowIfNull(line);
-        if (line.IsCash || line.IsAdded || line.IsRestricted || line.Target is not { } target || pool <= 0m)
+        if (line.IsCash || line.IsRestricted || line.Target is not { } target || pool <= 0m)
         {
             return false;
         }
@@ -49,11 +52,46 @@ public static class Workspace
         var unit = line.Quantity != 0m && line.Value is { } value ? value / line.Quantity : line.Price;
         if (unit is not > 0m)
         {
-            return false;
+            return line.IsAdded && line.Quantity == 0m && target > 0m;
         }
 
         var gap = Math.Floor(target * pool / unit.Value) - line.Quantity;
         return gap != 0m && Math.Abs(gap * unit.Value) >= band * pool;
+    }
+
+    /// <summary>
+    /// The band the next run trades at, as the ledger's: none while a rebalance is due (the ledger sets the model's rebalance day
+    /// to the next close whenever it rewrites its weights, and that day it trades every holding to its weight), else the
+    /// model's.
+    /// </summary>
+    /// <param name="model">The model; none has no band.</param>
+    /// <param name="now">Now.</param>
+    /// <returns>The band, a fraction of the pool.</returns>
+    public static decimal BandOf(ModelView? model, DateTimeOffset now)
+    {
+        if (model is null)
+        {
+            return 0m;
+        }
+
+        var newYork = TimeZoneInfo.ConvertTime(now, LedgerPageTime.NewYork);
+        var today = DateOnly.FromDateTime(newYork.DateTime);
+        var due = model.RebalanceDay is { } day && (day > today || (day == today && newYork.TimeOfDay < new TimeSpan(16, 0, 0)));
+        return due ? 0m : model.Band;
+    }
+
+    /// <summary>
+    /// Cash out of sync whenever the run trades in its currency (founder, December 13: turning the volatility target, the cash
+    /// shows the sign): every purchase is paid from it and every sale paid into it, so it is out of sync exactly when a line in
+    /// its currency is.  A cash line's own error, warning or trade status stands.
+    /// </summary>
+    /// <param name="lines">Every line on the page, cash and the rest.</param>
+    /// <returns>The lines, each cash line's status set from the others.</returns>
+    public static IReadOnlyList<WorkspaceLine> WithCashInSync(IReadOnlyList<WorkspaceLine> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        var trading = lines.Where(line => !line.IsCash && line.Status == HoldingStatus.OutOfBalance).Select(line => line.Currency).ToHashSet(StringComparer.Ordinal);
+        return [.. lines.Select(line => SyncedCash(line, trading))];
     }
 
     /// <summary>The key of a security on the page: its symbol and its currency (PMD|SPY and USD|SPY are two).</summary>
@@ -83,8 +121,9 @@ public static class Workspace
         ArgumentNullException.ThrowIfNull(removed);
         var restrictions = (portfolio.Restrictions ?? []).ToDictionary(restriction => RestrictionKeyOf(restriction.Scheme, restriction.Code), StringComparer.Ordinal);
 
-        // With a risk setting the weights are relative: a line's target is its weight times the share its thermostat invests.
-        var targets = (portfolio.Model?.Lines ?? []).Where(line => line.Class != AssetClass.Cash).ToDictionary(line => KeyOf(line.Symbol, line.SecurityCurrency), line => line.Fraction is { } fraction ? fraction * (portfolio.Model!.ShareIn(line.SecurityCurrency) ?? 0m) : (decimal?)null);
+        // A line's target is the model's weight, exactly: a share of the whole portfolio for every kind of model (founder,
+        // December 11; the ledger writes a personal index's rows that way, the thermostat's share in them).
+        var targets = (portfolio.Model?.Lines ?? []).Where(line => line.Class != AssetClass.Cash).ToDictionary(line => KeyOf(line.Symbol, line.SecurityCurrency), line => line.Fraction);
         bool Unweighted(string key) => targets.TryGetValue(key, out var fraction) && fraction is null;
 
         // Cash is named as the asset it is ("Play Money Dollar"; founder, December 8), not by its account: the Account column
@@ -163,8 +202,8 @@ public static class Workspace
         // design §4): its target in whole shares (rounded down) differs from what it holds by a trade worth making, at least
         // the model's band of its currency's pool.  The ledger decides; this is what the page can see of it.
         var pools = held.Where(line => line.Value is not null).GroupBy(line => line.Currency, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Sum(line => line.Value!.Value), StringComparer.Ordinal);
-        var band = portfolio.Model?.Band ?? 0m;
-        held = [.. held.Select(line => line.Status is null && IsOutOfBalance(line, pools.GetValueOrDefault(line.Currency), band) ? line with { Status = HoldingStatus.OutOfBalance } : line)];
+        var band = BandOf(portfolio.Model, DateTimeOffset.UtcNow);
+        held = [.. WithCashInSync([.. held.Select(line => line.Status is null && IsOutOfBalance(line, pools.GetValueOrDefault(line.Currency), band) ? line with { Status = HoldingStatus.OutOfBalance } : line)])];
 
         var lines = held.Where(line => !removed.Contains(line.Key)).ToArray();
         var gross = lines.Any(line => line.Value is null) ? (decimal?)null : lines.Sum(line => Math.Abs(line.Value!.Value));
@@ -216,6 +255,16 @@ public static class Workspace
             _ => Order(lines, line => line.Value ?? decimal.MinValue, descending, Comparer<decimal>.Default),
         };
         return ordered.ThenBy(line => line.Symbol, StringComparer.Ordinal).ThenBy(line => line.Name, StringComparer.Ordinal);
+    }
+
+    private static WorkspaceLine SyncedCash(WorkspaceLine line, HashSet<string> trading)
+    {
+        if (!line.IsCash || line.Status is not (null or HoldingStatus.OutOfBalance))
+        {
+            return line;
+        }
+
+        return line with { Status = trading.Contains(line.Currency) ? HoldingStatus.OutOfBalance : null };
     }
 
     private static IOrderedEnumerable<WorkspaceLine> Order<TKey>(IEnumerable<WorkspaceLine> lines, Func<WorkspaceLine, TKey> key, bool descending, IComparer<TKey> comparer) =>

@@ -69,7 +69,7 @@ public static class FiveYearHistory
             new CardFigure("Volatility", Percent(figures?.Volatility)),
             new CardFigure("Sharpe ratio", figures?.SharpeRatio is { } sharpe ? sharpe.ToString("0.00", English) : "—"),
             new CardFigure("Worst drop", figures?.MaximumDrawdown is { } drop ? (drop == 0m ? "0%" : "−" + drop.ToString("P1", English)) : "—"),
-            new CardFigure($"{Currencies.Format(StartingValue, Currencies.Dollar)} grew to", result?.Problem is null && result?.EndingValue is { } ending ? Currencies.Abbreviate(ending, Currencies.Dollar) : "—"),
+            new CardFigure($"{Currencies.Abbreviate(StartingValue, Currencies.Dollar)} grew to", result?.Problem is null && result?.EndingValue is { } ending ? Currencies.Abbreviate(ending, Currencies.Dollar) : "—"),
         ];
     }
 }

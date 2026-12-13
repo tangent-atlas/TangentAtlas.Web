@@ -16,6 +16,12 @@ public enum HoldingStatus
     /// <summary>Its trade is at the broker.</summary>
     Executing,
 
+    /// <summary>
+    /// On the portfolio's restricted list (founder, December 11): shown in the same place as the others, outranking a trade's
+    /// status but not a warning or an error.  Only drawn: the ledger's statuses never set it.
+    /// </summary>
+    Restricted,
+
     /// <summary>Something to look at.</summary>
     Warning,
 

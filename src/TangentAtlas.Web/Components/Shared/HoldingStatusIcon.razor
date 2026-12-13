@@ -1,7 +1,8 @@
 @using TangentAtlas.Web.Ledger
 @* A holding's status at a glance (founder, December 9): the alerts' own symbols for an error (a red disc with a white ×) and a
-   warning (a yellow triangle with a dark !); a trade at the broker a blue disc with a white arrow; out of balance a grey disc
-   with two opposed arrows.  Shapes from Lucide (circle-x, triangle-alert, circle-arrow-right, arrow-left-right; ISC
+   warning (a yellow triangle with a dark !); a trade at the broker a blue disc with a white arrow; out of sync a grey disc
+   with the sync symbol, still; restricted the "do not" sign in charcoal (founder, December 11: in the tile's upper left, like
+   the others, the tile still faded).  Shapes from Lucide (circle-x, triangle-alert, circle-arrow-right, refresh-cw; ISC
    licence). *@
 <svg class="@($"ta-severity ta-holding-status ta-holding-status-{Kind} {Class}")" viewBox="0 0 24 24" role="img" aria-label="@Label" focusable="false">
     <title>@Label</title>
@@ -22,12 +23,21 @@
             <path class="ta-severity-mark" d="m12 16 4-4-4-4" />
             <path class="ta-severity-mark" d="M8 12h8" />
             break;
+        case HoldingStatus.Restricted:
+            @* Charcoal lines, no disc: red is the site's errors, and a restriction is the person's own rule. *@
+            <circle class="ta-severity-mark" cx="12" cy="12" r="9" />
+            <path class="ta-severity-mark" d="m5.6 5.6 12.8 12.8" />
+            break;
         default:
-            <circle class="ta-severity-shape" cx="12" cy="12" r="10" />
-            <path class="ta-severity-mark" d="m10 6-3 3 3 3" />
-            <path class="ta-severity-mark" d="M7 9h10" />
-            <path class="ta-severity-mark" d="m14 18 3-3-3-3" />
-            <path class="ta-severity-mark" d="M17 15H7" />
+            @* Out of sync (founder, December 11): the familiar sync symbol, two arcs with arrowheads, drawn in grey lines with
+               no disc (a neutral state, not an alert), and still (no spinning: a moving symbol would say "working now", which is
+               Executing's). *@
+            <g class="ta-holding-status-sync" transform="translate(12 12) scale(0.84) translate(-12 -12)">
+                <path class="ta-severity-mark" d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+                <path class="ta-severity-mark" d="M21 3v5h-5" />
+                <path class="ta-severity-mark" d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+                <path class="ta-severity-mark" d="M8 16H3v5" />
+            </g>
             break;
     }
 </svg>
@@ -43,7 +53,8 @@
         HoldingStatus.Error => "Error: a trade didn't fill",
         HoldingStatus.Warning => "Warning",
         HoldingStatus.Executing => "Executing: its trade is at the broker",
-        _ => "Out of balance",
+        HoldingStatus.Restricted => "Restricted: on this portfolio's restricted list",
+        _ => "Out of sync: trades at the next run",
     };
 
     private string Label => LabelOf(this.Status);
@@ -53,6 +64,7 @@
         HoldingStatus.Error => "error",
         HoldingStatus.Warning => "warning",
         HoldingStatus.Executing => "executing",
+        HoldingStatus.Restricted => "restricted",
         _ => "out-of-balance",
     };
 }

@@ -1,4 +1,4 @@
-// <copyright file="MarketReturns.cs" company="Tangent Atlas">
+﻿// <copyright file="MarketReturns.cs" company="Tangent Atlas">
 //    Copyright © Tangent Atlas. All rights reserved.
 // </copyright>
 // <author>Donald Airey</author>
@@ -24,7 +24,6 @@ public sealed class MarketReturns(TimeProvider clock)
 
     private readonly ConcurrentDictionary<string, (DateTimeOffset At, TickerReturns Returns)> tickers = new(StringComparer.OrdinalIgnoreCase);
 
-    private readonly ConcurrentDictionary<string, MarketCloseAnswer> lastCloses = new(StringComparer.OrdinalIgnoreCase);
     private (DateTimeOffset At, DateOnly From, DateOnly Through, double[][] Rates)? period;
 
     /// <summary>Gets how many times the ledger has been asked (for tests).</summary>
@@ -52,15 +51,6 @@ public sealed class MarketReturns(TimeProvider clock)
     }
 
     /// <summary>
-    /// A ticker's last close in the market history loaded so far (EODHD's, last night's): its last price until there is a
-    /// live feed (founder, December 2).  Null when its history hasn't been loaded.
-    /// </summary>
-    /// <param name="ticker">The ticker.</param>
-    /// <returns>Its last close and its day, or null.</returns>
-    public MarketCloseAnswer? LastClose(string ticker) =>
-        this.lastCloses.TryGetValue(NewPortfolios.Normalize(ticker), out var close) ? close : null;
-
-    /// <summary>
     /// The preview data for some tickers: from the cache, and from the ledger (as the person) for what isn't in it.
     /// </summary>
     /// <param name="fetch">Asks the ledger for the raw history of some tickers.</param>
@@ -85,10 +75,6 @@ public sealed class MarketReturns(TimeProvider clock)
                 foreach (var history in answer.Tickers)
                 {
                     this.tickers[history.Ticker] = (now, Digest(history));
-                    if (history.Closes.Count > 0)
-                    {
-                        this.lastCloses[history.Ticker] = history.Closes.MaxBy(close => close.Date)!;
-                    }
                 }
 
                 foreach (var (name, why) in answer.Missing)
