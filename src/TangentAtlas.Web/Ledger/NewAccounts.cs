@@ -119,7 +119,7 @@ public static class NewAccounts
     /// <summary>The writes for a plan with no problems.</summary>
     /// <param name="plan">The plan.</param>
     /// <param name="context">The tenant, as the person's Replica has it.</param>
-    /// <param name="now">The time (its balance's, and the trading day it is in the portfolio from).</param>
+    /// <param name="now">The time: the trading day it is in the portfolio from.</param>
     /// <param name="newKey">Makes a new key.</param>
     public static NewAccountWrite Build(NewAccountPlan plan, NewPortfolioContext context, DateTimeOffset now, Func<Guid> newKey)
     {
@@ -169,26 +169,8 @@ public static class NewAccounts
         rows.Add(NewPortfolios.InsertRow("Symbol", new SymbolDto { Scheme = SymbolScheme.Custodian, Code = number, NodeId = accountId }));
         rows.Add(NewPortfolios.InsertRow("Edge", new EdgeDto { ChildNodeId = accountId, ParentNodeId = plan.PortfolioId, Position = context.NextPosition.GetValueOrDefault(plan.PortfolioId), Since = today }));
 
-        // The starting balance, as the test household's are: a deposit for a brokerage account, a balance entered by hand
-        // otherwise (owed amounts negative).
-        TransactionMessage? balance = null;
-        if (plan.Amount > 0m)
-        {
-            var amount = IsOwed(plan.Kind) ? -plan.Amount : plan.Amount;
-            var movement = new CashMovementEvent
-            {
-                AccountId = accountId,
-                TradeDate = today,
-                Method = plan.Kind == NewAccountKind.Brokerage ? CashMethod.Ach : CashMethod.Other,
-                Items = [new ActivityItem(context.PlayMoneyId ?? CurrencyAssets.PlayMoneyId, amount, amount)],
-            };
-            balance = new TransactionMessage
-            {
-                TransactionId = newKey(),
-                Events = [EventMessages.From(movement, newKey(), EventSource.Simulator, $"play-money-opening-{accountId:N}", now, now)],
-            };
-        }
-
+        // The starting balance, as the person entered it: the ledger writes the deposit (what is owed, below zero).
+        var balance = plan.Amount > 0m ? new OpeningBalanceRequest(newKey(), plan.Amount) : null;
         return new NewAccountWrite(accountId, new LedgerScript(rows), balance);
     }
 

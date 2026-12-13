@@ -33,8 +33,7 @@ public class NewAccountPlanTests
         var edge = Row<EdgeDto>(operations, "Edge");
         Assert.Equal((Joe10, 3, new DateOnly(2026, 11, 24)), (edge.ParentNodeId, edge.Position, edge.Since));
 
-        var balance = Payload<CashMovementEvent>(Assert.Single(write.Balance!.Events));
-        Assert.Equal((CashMethod.Other, 25_000m, Dollar), (balance.Method, Assert.Single(balance.Items).Quantity, balance.Items[0].AssetId));
+        Assert.Equal(25_000m, write.Balance!.Amount);
     }
 
     [Fact]
@@ -48,19 +47,18 @@ public class NewAccountPlanTests
         Assert.Equal(["Node", "Asset", "Cash", "Symbol", "Institution"], operations.Take(5).Select(operation => operation.Table));
         Assert.Equal(CurrencyAssets.PlayMoneyId, Row<NodeDto>(operations, "Node").NodeId);
         Assert.Equal(CurrencyAssets.PlayMoneyId, Row<InstitutionDto>(operations, "Institution").SettlementAssetId);
-        Assert.Equal(CurrencyAssets.PlayMoneyId, Payload<CashMovementEvent>(write.Balance!.Events[0]).Items[0].AssetId);
         Assert.Single(operations, operation => operation.Table == "Cash");   // its cash, once
     }
 
     [Theory]
     [InlineData(NewAccountKind.CreditCard, AccountType.CreditCard)]
     [InlineData(NewAccountKind.Loan, AccountType.Loan)]
-    public void WhatACardOrALoanOwesIsEnteredBelowZero(NewAccountKind kind, AccountType type)
+    public void WhatACardOrALoanOwesIsSentAsEntered(NewAccountKind kind, AccountType type)
     {
         var write = NewAccounts.Build(Plan(kind, 18_500m), Context(), Tuesday, Guid.NewGuid);
 
         Assert.Equal((type, true), (Row<AccountDto>(write.Rows.Operations, "Account").AccountType, Row<AccountDto>(write.Rows.Operations, "Account").IsReadOnly));
-        Assert.Equal(-18_500m, Payload<CashMovementEvent>(write.Balance!.Events[0]).Items[0].Amount);
+        Assert.Equal(18_500m, write.Balance!.Amount);   // the ledger holds it below zero
     }
 
     [Fact]
@@ -85,8 +83,6 @@ public class NewAccountPlanTests
         Assert.Empty(NewAccounts.Problems(Plan(NewAccountKind.Savings, 1m) with { Name = new string('n', 32), Description = new string('d', 255) }, Context()));
         Assert.Empty(NewAccounts.Problems(Plan(NewAccountKind.Brokerage, 1m) with { PortfolioId = Household }, Context()));   // the top level (founder, November 27)
     }
-
-    internal static T Payload<T>(EventMessage message) => message.Payload.Deserialize<T>(StandInLedger.Json)!;
 
     private static NewPortfolioContext Context() => new(
         Tenant,

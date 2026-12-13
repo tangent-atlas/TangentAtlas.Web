@@ -201,6 +201,44 @@ public class WorkspaceTests
     }
 
     /// <summary>A Play Money portfolio worth $1,000,000: NVDA $200,000, AAPL $100,000, SPY $100,000 and $600,000 in cash.</summary>
+    [Fact]
+    public void AStoredTradesStatusAndItsFailedTradesReachTheLine()
+    {
+        // Founder, December 9: a status symbol on each line; a failed trade stays, with its line's menu to clear it.
+        var failed = Guid.NewGuid();
+        var apple = new HoldingView("AAPL", "AAPL", "Apple Inc.", 10m, 300m, 3_000m, 0.75m, null, false, Status: HoldingStatus.Error, FailedTrades: [failed]);
+        var lines = Workspace.Groups(Of(apple, Cash(Guid.NewGuid(), "Schwab", "USD", "US Dollar", 1_000m, 0.25m) with { Status = HoldingStatus.Error }), [], new HashSet<string>()).SelectMany(group => group.Lines).ToArray();
+        var line = lines.Single(item => item.Symbol == "AAPL");
+        Assert.Equal((HoldingStatus.Error, failed), (line.Status, Assert.Single(line.FailedTrades!)));
+        Assert.Equal(HoldingStatus.Error, lines.Single(item => item.IsCash).Status);
+    }
+
+    [Fact]
+    public void BeforeTheRunALineIsOutOfBalanceWhenTheNextRunWouldTradeIt()
+    {
+        // A pool of $100,000, a band of 0.5% ($500), shares at $100: the target is whole shares, rounded down.
+        WorkspaceLine Line(decimal quantity, decimal target) =>
+            new("USD|AAA", "AAA", "Aaa", AssetClass.Stocks, "USD", quantity, 100m, quantity * 100m, null, target, false, false);
+        Assert.False(Workspace.IsOutOfBalance(Line(100m, 0.1m), 100_000m, 0.005m));    // at its target
+        Assert.False(Workspace.IsOutOfBalance(Line(97m, 0.1m), 100_000m, 0.005m));     // 3 shares off: $300, under the band
+        Assert.True(Workspace.IsOutOfBalance(Line(95m, 0.1m), 100_000m, 0.005m));      // 5 shares off: $500, the band
+        Assert.False(Workspace.IsOutOfBalance(Line(100m, 0.10049m), 100_000m, 0m));    // 100.49 shares rounds down to 100
+        Assert.True(Workspace.IsOutOfBalance(Line(0m, 0.1m) with { Value = 0m }, 100_000m, 0.005m));   // not held yet
+        Assert.False(Workspace.IsOutOfBalance(Line(0m, 0.1m) with { IsCash = true }, 100_000m, 0.005m));
+        Assert.False(Workspace.IsOutOfBalance(Line(50m, 0.1m) with { Target = null }, 100_000m, 0.005m));
+    }
+
+    [Fact]
+    public void APersonalIndexsTargetIsItsModelsRowExactlyNotScaledAgainByTheThermostat()
+    {
+        // Founder, December 11: the model holds the weights, and every kind works the same.  The ledger wrote NVDA's row as
+        // 10% of the whole portfolio with the thermostat's 50% already in it; the page shows 10%, not 5%.
+        var thermostat = new ThermostatView("PMD", 0.5m, 0.3m, new DateOnly(2026, 12, 10), null);
+        var model = new ModelView("Joe 10 at 15%", AtlasLedger.Model.ModelKind.ConstantWeightIndex, AtlasLedger.Model.CashRule.None, 0.15m, 10, [new ModelLineView("NVDA", "PMD", AssetClass.Stocks, 0.10m), new ModelLineView("MSFT", "PMD", AssetClass.Stocks, 0.07m)], false, Guid.NewGuid(), [thermostat]);
+        var lines = Workspace.Groups(Joe10() with { Model = model }, [], new HashSet<string>()).SelectMany(group => group.Lines).ToDictionary(line => line.Symbol);
+        Assert.Equal((0.10m, 0.07m), (lines["NVDA"].Target, lines["MSFT"].Target));   // MSFT not held yet: its row is its target
+    }
+
     private static HoldingView Cash(Guid accountId, string account, string symbol, string name, decimal amount, decimal? weight = null) =>
         new(symbol, symbol, name, amount, 1m, amount, weight, null, true, symbol, Accounts: [new HoldingShare(accountId, account, amount, amount)]);
 

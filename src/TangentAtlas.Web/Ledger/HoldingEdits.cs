@@ -9,9 +9,9 @@ using AtlasLedger.Model;
 using AtlasLedger.Model.Replica;
 
 /// <summary>
-/// Turns the holdings a person wants into ledger events for a Play Money account.  Shares come in and go out as transfers
-/// of securities (in kind: a flow, not a gain or loss, when the account's return is measured), at the latest price when
-/// there is one; cash moves as a deposit or a withdrawal.  Nothing is written for a holding that doesn't change.
+/// Turns the holdings a person wants into what the ledger is asked for, for a Play Money account: rows for any ticker new
+/// to the household, and the quantities and cash the account should have.  The ledger works out the events that takes.
+/// Nothing is sent for a holding that doesn't change.
 /// </summary>
 public static class HoldingEdits
 {
@@ -155,9 +155,8 @@ public static class HoldingEdits
     /// <summary>The writes for a plan with no problems.</summary>
     /// <param name="plan">The plan.</param>
     /// <param name="context">The account, as the person's Replica has it.</param>
-    /// <param name="now">The time of the changes.</param>
     /// <param name="newKey">Makes a new key.</param>
-    public static HoldingsEditWrite Build(HoldingsEditPlan plan, HoldingsEditContext context, DateTimeOffset now, Func<Guid> newKey)
+    public static HoldingsEditWrite Build(HoldingsEditPlan plan, HoldingsEditContext context, Func<Guid> newKey)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(context);
@@ -168,17 +167,18 @@ public static class HoldingEdits
         }
 
         var rows = new List<LedgerScriptOperation>();
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, LedgerPageTime.NewYork).DateTime);
         var wanted = plan.Holdings.ToDictionary(holding => NewPortfolios.Normalize(holding.Ticker), StringComparer.OrdinalIgnoreCase);
         var held = context.Holdings.ToDictionary(holding => holding.Symbol, StringComparer.OrdinalIgnoreCase);
-        var incoming = new List<ActivityItem>();
-        var outgoing = new List<ActivityItem>();
+        var changes = new List<HoldingQuantity>();
 
         // Every holding the account has: kept at a new quantity, or removed when left out.
         foreach (var holding in context.Holdings)
         {
             var quantity = wanted.TryGetValue(holding.Symbol, out var target) ? target.Quantity : 0m;
-            Move(holding.AssetId, quantity - holding.Quantity, holding.Price);
+            if (quantity != holding.Quantity)
+            {
+                changes.Add(new HoldingQuantity(holding.AssetId, quantity));
+            }
         }
 
         // Holdings it doesn't have yet, in its currency (the listing added if the household has none in it yet).
@@ -187,52 +187,16 @@ public static class HoldingEdits
             var assetId = context.Listings?.TryGetValue(ticker, out var listed) == true
                 ? listed
                 : NewPortfolios.AddAsset(rows, ticker, context.Tickers.TryGetValue(ticker, out var known) ? known.Kind : target.Kind, newKey, context.Currency).AssetId;
-            Move(assetId, target.Quantity, null);
+            changes.Add(new HoldingQuantity(assetId, target.Quantity));
         }
 
-        var events = new List<EventMessage>();
-        if (incoming.Count > 0)
+        decimal? cash = plan.Cash != context.Cash ? plan.Cash : null;
+        if (cash is not null && context.CashId is null)
         {
-            events.Add(Event(new ReceiveAndDeliverEvent { AccountId = plan.AccountId, TradeDate = today, Reason = DeliveryReason.TransferIn, Items = incoming }));
-        }
-
-        if (outgoing.Count > 0)
-        {
-            events.Add(Event(new ReceiveAndDeliverEvent { AccountId = plan.AccountId, TradeDate = today, Reason = DeliveryReason.TransferOut, Items = outgoing }));
-        }
-
-        if (plan.Cash - context.Cash is var cash and not 0m)
-        {
-            events.Add(Event(new CashMovementEvent
-            {
-                AccountId = plan.AccountId,
-                TradeDate = today,
-                Method = context.IsReadOnly ? CashMethod.Other : CashMethod.Ach,
-                Items = [new ActivityItem(context.CashId ?? PlayMoneyCash(), cash, cash)],
-            }));
-        }
-
-        var changes = events.Count == 0 ? null : new TransactionMessage { TransactionId = newKey(), Events = events };
-        return new HoldingsEditWrite(new LedgerScript(rows), changes);
-
-        Guid PlayMoneyCash() =>
+            // The household's first Play Money: its cash asset, for the ledger to find.
             NewPortfolios.PlayMoneyCash(rows, new NewPortfolioContext(context.TenantId, Guid.Empty, [], new Dictionary<Guid, int>(), context.Tickers, new HashSet<string>(), null, null, null, 0, []), newKey);
-
-        void Move(Guid assetId, decimal change, decimal? price)
-        {
-            if (change == 0m)
-            {
-                return;
-            }
-
-            var item = new ActivityItem(assetId, change, price is { } known ? decimal.Round(change * known, 2) : null, price);
-            (change > 0m ? incoming : outgoing).Add(item);
         }
 
-        EventMessage Event(AccountActivityEvent activity)
-        {
-            var eventId = newKey();
-            return EventMessages.From(activity, eventId, EventSource.Simulator, $"play-money-by-hand-{eventId:N}", now, now);
-        }
+        return new HoldingsEditWrite(new LedgerScript(rows), changes.Count == 0 && cash is null ? null : new HoldingsChangeRequest(newKey(), changes, cash));
     }
 }

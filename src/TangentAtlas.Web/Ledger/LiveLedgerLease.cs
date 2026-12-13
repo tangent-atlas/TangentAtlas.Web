@@ -1,4 +1,4 @@
-// <copyright file="LiveLedgerLease.cs" company="Tangent Atlas">
+﻿// <copyright file="LiveLedgerLease.cs" company="Tangent Atlas">
 //    Copyright © Tangent Atlas. All rights reserved.
 // </copyright>
 // <author>Donald Airey</author>
@@ -38,6 +38,9 @@ public sealed class LiveLedgerLease : IDisposable
     /// <summary>The ledger's kept rankings, as the person; see <see cref="LiveLedgers.LiveLedger.GetRankingsAsync"/>.</summary>
     public Task<MarketRankingsAnswer> GetRankingsAsync(Guid tenantId, CancellationToken cancellationToken) => this.ledger.GetRankingsAsync(tenantId, cancellationToken);
 
+    /// <summary>A security's fundamentals, as the person; see <see cref="LiveLedgers.LiveLedger.GetFundamentalsAsync"/>.</summary>
+    public Task<SecurityFundamentalsAnswer?> GetFundamentalsAsync(Guid tenantId, string ticker, CancellationToken cancellationToken) => this.ledger.GetFundamentalsAsync(tenantId, ticker, cancellationToken);
+
     /// <summary>Writes a new portfolio as the person; see <see cref="LiveLedgers.LiveLedger.CreatePortfolioAsync"/>.</summary>
     public Task<Guid> CreatePortfolioAsync(NewPortfolioPlan plan, CancellationToken cancellationToken) => this.ledger.CreatePortfolioAsync(plan, cancellationToken);
 
@@ -55,6 +58,10 @@ public sealed class LiveLedgerLease : IDisposable
 
     /// <inheritdoc cref="LiveLedgers.LiveLedger.SetBaseCurrencyAsync"/>
     public Task SetBaseCurrencyAsync(Guid portfolioId, string currency, CancellationToken cancellationToken) => this.ledger.SetBaseCurrencyAsync(portfolioId, currency, cancellationToken);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.ClearFailedTradesAsync"/>
+    public Task ClearFailedTradesAsync(Guid portfolioId, IReadOnlyCollection<Guid> tradeAllocationIds, CancellationToken cancellationToken) =>
+        this.ledger.ClearFailedTradesAsync(portfolioId, tradeAllocationIds, cancellationToken);
 
     /// <inheritdoc cref="LiveLedgers.LiveLedger.SetRestrictedAsync"/>
     public Task SetRestrictedAsync(Guid portfolioId, string scheme, string code, bool restricted, CancellationToken cancellationToken) =>
@@ -91,6 +98,9 @@ public sealed class LiveLedgerLease : IDisposable
     /// <inheritdoc cref="LiveLedgers.LiveLedger.CommitModelAsync"/>
     public Task CommitModelAsync(Guid portfolioId, IReadOnlyList<SecurityChoice> added, IReadOnlyCollection<string> removed, IReadOnlyDictionary<string, decimal> weights, CancellationToken cancellationToken) =>
         this.ledger.CommitModelAsync(portfolioId, added, removed, weights, cancellationToken);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.LatestPriceOf"/>
+    public LatestPrice? LatestPriceOf(Guid portfolioId, string ticker, string currency) => this.ledger.LatestPriceOf(portfolioId, ticker, currency);
 
     /// <inheritdoc cref="LiveLedgers.LiveLedger.SecurityChoicesOf"/>
     public IReadOnlyList<SecurityChoice> SecurityChoicesOf(Guid portfolioId, string currency) => this.ledger.SecurityChoicesOf(portfolioId, currency);

@@ -1,4 +1,4 @@
-/* =====================
+﻿/* =====================
    Spacing and sizes: the 8-pixel grid (founder, November 29, 2026)
    Every margin, padding, gap, width, height, offset and corner radius is a multiple of 8px;
    below 16px, multiples of 4px for fine detail (4, 8, 12). Font sizes, line heights, border and
@@ -29,6 +29,9 @@
     --ta-bg-secondary: #f9f9f7;
     --ta-serif: 'Playfair Display', Georgia, serif;
     --ta-sans: 'DM Sans', system-ui, sans-serif;
+    /* Figures that change in place (founder, December 11): DM Sans has no equal-width digits (Google's copy measured: a 1 is
+       5 px, a 0 is 11), so a ticking price jiggled.  Inter's tabular digits are all one width, with a narrow comma and point. */
+    --ta-figures: 'Inter', 'DM Sans', system-ui, sans-serif;
 }
 
 html, body {
@@ -2833,9 +2836,6 @@ a.ta-icon-btn {
         margin: 0;
     }
 
-.ta-class-details .ta-line-grouped th:first-child {
-    padding-left: 24px;
-}
 
 .ta-drop-hint {
     margin: -8px 0 12px;
@@ -3196,19 +3196,6 @@ a.ta-icon-btn {
 
     .ta-holding-tile.ta-line-restricted > .ta-picture { filter: none; }
 
-.ta-restricted-sign {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 88px;
-    height: 88px;
-    transform: translate(-50%, -50%);
-    fill: none;
-    stroke: var(--ta-text);
-    stroke-width: 10;
-    opacity: 0.9;
-    pointer-events: none;
-}
 
 .ta-class-icons .ta-line-actions { z-index: 1; }
 
@@ -3279,6 +3266,12 @@ tr.ta-line-restricted td {
     z-index: 20;
     min-width: 232px;
     text-align: left;
+}
+
+/* No room to its left (menus.js): it opens rightward from its button. */
+.ta-item-menu-rightward > .ta-item-menu-list {
+    right: auto;
+    left: 0;
 }
 
     .ta-item-menu-list [role="menuitem"] {
@@ -3568,8 +3561,86 @@ tr.ta-line-restricted td {
 .ta-severity-information .ta-severity-shape { fill: #2563eb; }
 .ta-severity-information .ta-severity-mark { stroke: #fff; }
 
+/* A holding's status symbol (founder, December 9): on its line before the ticker, and in the upper left of its tile. */
+.ta-holding-status { width: 18px; height: 18px; vertical-align: -3px; }
+.ta-holding-status-error .ta-severity-shape { fill: #d92d20; }
+.ta-holding-status-error .ta-severity-mark { stroke: #fff; }
+.ta-holding-status-warning .ta-severity-shape { fill: #fac515; }
+.ta-holding-status-warning .ta-severity-mark { stroke: #1f1f1f; }
+.ta-holding-status-executing .ta-severity-shape { fill: #2563eb; }
+.ta-holding-status-executing .ta-severity-mark { stroke: #fff; }
+.ta-holding-status-restricted .ta-severity-mark { fill: none; stroke: var(--ta-text); stroke-width: 2.4; stroke-linecap: round; }
+.ta-holding-status-out-of-balance .ta-severity-mark { stroke: #6b7280; stroke-linecap: round; stroke-linejoin: round; }
+.ta-tile-status { position: absolute; left: 10px; top: 10px; width: 22px; height: 22px; z-index: 1; }
+
+/* A tile or list line is one thing to click (founder, December 11): it opens the holding, its parts aren't selectable text,
+   and only its ⋯ menu sits above the link. */
+.ta-holding-tile,
+.ta-class-list li {
+    position: relative;
+    user-select: none;
+    cursor: pointer;
+}
+
+.ta-class-list .ta-line-actions { position: relative; z-index: 1; }
+
+.ta-holding-tile:hover { border-color: var(--ta-text-muted); }
+
+.ta-class-list li:hover { background: var(--ta-bg-secondary); }
+
+.ta-details-open { color: inherit; text-decoration: none; font-weight: 500; }
+
+.ta-details-open:hover { text-decoration: underline; }
+.ta-line-status { margin-right: 6px; }
+
+/* The Details view's status, a column of its own, first (founder, December 11): just wide enough for the symbol.  The name is
+   the second column, so it takes the first column's alignment, wrapping and group indent. */
+.ta-holding-status-sync .ta-severity-mark { stroke-width: 2.4; }
+
+/* The Details view's columns have fixed widths (founder, December 11): a price or value gaining or losing a digit never moves
+   a column.  Each figure column holds its largest likely figure, with no currency sign, and no more (founder: Current and Target
+   sat too far apart).  The name takes what is left, at least room for a ticker and a 32-character name, on one line. */
+.ta-class-details { table-layout: fixed; min-width: 848px; }
+.ta-class-details .ta-col-status { width: 32px; }
+.ta-class-details .ta-col-shares { width: 72px; }
+.ta-class-details .ta-col-price { width: 88px; }
+.ta-class-details .ta-col-value { width: 116px; }
+.ta-class-details .ta-col-current { width: 72px; }
+.ta-class-details .ta-col-target { width: 80px; }
+.ta-class-details .ta-col-actions { width: 40px; }
+.ta-class-details td { overflow: hidden; text-overflow: ellipsis; font-family: var(--ta-figures); font-variant-numeric: tabular-nums; }
+.ta-class-details td.ta-details-actions { overflow: visible; }   /* the row's menu opens out of its cell */
+
+.ta-class-details .ta-details-status { padding-right: 0; text-align: center; }
+.ta-class-details .ta-details-status .ta-holding-status { vertical-align: middle; }
+.ta-class-details thead th:nth-child(2) { text-align: left; }
+.ta-class-details th[scope="row"] { white-space: nowrap; overflow: hidden; }
+.ta-class-details .ta-details-name { min-width: 0; }
+.ta-class-details .ta-details-name > .ta-picture { flex: none; }
+.ta-class-details .ta-details-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ta-class-details .ta-line-grouped > :first-child { padding-left: 24px; }
+
+@media (max-width: 640px) {
+    /* On a phone the hidden columns would keep their fixed widths: the table sizes to what it shows instead. */
+    .ta-class-details { table-layout: auto; min-width: 0; }
+
+    /* Price and Target are a column further along than on the account page's table. */
+    .ta-class-details th:nth-child(3),
+    .ta-class-details td:nth-child(3),
+    .ta-class-details th:nth-child(6),
+    .ta-class-details td:nth-child(6) {
+        display: table-cell;
+    }
+
+    .ta-class-details th:nth-child(4),
+    .ta-class-details td:nth-child(4),
+    .ta-class-details th:nth-child(7),
+    .ta-class-details td:nth-child(7) {
+        display: none;
+    }
+}
+
 /* The compliance page: everything, with its particulars and what it's about. */
-.ta-compliance-clear { margin: 0; font-size: 16px; color: #000; }
 .ta-compliance-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; }
 .ta-compliance-item { display: flex; align-items: flex-start; gap: 16px; padding: 16px 0; border-top: 1px solid var(--ta-border); }
 .ta-compliance-item:first-child { border-top: none; padding-top: 4px; }
@@ -3729,12 +3800,6 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
     .ta-stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* A stock held that a personal index's dial leaves out: sold at the rebalance once committed. */
-.ta-holding-tile.ta-line-leaving {
-    border-style: dashed;
-    opacity: 0.55;
-}
-
 /* The New account page's steps (December 2): the kinds as a list, then the brokers as tiles with their logos. */
 .ta-choice-list {
     list-style: none;
@@ -3822,3 +3887,99 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
     gap: 14px;
     align-items: flex-start;
 }
+
+/* The holding page (founder, December 11): what it is and its alerts first, the alerts the centre of the page; then its
+   position and its part of the portfolio; then its fundamentals and its trades across the page. */
+/* Three columns, never wrapped (founder, December 11): what it is, then its alerts across the other two; its part of the
+   portfolio, then its position across two; its fundamentals and its trades across all three. */
+.ta-holding-page {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 24px;
+    align-items: stretch;
+}
+
+.ta-holding-alerts,
+.ta-holding-position { grid-column: span 2; }
+
+.ta-holding-wide { grid-column: 1 / -1; }
+
+.ta-holding-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.ta-holding-head .ta-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+
+.ta-holding-names { min-width: 0; }
+
+.ta-holding-names .ta-card-sub { margin-bottom: 0; }
+
+.ta-holding-price {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin: 16px 0 8px;
+}
+
+.ta-holding-price .ta-card-sub { margin: 0; }
+
+.ta-holding-alerts { display: flex; flex-direction: column; gap: 14px; }
+
+.ta-holding-alerts-title { margin: 0; font-size: 22px; font-weight: 500; }
+
+.ta-holding-empty {
+    margin: 0;
+    padding: 16px;
+    border: 1px dashed var(--ta-border);
+    border-radius: 10px;
+    color: var(--ta-text-muted);
+    font-size: 15px;
+}
+
+.ta-holding-alert-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+
+.ta-holding-alert {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border: 1px solid var(--ta-border);
+    border-radius: 10px;
+    font-size: 15px;
+}
+
+.ta-holding-alert-error { border-color: rgba(217, 45, 32, 0.35); background: #fef3f2; }
+
+.ta-holding-alert-text { flex: 1; min-width: 0; }
+
+.ta-holding-table { width: 100%; }
+
+.ta-holding-table th, .ta-holding-table td { text-align: right; }
+
+.ta-holding-table th:first-child, .ta-holding-table td:first-child { text-align: left; }
+
+.ta-holding-part { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; }
+
+.ta-holding-ring-rest { fill: none; stroke: #ecebe6; stroke-width: 18; }
+
+.ta-holding-ring-part { fill: none; stroke: var(--ta-green-dark); stroke-width: 18; }
+
+.ta-holding-ring-target { stroke: var(--ta-text); stroke-width: 2.5; }
+
+.ta-holding-ring-figure { font-family: var(--ta-serif); font-size: 24px; fill: var(--ta-text); }
+
+.ta-holding-facts {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 8px 24px;
+    margin: 0;
+    font-size: 15px;
+}
+
+.ta-holding-facts dt { color: var(--ta-text-muted); }
+
+.ta-holding-facts dd { margin: 0; }
+
+.ta-holding-fundamentals { grid-template-columns: repeat(3, auto auto); margin-bottom: 12px; }

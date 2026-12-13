@@ -1,4 +1,4 @@
-// <copyright file="ModelView.cs" company="Tangent Atlas">
+﻿// <copyright file="ModelView.cs" company="Tangent Atlas">
 //    Copyright © Tangent Atlas. All rights reserved.
 // </copyright>
 // <author>Donald Airey</author>
@@ -17,7 +17,9 @@ using AtlasLedger.Model;
 /// <param name="ModelId">The model.</param>
 /// <param name="Thermostats">Its thermostat in each currency, as the ledger last measured it (a personal index only).</param>
 /// <param name="Reserve">A personal index's reserve asset: what it holds whatever it doesn't put in stocks; null for the other models.</param>
-public sealed record ModelView(string Name, ModelKind Kind, CashRule CashRule, decimal? VolatilityTarget, int? Companies, IReadOnlyList<ModelLineView> Lines, bool IsInherited, Guid ModelId = default, IReadOnlyList<ThermostatView>? Thermostats = null, ReserveChoice? Reserve = null)
+/// <param name="Band">How far a holding may be off its weight, a fraction of the pool, before the run trades it.</param>
+/// <param name="RebalanceDay">The close at which the ledger trades every holding to its weight, whatever the band; null for none.</param>
+public sealed record ModelView(string Name, ModelKind Kind, CashRule CashRule, decimal? VolatilityTarget, int? Companies, IReadOnlyList<ModelLineView> Lines, bool IsInherited, Guid ModelId = default, IReadOnlyList<ThermostatView>? Thermostats = null, ReserveChoice? Reserve = null, decimal Band = 0m, DateOnly? RebalanceDay = null)
 {
     /// <summary>
     /// Gets a value indicating whether whether Commit Changes can save what the page adds and removes: the portfolio's own model of fixed weights.  A parent's

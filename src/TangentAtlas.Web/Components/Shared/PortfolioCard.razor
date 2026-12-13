@@ -23,11 +23,11 @@
         }
         @if (Tools is null)
         {
-            <span class="ta-portfolio-card-worth">@Currencies.Format(Portfolio.MarketValue, Portfolio.Currency, Places)</span>
+            <span class="ta-portfolio-card-worth" title="@Currencies.Format(Portfolio.MarketValue, Portfolio.Currency, Places)">@Currencies.Abbreviate(Portfolio.MarketValue, Portfolio.Currency)</span>
         }
         else
         {
-            <span class="ta-portfolio-card-end"><span class="ta-portfolio-card-worth">@Currencies.Format(Portfolio.MarketValue, Portfolio.Currency, Places)</span>@Tools</span>
+            <span class="ta-portfolio-card-end"><span class="ta-portfolio-card-worth" title="@Currencies.Format(Portfolio.MarketValue, Portfolio.Currency, Places)">@Currencies.Abbreviate(Portfolio.MarketValue, Portfolio.Currency)</span>@Tools</span>
         }
     </div>
     @* Two lines under the name (founder, November 29): first the person's own description, the reminder only they can

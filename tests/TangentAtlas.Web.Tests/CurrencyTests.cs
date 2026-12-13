@@ -1,4 +1,4 @@
-// <copyright file="CurrencyTests.cs" company="Tangent Atlas">
+﻿// <copyright file="CurrencyTests.cs" company="Tangent Atlas">
 //    Copyright © Tangent Atlas. All rights reserved.
 // </copyright>
 // <author>Donald Airey</author>
@@ -146,7 +146,7 @@ public class CurrencyTests(SignedInLedgerSiteFactory factory) : IClassFixture<Si
         Assert.Equal(100m, Math.Round(rest.Parts.Sum()));
         Assert.Equal(37_641m / (total - 712_338m - 55_728m - 50_658m - 44_213m) * 100m, rest.Parts[0], 2);
         Assert.Equal("MSFT $37,641\nAMZN $28,414\nAVGO $17,897\nMETA $17,345\nTSLA $13,052\nMU $11,639\nBRK-B $11,075", rest.Title);
-        Assert.Equal(("GOOGL $44,213", "$44k"), (bar[2].Title, bar[2].Amount));
+        Assert.Equal(("GOOGL $44,213", "$44.2K"), (bar[2].Title, bar[2].Amount));
         Assert.All(bar.Where(segment => segment.Label != "7 more"), segment => Assert.Empty(segment.Parts));
     }
 
@@ -159,7 +159,38 @@ public class CurrencyTests(SignedInLedgerSiteFactory factory) : IClassFixture<Si
         Assert.Equal("$1,006,500.25", Currencies.Format(1_006_500.25m, "PMD", 2));
         Assert.Equal("1,006,500 EUR", Currencies.Format(1_006_500m, "EUR"));
         Assert.Equal("—", Currencies.Format(null, "PMD"));
-        Assert.Equal(("$830k", "$1,054k", "-$18k", "$9,999", "1,054k EUR"), (Currencies.Abbreviate(830_000m, "USD"), Currencies.Abbreviate(1_054_000m, "PMD"), Currencies.Abbreviate(-18_400m, "PMD"), Currencies.Abbreviate(9_999m, "PMD"), Currencies.Abbreviate(1_054_000m, "EUR")));
+    }
+
+    [Fact]
+    public void AColumnsFiguresAreCompactWithNoCurrency()
+    {
+        // The details table (founder, December 11): "572,7…" cut off in a narrow column is ambiguous; the column is already in
+        // the portfolio's currency, so no sign.
+        Assert.Equal("573K", Currencies.Compact(572_721m));
+        Assert.Equal("68.4K", Currencies.Compact(68_436m));
+        Assert.Equal("1.05M", Currencies.Compact(1_048_545m));
+        Assert.Equal("545", Currencies.Compact(545m));
+        Assert.Equal("-18.4K", Currencies.Compact(-18_400m));
+        Assert.Equal("$573K", Currencies.Abbreviate(572_721m, Currencies.Dollar));
+    }
+
+    [Fact]
+    public void ShortAmountsAreTheCompactFormThreeSignificantDigitsAndAScale()
+    {
+        // Founder, December 11: tiles, cards and summaries show the compact form; a column of figures keeps exact ones.
+        Assert.Equal("$427K", Currencies.Abbreviate(427_276.10m, "PMD"));
+        Assert.Equal("$1.01M", Currencies.Abbreviate(1_005_187.65m, "PMD"));
+        Assert.Equal("$1.80M", Currencies.Abbreviate(1_803_000m, "USD"));   // zeros kept: three digits always
+        Assert.Equal("$1.00M", Currencies.Abbreviate(1_000_000m, "USD"));
+        Assert.Equal("$1.00M", Currencies.Abbreviate(999_600m, "USD"));   // 1,000K is written as the next scale
+        Assert.Equal(("$100K", "$10.0K", "$8.20K"), (Currencies.Abbreviate(99_960m, "USD"), Currencies.Abbreviate(9_996m, "USD"), Currencies.Abbreviate(8_200m, "USD")));
+        Assert.Equal("$42.7K", Currencies.Abbreviate(42_700m, "USD"));
+        Assert.Equal("$2.35B", Currencies.Abbreviate(2_345_678_901m, "USD"));
+        Assert.Equal("-$18.4K", Currencies.Abbreviate(-18_400m, "PMD"));
+        Assert.Equal("$999", Currencies.Abbreviate(999m, "PMD"));   // under 1,000 in full
+        Assert.Equal("1.05M EUR", Currencies.Abbreviate(1_054_000m, "EUR"));
+        Assert.Equal("-1.05M EUR", Currencies.Abbreviate(-1_054_000m, "EUR"));
+        Assert.Equal("—", Currencies.Abbreviate(null, "PMD"));
     }
 
     private static async Task WaitUntilAsync(Func<bool> arrived)

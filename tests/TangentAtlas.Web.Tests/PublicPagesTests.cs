@@ -27,7 +27,7 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     {
         var html = await this.client.GetStringAsync("/", TestContext.Current.CancellationToken);
 
-        Assert.Contains("A thermostat for <em>all</em> your money.", html);
+        Assert.Contains("A thermostat for your money.", html);
         Assert.Contains("Set your rules, and every dollar coming in or going out follows them", html);
         Assert.Contains("What do you sell first? What do you sell last?", html);
         Assert.Contains("Pay every credit card in full", html);

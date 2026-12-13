@@ -6,5 +6,5 @@ namespace TangentAtlas.Web.Ledger;
 
 using AtlasLedger.Model;
 
-/// <summary>What the website writes: rows for any new ticker, then the changes as one transaction (null if nothing changed).</summary>
-public sealed record HoldingsEditWrite(LedgerScript Rows, TransactionMessage? Changes);
+/// <summary>What the website writes: rows for any new ticker, then what the account should hold (null if nothing changed).</summary>
+public sealed record HoldingsEditWrite(LedgerScript Rows, HoldingsChangeRequest? Changes);

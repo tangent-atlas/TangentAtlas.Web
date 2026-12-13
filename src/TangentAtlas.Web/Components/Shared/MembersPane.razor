@@ -37,7 +37,7 @@
                         <a class="ta-member-link" href="@($"portfolios/{portfolio.PortfolioId}")">
                             <span class="ta-member-kind"><NodeIcon Kind="Portfolio" /></span>
                             <span class="ta-member-name" title="@portfolio.Name">@portfolio.Name</span>
-                            <span class="ta-member-value">@Currencies.Format(shown.MarketValue, shown.Currency, Places)</span>
+                            <span class="ta-member-value" title="@Currencies.Format(shown.MarketValue, shown.Currency, Places)">@Currencies.Abbreviate(shown.MarketValue, shown.Currency)</span>
                         </a>
                     }
                     <span class="ta-member-tools">
@@ -70,7 +70,7 @@
                         <a class="ta-member-link" href="@($"accounts/{account.AccountId}")" title="@account.Institution">
                             <span class="ta-member-kind"><NodeIcon Kind="Account" /></span>
                             <span class="ta-member-name">@named</span>
-                            <span class="ta-member-value">@Currencies.Format(shown.MarketValue, shown.Currency, Places)</span>
+                            <span class="ta-member-value" title="@Currencies.Format(shown.MarketValue, shown.Currency, Places)">@Currencies.Abbreviate(shown.MarketValue, shown.Currency)</span>
                         </a>
                     }
                     <span class="ta-member-tools">

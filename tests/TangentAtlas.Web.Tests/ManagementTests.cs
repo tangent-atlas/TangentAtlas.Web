@@ -76,7 +76,7 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
         Assert.Equal([("Insert", "Model"), ("Insert", "IndexModel"), ("Update", "Portfolio")], rows.Select(row => (row.Action, row.Table)));
         var model = Row<ModelDto>(rows[0]);
         Assert.NotEqual(weights.ModelId, model.ModelId);   // a model another portfolio may share is never rewritten
-        Assert.Equal((ModelKind.ConstantWeightIndex, CashRule.None, 0.01m), (model.ModelKind, model.CashRule, model.Band));
+        Assert.Equal((ModelKind.ConstantWeightIndex, CashRule.None, 0.005m), (model.ModelKind, model.CashRule, model.Band));   // §20's band, not the old model's 1%
 
         // The thermostat's setting is the index's (model 1.2): 0% until turned (founder, December 6).  The reserve asset is
         // the portfolio's, and pointing the portfolio at its new model keeps it (founder, December 8).
