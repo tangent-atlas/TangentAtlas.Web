@@ -3567,8 +3567,6 @@ tr.ta-line-restricted td {
 .ta-holding-status-error .ta-severity-mark { stroke: #fff; }
 .ta-holding-status-warning .ta-severity-shape { fill: #fac515; }
 .ta-holding-status-warning .ta-severity-mark { stroke: #1f1f1f; }
-.ta-holding-status-executing .ta-severity-shape { fill: #2563eb; }
-.ta-holding-status-executing .ta-severity-mark { stroke: #fff; }
 .ta-holding-status-restricted .ta-severity-mark { fill: none; stroke: var(--ta-text); stroke-width: 2.4; stroke-linecap: round; }
 .ta-holding-status-out-of-balance .ta-severity-mark { stroke: #6b7280; stroke-linecap: round; stroke-linejoin: round; }
 .ta-tile-status { position: absolute; left: 10px; top: 10px; width: 22px; height: 22px; z-index: 1; }
