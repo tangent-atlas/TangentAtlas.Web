@@ -99,6 +99,27 @@ public class PrimaryAccountTests(SignedInLedgerSiteFactory factory) : IClassFixt
         Assert.Null((Portfolio([play, schwab]) with { PrimaryAccountId = Guid.NewGuid() }).PrimaryBroker);
     }
 
+    [Fact]
+    public void OnlyWhatItsBrokersOfferCanBeAdded()
+    {
+        var play = Account(isPlayMoney: true);
+        var schwab = Account(isPlayMoney: false);
+        SecurityChoice paper = new("NVDA", "NVIDIA", AssetClass.Stocks, Currencies.PlayMoney);
+        SecurityChoice dollars = new("USD", "US Dollar", AssetClass.Cash, Currencies.Dollar);
+
+        // No brokerage account: nothing, whatever its base currency.  Play Money: Play Money's only, its currency included.
+        Assert.Empty((Portfolio([]) with { BaseCurrency = Currencies.PlayMoney }).BrokerCurrencies);
+        Assert.NotNull(Portfolio([]).OfferProblem([paper]));
+        Assert.Equal([Currencies.PlayMoney], Portfolio([play]).BrokerCurrencies);
+        Assert.Null(Portfolio([play]).OfferProblem([paper]));
+        Assert.Contains("USD", Portfolio([play]).OfferProblem([paper, dollars]), StringComparison.Ordinal);
+
+        // Several brokers: what any of them offers, the trading one's first.
+        var both = Portfolio([play, schwab, Account(isPlayMoney: true)]) with { PrimaryAccountId = schwab.AccountId };
+        Assert.Equal([Currencies.Dollar, Currencies.PlayMoney], both.BrokerCurrencies);
+        Assert.Null(both.OfferProblem([paper, dollars]));
+    }
+
     private static AccountView Account(bool isPlayMoney) =>
         new(Guid.NewGuid(), isPlayMoney ? "Play Money" : "Schwab", "Brokerage", isPlayMoney ? "Play Money Brokerage" : "Charles Schwab", null, 0m, 0m, 0m, null, null, [], null, [], IsPlayMoney: isPlayMoney, IsTradable: true);
 

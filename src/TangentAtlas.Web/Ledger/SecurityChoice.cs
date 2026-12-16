@@ -12,4 +12,5 @@ namespace TangentAtlas.Web.Ledger;
 /// <param name="Description">What it is or does, when known: searched last.</param>
 /// <param name="Size">Its weight among the choices for ties (the household's holding of it, or its company's size): larger
 /// first.</param>
-public sealed record SecurityChoice(string Symbol, string Name, AssetClass Class, string Currency, string? Description = null, decimal Size = 0m);
+/// <param name="Exchange">The exchange it is listed on, as the ledger's list names it (NASDAQ, NYSE ARCA), when known.</param>
+public sealed record SecurityChoice(string Symbol, string Name, AssetClass Class, string Currency, string? Description = null, decimal Size = 0m, string? Exchange = null);

@@ -97,6 +97,26 @@ public static class Workspace
     /// <summary>The key of a security on the page: its symbol and its currency (PMD|SPY and USD|SPY are two).</summary>
     public static string KeyOf(string symbol, string currency) => $"{currency}|{symbol}";
 
+    /// <summary>
+    /// The key of a security that can be added: a currency's is apart from a ticker's, so the US dollar and the fund whose
+    /// ticker is USD are two.
+    /// </summary>
+    public static string KeyOf(SecurityChoice choice)
+    {
+        ArgumentNullException.ThrowIfNull(choice);
+        return choice.Class == AssetClass.Cash ? CashKeyOf(choice.Currency) : KeyOf(choice.Symbol, choice.Currency);
+    }
+
+    /// <summary>The key of a model's line.</summary>
+    public static string KeyOf(ModelLineView line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return line.Class == AssetClass.Cash ? CashKeyOf(line.SecurityCurrency) : KeyOf(line.Symbol, line.SecurityCurrency);
+    }
+
+    /// <summary>The key of a currency, wherever it is held.</summary>
+    public static string CashKeyOf(string currency) => $"cash|{currency}";
+
     /// <summary>The key of a holding.</summary>
     public static string KeyOf(HoldingView holding)
     {
@@ -177,12 +197,24 @@ public static class Workspace
             }
         }
 
+        // A currency in its own model and not held yet, the same way (founder, December 15: cash is a holding like any other).
+        var cashHeld = held.Where(line => line.IsCash).Select(line => line.Currency).ToHashSet(StringComparer.Ordinal);
+        foreach (var line in (portfolio.Model is { TakesLines: true } own ? own.Lines : []).Where(line => line.Class == AssetClass.Cash && line.Fraction != 0m))
+        {
+            if (cashHeld.Add(line.SecurityCurrency))
+            {
+                var name = AtlasLedger.Model.CurrencyAssets.All.FirstOrDefault(currency => currency.Code == line.SecurityCurrency).Name ?? line.Symbol;
+                held.Add(new WorkspaceLine(KeyOf(line), line.Symbol, name, line.Class, line.SecurityCurrency, 0m, null, 0m, 0m, null, true, false, IsUnweighted: true));
+            }
+        }
+
         foreach (var choice in added)
         {
-            var key = KeyOf(choice.Symbol, choice.Currency);
-            if (keys.Add(key))
+            var isCash = choice.Class == AssetClass.Cash;
+            var key = KeyOf(choice);
+            if (isCash ? cashHeld.Add(choice.Currency) : keys.Add(key))
             {
-                held.Add(new WorkspaceLine(key, choice.Symbol, choice.Name, choice.Class, choice.Currency, 0m, null, 0m, 0m, null, false, true));
+                held.Add(new WorkspaceLine(key, choice.Symbol, choice.Name, choice.Class, choice.Currency, 0m, null, 0m, 0m, null, isCash, true));
             }
         }
 

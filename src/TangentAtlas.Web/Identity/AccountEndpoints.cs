@@ -21,6 +21,14 @@ public static class AccountEndpoints
     public static IEndpointRouteBuilder MapAccountEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var account = endpoints.MapGroup("/account");
+        if (endpoints.ServiceProvider.GetService<DevelopmentSignInMarker>() is not null)
+        {
+            // On a developer's computer everyone is already the local ledger's one person (DevelopmentSignIn).
+            account.MapGet("/signin", (string? returnUrl) => Results.LocalRedirect(LocalOrHome(returnUrl)));
+            account.MapGet("/signup", () => Results.LocalRedirect(SignedInHome));
+            account.MapPost("/signout", () => Results.LocalRedirect("/"));
+            return endpoints;
+        }
 
         account.MapGet("/signin", (string? returnUrl, IdentityProviderOptions provider) =>
             provider.IsConfigured

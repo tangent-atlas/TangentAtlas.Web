@@ -109,8 +109,8 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         Assert.Contains($"href=\"accounts/new?portfolio=4a6f6531-3020-7061-7065-7200000000a2\"", html);
 
         // Managed as (founder, November 29): the three modes, its own chosen; its risk; no model name, no restricted list
-        // (the tiles show it), no base currency (in Settings); in target weights, "Add a holding"; Commit Changes, disabled
-        // until something changes.
+        // (the tiles show it), no base currency (in Settings); Commit Changes, disabled until something changes; then, in
+        // target weights, the Securities card under it (founder, December 15), with nothing listed until asked.
         Assert.Matches(@"<option value=""Manual"">Manual</option>\s*<option value=""TargetWeights"" selected(="")?>Target weights</option>\s*<option value=""PersonalIndex"">Personal index</option>", html);
         Assert.DoesNotContain("value=\"AsParent\"", html);   // nothing above it has a mode
         Assert.DoesNotContain("aria-label=\"Volatility target\"", html);   // no dial under target weights (December 2)
@@ -118,7 +118,10 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         Assert.DoesNotContain("<dt>Model</dt>", html);
         Assert.DoesNotContain("Restricted list", html);
         Assert.DoesNotContain("Base currency", html);
-        Assert.Matches(@"id=""managed-heading""[\s\S]*id=""security-search""[\s\S]*ta-commit", html);
+        Assert.Matches(@"id=""managed-heading""[\s\S]*ta-commit[\s\S]*id=""securities-heading"" class=""ta-card-title"">Securities</h2>[\s\S]*class=""ta-securities-search""><svg[^>]*>[\s\S]*?</svg>\s*<input id=""securities-search""[^>]*aria-label=""Search securities""", html);
+        Assert.DoesNotContain("securities-screen", html);     // search alone (founder, December 15): no screen, no filters
+        Assert.DoesNotContain("Filters", html);
+        Assert.DoesNotContain("id=\"securities-results\"", html);
 
         // META, restricted and not held: a dead tile in Stocks (worth nothing, so last by value); its ⋯ menu offers only
         // Unrestrict (founder, November 28: Restrict and Unrestrict, one or the other; no dragging).

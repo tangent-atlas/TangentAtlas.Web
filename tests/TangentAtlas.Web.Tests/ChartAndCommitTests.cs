@@ -129,7 +129,9 @@ public class ChartAndCommitTests(SignedInLedgerSiteFactory factory) : IClassFixt
         var cancellationToken = TestContext.Current.CancellationToken;
         using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
 
-        await lease!.CommitModelAsync(Joe10, [new SecurityChoice("NVDA", "NVIDIA Corporation", AssetClass.Stocks, "USD")], ["USD|AAPL"], new Dictionary<string, decimal>(), cancellationToken);
+        // Its broker is the Play Money Brokerage, so only a Play Money listing can be added (founder, December 15).
+        await Assert.ThrowsAsync<LedgerWriteException>(() => lease!.CommitModelAsync(Joe10, [new SecurityChoice("NVDA", "NVIDIA Corporation", AssetClass.Stocks, "USD")], [], new Dictionary<string, decimal>(), cancellationToken));
+        await lease!.CommitModelAsync(Joe10, [new SecurityChoice("NVDA", "NVIDIA Corporation", AssetClass.Stocks, "PMD")], ["USD|AAPL"], new Dictionary<string, decimal>(), cancellationToken);
         lock (factory.Ledger.Writes)
         {
             var body = factory.Ledger.Writes[^1].Body;

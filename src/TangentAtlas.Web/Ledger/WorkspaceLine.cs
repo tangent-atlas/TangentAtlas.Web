@@ -43,6 +43,9 @@ public sealed record WorkspaceLine(
     /// </summary>
     public bool IsRemovable => !this.IsCash && !this.IsRestricted;
 
+    /// <summary>Gets a value indicating whether it is a currency in the portfolio with none held: it can be removed, as any allocation of nothing can.</summary>
+    public bool IsUnheldCash => this.IsCash && this.Quantity == 0m && this.Accounts is null or [];
+
     /// <summary>
     /// Gets where it is held, for the Details view's Account column (founder, December 8): the account's name, "2 accounts"
     /// when it is held in more than one, or empty when it isn't held yet.

@@ -379,7 +379,8 @@ public static class LedgerProjection
             [.. portfolio.PortfolioThermostats.OrderBy(thermostat => thermostat.Currency, StringComparer.Ordinal).Select(thermostat => new ThermostatView(thermostat.Currency, thermostat.InvestedShare, thermostat.Volatility, thermostat.Through, thermostat.Reason, thermostat.ReserveVolatility))],
             portfolio.Asset is { } reserve ? ChoiceOf(reserve) : null,
             model.Band,
-            model.RebalanceDay);
+            model.RebalanceDay,
+            model.IndexModel?.IndexCode);
 
     /// <summary>An asset as a reserve-asset choice: its symbol and name.</summary>
     private static ReserveChoice ChoiceOf(Asset asset) =>

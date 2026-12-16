@@ -32,11 +32,13 @@ public sealed class PictureTests : IDisposable
         Assert.Equal(address, this.Library.Address(kind, code));
 
     [Theory]
-    [InlineData("BRK-B", "BRKB")]
-    [InlineData("GOOGL", "GOOG")]
-    [InlineData("", "?")]
-    public void WithoutAPictureTheLettersStandIn(string code, string letters) =>
-        Assert.Equal(letters, PictureLibrary.Letters(code));
+    [InlineData(PictureKind.Ticker, "BRK-B", "BRKB")]
+    [InlineData(PictureKind.Ticker, "GOOGL", "GOOG")]
+    [InlineData(PictureKind.Currency, "USD", "$")]
+    [InlineData(PictureKind.Ticker, "USD", "USD")] // ProShares Ultra Semiconductors, not the dollar
+    [InlineData(PictureKind.Ticker, "", "?")]
+    public void WithoutAPictureTheLettersStandIn(PictureKind kind, string code, string letters) =>
+        Assert.Equal(letters, PictureLibrary.Letters(kind, code));
 
     public void Dispose() => Directory.Delete(this.folder, recursive: true);
 }

@@ -19,14 +19,17 @@ using AtlasLedger.Model;
 /// <param name="Reserve">A personal index's reserve asset: what it holds whatever it doesn't put in stocks; null for the other models.</param>
 /// <param name="Band">How far a holding may be off its weight, a fraction of the pool, before the run trades it.</param>
 /// <param name="RebalanceDay">The close at which the ledger trades every holding to its weight, whatever the band; null for none.</param>
-public sealed record ModelView(string Name, ModelKind Kind, CashRule CashRule, decimal? VolatilityTarget, int? Companies, IReadOnlyList<ModelLineView> Lines, bool IsInherited, Guid ModelId = default, IReadOnlyList<ThermostatView>? Thermostats = null, ReserveChoice? Reserve = null, decimal Band = 0m, DateOnly? RebalanceDay = null)
+public sealed record ModelView(string Name, ModelKind Kind, CashRule CashRule, decimal? VolatilityTarget, int? Companies, IReadOnlyList<ModelLineView> Lines, bool IsInherited, Guid ModelId = default, IReadOnlyList<ThermostatView>? Thermostats = null, ReserveChoice? Reserve = null, decimal Band = 0m, DateOnly? RebalanceDay = null, string? IndexCode = null)
 {
     /// <summary>
     /// Gets a value indicating whether whether Commit Changes can save what the page adds and removes: the portfolio's own model of fixed weights.  A parent's
     /// model is changed on the parent's page; a personal index's companies come from its ranking (a company is restricted, not
     /// removed).
     /// </summary>
-    public bool TakesLines => !this.IsInherited && this.Kind == ModelKind.FixedWeights;
+    public bool TakesLines => !this.IsInherited && this.Kind is ModelKind.FixedWeights or ModelKind.Manual;
+
+    /// <summary>Gets a value indicating whether weights can be typed for its lines: its own model of target weights (not Manual).</summary>
+    public bool TakesWeights => !this.IsInherited && this.Kind == ModelKind.FixedWeights;
 
     /// <summary>Gets a value indicating whether it has a thermostat: a personal index, the only model with one.</summary>
     public bool HasThermostat => this.Kind is ModelKind.ConstantWeightIndex or ModelKind.IndexWeightIndex;

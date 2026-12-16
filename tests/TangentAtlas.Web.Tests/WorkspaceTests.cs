@@ -183,7 +183,7 @@ public class WorkspaceTests
         Assert.Equal("$", Currencies.Symbol("PMD"));
         Assert.Equal("$", Currencies.Symbol("USD"));
         Assert.Equal("EUR", Currencies.Symbol("EUR"));
-        Assert.Equal("$", TangentAtlas.Web.Pictures.PictureLibrary.Letters("PMD"));
+        Assert.Equal("$", TangentAtlas.Web.Pictures.PictureLibrary.Letters(TangentAtlas.Web.Pictures.PictureKind.Currency, "PMD"));
 
         var folder = Directory.CreateTempSubdirectory();
         try

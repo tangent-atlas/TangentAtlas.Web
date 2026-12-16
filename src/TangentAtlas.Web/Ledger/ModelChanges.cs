@@ -22,7 +22,7 @@ public static class ModelChanges
     {
         null => "This portfolio has no model of its own yet: what it holds is tracked, not managed.",
         { IsInherited: true } => $"Its model, {model.Name}, belongs to a portfolio above it: change it there.",
-        { Kind: not ModelKind.FixedWeights } => "A personal index's companies come from its ranking: restrict a company to keep it out.",
+        { Kind: not (ModelKind.FixedWeights or ModelKind.Manual) } => "A personal index's companies come from its ranking: restrict a company to keep it out.",
         _ => null,
     };
 
@@ -55,7 +55,7 @@ public static class ModelChanges
         }
 
         var rows = new List<LedgerScriptOperation>();
-        var lines = model.Lines.Where(line => line.Class != AssetClass.Cash).ToDictionary(line => Workspace.KeyOf(line.Symbol, line.SecurityCurrency), StringComparer.Ordinal);
+        var lines = model.Lines.ToDictionary(Workspace.KeyOf, StringComparer.Ordinal);
         var created = new Dictionary<string, Guid>(StringComparer.Ordinal);
 
         void Write(ModelLineView? line, Guid assetId, decimal? fraction)
@@ -65,9 +65,18 @@ public static class ModelChanges
         }
 
         var gone = removed.ToHashSet(StringComparer.Ordinal);
+        var manual = model.Kind == ModelKind.Manual;
         foreach (var key in gone)
         {
-            if (lines.TryGetValue(key, out var line))
+            if (manual || key.StartsWith(Workspace.CashKeyOf(string.Empty), StringComparison.Ordinal))
+            {
+                // Nothing is sold (a Manual model is never traded, and a currency is what trades leave): the line is deleted (founder, December 15).
+                if (lines.TryGetValue(key, out var placeholder))
+                {
+                    rows.Add(NewPortfolios.DeleteRow("Weight", new { model.ModelId, placeholder.AssetId }, placeholder.RowVersion));
+                }
+            }
+            else if (lines.TryGetValue(key, out var line))
             {
                 if (line.Fraction != 0m)
                 {
@@ -80,11 +89,11 @@ public static class ModelChanges
             }
         }
 
-        var typed = weights ?? new Dictionary<string, decimal>();
+        var typed = manual ? new Dictionary<string, decimal>() : weights ?? new Dictionary<string, decimal>();   // Manual takes no weights
         var done = new HashSet<string>(gone, StringComparer.Ordinal);
-        foreach (var choice in added.DistinctBy(choice => Workspace.KeyOf(choice.Symbol, choice.Currency)))
+        foreach (var choice in added.DistinctBy(Workspace.KeyOf))
         {
-            var key = Workspace.KeyOf(choice.Symbol, choice.Currency);
+            var key = Workspace.KeyOf(choice);
             decimal? weight = typed.TryGetValue(key, out var given) ? given : null;
             done.Add(key);
             if (lines.TryGetValue(key, out var line))
@@ -94,6 +103,13 @@ public static class ModelChanges
                     Write(line, line.AssetId, weight);   // removed before: back in the model, held as it is unless weighted
                 }
 
+                continue;
+            }
+
+            if (choice.Class == AssetClass.Cash)
+            {
+                // A currency is the same security everywhere, under its fixed ID: never made here.
+                Write(null, listings.TryGetValue(key, out var held) ? held : CurrencyAssets.IdOf(choice.Currency) ?? throw new ArgumentException($"{choice.Currency} isn't a currency the ledger knows.", nameof(added)), null);
                 continue;
             }
 
@@ -126,7 +142,7 @@ public static class ModelChanges
         return rows;
     }
 
-    /// <summary>The household's listings by their key on the page: each ticker in each currency, to its asset.</summary>
+    /// <summary>The household's listings by their key on the page: each ticker in each currency, and each currency, to its asset.</summary>
     public static IReadOnlyDictionary<string, Guid> ListingsOf(AtlasLedger.Model.Replica.LedgerPartition partition)
     {
         ArgumentNullException.ThrowIfNull(partition);
@@ -136,6 +152,14 @@ public static class ModelChanges
             if (partition.FindAsset(symbol.NodeId) is { AssetType: not AssetType.Cash })
             {
                 listings.TryAdd(Workspace.KeyOf(symbol.Code.ToUpperInvariant(), symbol.Currency!), symbol.NodeId);
+            }
+        }
+
+        foreach (var symbol in partition.Symbols.Where(symbol => symbol.Scheme == SymbolScheme.Currency))
+        {
+            if (partition.FindAsset(symbol.NodeId) is { AssetType: AssetType.Cash } cash)
+            {
+                listings.TryAdd(Workspace.CashKeyOf(cash.QuoteCurrency), cash.AssetId);
             }
         }
 

@@ -4,9 +4,12 @@
 @inherits LedgerPage
 @using AtlasLedger.Model
 @inject MarketReturns Returns
+@inject PortfolioDrafts Drafts
 @* One holding in one portfolio (founder, December 11): opened from the holding's ⋯ menu or by double-clicking it.  First
    row, what it is and its alerts (the centre of the page); second, its part of the portfolio and its position in each
-   account, now and to come; then its fundamentals; then its trades. *@
+   account, now and to come; then its fundamentals; then its trades.  A security the portfolio doesn't hold, opened from the
+   Securities card, is shown "not held" (stock-picker-design.md §7): what it is, its chart and fundamentals, Restrict, and
+   Add to Holdings where the portfolio takes holdings by hand. *@
 <PageTitle>@Symbol · @(Portfolio?.Name ?? "Portfolio") · Tangent Atlas</PageTitle>
 <SectionContent SectionName="app-title"><Breadcrumb Trail="Trail" Current="@Symbol" /></SectionContent>
 
@@ -16,9 +19,77 @@
         <div class="ta-status" role="status"><span class="ta-chip ta-chip-warning">Ledger</span><span>@LedgerProblem</span></div>
     }
 
-    @if (Portfolio is not { } portfolio || Line is not { } line)
+    @if (Portfolio is { } unheldIn && Line is null && notHeld is { } security)
     {
-        if (LedgerProblem is null)
+        var restricted = IsRestricted(unheldIn, security);
+        var place = AddProblem(unheldIn, security);
+        var isCash = security.Class == AssetClass.Cash;
+        <div class="ta-holding-page">
+            <section class="ta-card ta-holding-security ta-holding-wide" aria-labelledby="holding-heading">
+                <div class="ta-holding-head">
+                    <Picture Kind="@(isCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@security.Symbol" />
+                    <div class="ta-holding-names">
+                        <h1 id="holding-heading" class="ta-card-title">@security.Name</h1>
+                        <p class="ta-card-sub">@security.Symbol · @Currencies.Name(security.Currency) · @AssetClasses.Singular(security.Class)@(security.Exchange is { } exchange ? $" · {exchange}" : "")</p>
+                    </div>
+                    @if (isCash)
+                    {
+                        @* A currency isn't restricted. *@
+                    }
+                    else if (restricted)
+                    {
+                        <button type="button" class="ta-btn ta-btn-small ta-btn-outline" disabled="@(saving || !RendererInfo.IsInteractive)" @onclick="() => SetRestrictedAsync(security.Symbol, false)"><Icon Name="allow" />Unrestrict</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="ta-btn ta-btn-small ta-btn-outline" disabled="@(saving || !RendererInfo.IsInteractive)" @onclick="() => SetRestrictedAsync(security.Symbol, true)"><Icon Name="restrict" />Restrict</button>
+                    }
+                </div>
+                @if (saveProblem is not null)
+                {
+                    <p class="ta-caption ta-problem" role="alert">@saveProblem</p>
+                }
+                @if (!isCash)
+                {
+                <div class="ta-holding-price">
+                    <span class="ta-card-figure">@(LastClose is { } last ? Currencies.Format(last.Value, security.Currency, 2) : "—")</span>
+                    @if (LastClose is { } closed)
+                    {
+                        <span class="ta-card-sub">Close, @closed.Date.ToString("MMMM d", English)</span>
+                    }
+                </div>
+                <ValueChart Points="Closes" Empty="@(historyProblem ?? "Loading its history…")" />
+                }
+                <div class="ta-holding-add">
+                    @if (TakesHoldings(unheldIn))
+                    {
+                        <button type="button" class="ta-btn ta-btn-primary" disabled="@(place is not null || !RendererInfo.IsInteractive)" title="@place" @onclick="() => AddToHoldings(unheldIn, security)"><Icon Name="add" />Add to Holdings</button>
+                        <span class="ta-caption">@(place ?? (ModeOf(unheldIn) == ManagedAs.Manual ? $"Not held in {unheldIn.Name}. Added as 0 shares, and saved with Commit Changes." : $"Not held in {unheldIn.Name}. Added with no weight until you type one, and saved with Commit Changes."))</span>
+                    }
+                    else
+                    {
+                        <span class="ta-caption">@($"Not held in {unheldIn.Name}.")</span>
+                    }
+                </div>
+            </section>
+
+            @if (!isCash)
+            {
+            <section class="ta-card ta-holding-wide" aria-labelledby="holding-fundamentals-heading">
+                <h2 id="holding-fundamentals-heading" class="ta-card-title">Fundamentals</h2>
+                <dl class="ta-holding-facts ta-holding-fundamentals">
+                    @foreach (var (name, figure, whole) in FundamentalsOf(fundamentals))
+                    {
+                        <dt>@name</dt><dd title="@whole">@figure</dd>
+                    }
+                </dl>
+            </section>
+            }
+        </div>
+    }
+    else if (Portfolio is not { } portfolio || Line is not { } line)
+    {
+        if (LedgerProblem is null && !lookingUp)
         {
             <section class="ta-card">
                 <h1 class="ta-card-title">Not in this portfolio</h1>
@@ -34,7 +105,7 @@
                     <Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" />
                     <div class="ta-holding-names">
                         <h1 id="holding-heading" class="ta-card-title">@line.Name</h1>
-                        <p class="ta-card-sub">@line.Symbol · @Currencies.Name(line.Currency) · @KindText(line.Class)</p>
+                        <p class="ta-card-sub">@line.Symbol · @Currencies.Name(line.Currency) · @AssetClasses.Singular(line.Class)</p>
                     </div>
                     @if (!line.IsCash)
                     {
@@ -205,6 +276,11 @@
     private SecurityFundamentalsAnswer? fundamentals;
     private string? fundamentalsFor;
 
+    /// <summary>The security when the portfolio doesn't hold it: from the ledger's list (or the household's), looked up once.</summary>
+    private SecurityChoice? notHeld;
+    private string? lookedUp;
+    private bool lookingUp;
+
     /// <summary>The portfolio it is in.</summary>
     [Parameter] public Guid PortfolioId { get; set; }
 
@@ -245,6 +321,7 @@
     protected override async Task OnParametersSetAsync()
     {
         await base.OnParametersSetAsync();
+        await LookUpAsync();
         if (Lease is not { } lease || Ledger?.TenantIds is not { Count: > 0 } tenants || fundamentalsFor == Symbol)
         {
             return;
@@ -252,7 +329,7 @@
 
         fundamentalsFor = Symbol;
         fundamentals = null;
-        if (Line is not { IsCash: false })
+        if (ChartSymbol is null)
         {
             return;
         }
@@ -285,18 +362,90 @@
         yield return ("Next earnings", found?.NextEarnings?.ToString("MMMM d, yyyy", English) ?? "—", null);
     }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    /// <summary>The security a chart and fundamentals are for: the holding's, or the one not held; none for cash.</summary>
+    private string? ChartSymbol => Line is { } held ? (held.IsCash ? null : held.Symbol) : notHeld is { Class: not AssetClass.Cash } security ? security.Symbol : null;
+
+    /// <summary>The last close the chart has, for a security not held (the page has no live price for it).</summary>
+    private (DateOnly Date, decimal Value)? LastClose => closes.Count > 0 ? closes[^1] : null;
+
+    /// <summary>
+    /// A security the portfolio doesn't hold, looked up once: the household's own (it may hold it elsewhere), else the ledger's
+    /// list.  None (the page says it isn't in the portfolio) when neither knows it.
+    /// </summary>
+    private async Task LookUpAsync()
     {
-        if (Line is not { IsCash: false } line || Lease is not { } lease || Ledger?.TenantIds is not { Count: > 0 } tenants || historyFor == line.Symbol)
+        if (Portfolio is not { } portfolio || Line is not null || lookedUp == Symbol || Lease is not { } lease)
         {
             return;
         }
 
-        historyFor = line.Symbol;
+        lookedUp = Symbol;
+        notHeld = null;
+        var currency = Currency ?? portfolio.TradingCurrency;
+        lookingUp = true;
         try
         {
-            var data = await Returns.GetAsync((names, token) => lease.GetMarketHistoryAsync(tenants[0], names, token), [line.Symbol], CancellationToken.None);
-            if (data.Tickers.TryGetValue(NewPortfolios.Normalize(line.Symbol), out var returns) && returns.Closes is { } prices)
+            var listed = await lease.ListedSecuritiesAsync(PortfolioId, null, [Symbol], currency, CancellationToken.None);
+            var household = lease.SecurityChoicesOf(PortfolioId, currency);
+            notHeld = SecuritySearch.Merge(household, listed)
+                .Where(choice => string.Equals(choice.Symbol, Symbol, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(choice => choice.Class == AssetClass.Cash)   // a ticker before a currency with the same code
+                .FirstOrDefault();
+        }
+        catch (LedgerUnavailableException)
+        {
+            notHeld = lease.SecurityChoicesOf(PortfolioId, currency).FirstOrDefault(choice => string.Equals(choice.Symbol, Symbol, StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            lookingUp = false;
+        }
+    }
+
+    /// <summary>The portfolio's method, as its page has it (a change not yet committed included).</summary>
+    private ManagedAs ModeOf(PortfolioView portfolio) => Drafts.Find(PortfolioId)?.Mode ?? Management.Of(portfolio.Model);
+
+    /// <summary>Whether its method takes holdings by hand (target weights).</summary>
+    private bool TakesHoldings(PortfolioView portfolio) => Management.TakesLines(ModeOf(portfolio));
+
+    private static bool IsRestricted(PortfolioView portfolio, SecurityChoice security) =>
+        (portfolio.Restrictions ?? []).Any(restriction => restriction.Scheme == SymbolScheme.Ticker && string.Equals(restriction.Code, security.Symbol, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Why it can't be added: restricted here, not offered by a broker here, or added already (not yet committed); null when it can.</summary>
+    private string? AddProblem(PortfolioView portfolio, SecurityChoice security) =>
+        IsRestricted(portfolio, security) ? "Restricted here: unrestrict it first."
+        : portfolio.OfferProblem([security]) is { } unoffered ? unoffered
+        : (Drafts.Find(PortfolioId)?.Added ?? []).Any(choice => Workspace.KeyOf(choice) == Workspace.KeyOf(security)) ? "Added. Commit Changes on the portfolio's page saves it."
+        : null;
+
+    /// <summary>
+    /// Adds it to the portfolio's changes, as the Securities card does (a line with no weight, saved with Commit Changes),
+    /// and goes back to the portfolio, where its tile shows.
+    /// </summary>
+    private void AddToHoldings(PortfolioView portfolio, SecurityChoice security)
+    {
+        if (AddProblem(portfolio, security) is not null || !TakesHoldings(portfolio))
+        {
+            return;
+        }
+
+        var draft = Drafts.Find(PortfolioId) ?? new PortfolioDraft(null, null, null, [], [], new Dictionary<string, decimal>(StringComparer.Ordinal));
+        Drafts.Keep(PortfolioId, draft with { Added = [.. draft.Added, security with { Size = 0m }] });
+        Navigation.NavigateTo($"portfolios/{PortfolioId}");
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (ChartSymbol is not { } symbol || Lease is not { } lease || Ledger?.TenantIds is not { Count: > 0 } tenants || historyFor == symbol)
+        {
+            return;
+        }
+
+        historyFor = symbol;
+        try
+        {
+            var data = await Returns.GetAsync((names, token) => lease.GetMarketHistoryAsync(tenants[0], names, token), [symbol], CancellationToken.None);
+            if (data.Tickers.TryGetValue(NewPortfolios.Normalize(symbol), out var returns) && returns.Closes is { } prices)
             {
                 // Closes as they would have been at today's share count: each before a split divided by it (NVDA's 10-for-1
                 // in June 2024), so a split isn't a fall.
@@ -339,13 +488,6 @@
 
     private static string Shares(decimal quantity) => Math.Abs(quantity) >= 1_000m ? Currencies.Compact(quantity) : quantity.ToString("#,##0.####", English);
 
-    private static string KindText(AssetClass kind) => kind switch
-    {
-        AssetClass.Stocks => "Stock",
-        AssetClass.Cash => "Cash",
-        var other => other.ToString(),
-    };
-
     private static string RingLabel(WorkspaceLine line) =>
         $"{line.Symbol} is {(line.Weight ?? 0m).ToString("P1", English)} of the portfolio" + (line.Target is { } target ? $"; its target is {(line.IsRestricted ? 0m : target).ToString("P1", English)}." : ".");
 
@@ -373,7 +515,9 @@
             ? account.Name + (account.Number is { } number ? $" {number}" : string.Empty)
             : line.Accounts?.FirstOrDefault(share => share.AccountId == accountId)?.AccountName ?? "Account";
 
-    private async Task SetRestrictedAsync(WorkspaceLine line, bool restricted)
+    private Task SetRestrictedAsync(WorkspaceLine line, bool restricted) => SetRestrictedAsync(line.Symbol, restricted);
+
+    private async Task SetRestrictedAsync(string symbol, bool restricted)
     {
         if (Lease is null || saving)
         {
@@ -384,7 +528,7 @@
         saveProblem = null;
         try
         {
-            await Lease.SetRestrictedAsync(PortfolioId, SymbolScheme.Ticker, line.Symbol, restricted, CancellationToken.None);
+            await Lease.SetRestrictedAsync(PortfolioId, SymbolScheme.Ticker, symbol, restricted, CancellationToken.None);
         }
         catch (LedgerWriteException exception)
         {

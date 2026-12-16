@@ -1,31 +1,31 @@
 // The site's menus (the ⋯ item menus and "+ New"): native <details> disclosures.  This closes an open one when a choice is
-// made, when the person clicks elsewhere or presses Esc, and when another opens; and moves through its items with the arrow
-// keys, as a menu does.  A menu opens leftward from its button, unless that would put it past the left edge of what holds it
-// (a tile in the first column of a scrolling holdings card): then rightward.
+// made, when the person clicks elsewhere or presses Esc, when what it sits in scrolls, and when another opens; and moves
+// through its items with the arrow keys, as a menu does.  An open menu is placed against the window, not the card, so a
+// scrolling card never cuts it off: below its button, its right edge at the button's; above it, or from its left edge, where
+// there is no room.
 (() => {
     const menus = 'details.ta-item-menu, details.ta-add-menu';
     const choice = '[role="menuitem"], [role="menuitemradio"]';
     const items = (menu) => [...menu.querySelectorAll(`:is(${choice}):not([disabled]):not([aria-disabled="true"])`)];
-    const scroller = (element) => {
-        for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-            const style = getComputedStyle(parent);
-            if (/(auto|scroll|hidden)/.test(style.overflowX + style.overflowY)) {
-                return parent.getBoundingClientRect();
-            }
-        }
-
-        return { left: 0 };
-    };
     const place = (menu) => {
         const list = menu.querySelector('.ta-item-menu-list');
-        if (!list) {
-            return;
+        const button = menu.querySelector('summary');
+        if (!list || !button || menu.classList.contains('ta-card-grip-menu')) {
+            return;   // the dashboard's grip menu opens beside its grip (app.css)
         }
 
-        menu.classList.remove('ta-item-menu-rightward');
-        if (list.getBoundingClientRect().left < Math.max(0, scroller(menu).left)) {
-            menu.classList.add('ta-item-menu-rightward');
-        }
+        const gap = 4;
+        const edge = 8;
+        const at = button.getBoundingClientRect();
+        list.style.position = 'fixed';
+        list.style.right = 'auto';
+        const { width, height } = list.getBoundingClientRect();
+        const left = at.right - width >= edge ? at.right - width : at.left;
+        const below = at.bottom + gap;
+        const above = at.top - gap - height;
+        const top = below + height <= window.innerHeight - edge || above < edge ? below : above;
+        list.style.left = `${Math.max(edge, Math.min(left, window.innerWidth - edge - width))}px`;
+        list.style.top = `${Math.max(edge, Math.min(top, window.innerHeight - edge - height))}px`;
     };
     const close = (menu, focus) => {
         menu.removeAttribute('open');
@@ -82,6 +82,16 @@
 
         const at = list.indexOf(document.activeElement);
         const next = event.key === 'ArrowDown' ? (at + 1) % list.length : (at <= 0 ? list.length - 1 : at - 1);
-        list[next].focus();
+        list[next].focus({ preventScroll: true });
     });
+
+    // The button moves away from its menu: the menu closes, as a desktop menu does.
+    document.addEventListener('scroll', (event) => {
+        for (const open of document.querySelectorAll(`${menus}[open]`)) {
+            if (event.target.contains(open)) {
+                close(open, false);
+            }
+        }
+    }, { capture: true, passive: true });
+    window.addEventListener('resize', () => document.querySelectorAll(`${menus}[open]`).forEach((open) => close(open, false)));
 })();

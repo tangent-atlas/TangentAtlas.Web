@@ -37,7 +37,7 @@ public static class PortfolioStatus
         {
             ModelKind.FixedWeights => "Target weights",
             ModelKind.ConstantWeightIndex or ModelKind.IndexWeightIndex when model.Companies is { } companies =>
-                $"Personal index of {companies.ToString("N0", English)} {(companies == 1 ? "company" : "companies")}",
+                $"Personal index of {companies.ToString("N0", English)} {(companies == 1 ? "company" : "companies")}{RankedBy(model.IndexCode)}",
             _ => null,
         };
         if (mode is null)
@@ -49,6 +49,10 @@ public static class PortfolioStatus
             ? $"{mode}, with a {Percent(target)} volatility target."
             : mode + ".";
     }
+
+    /// <summary>The ranking, said only when it isn't market value (founder, December 15: by market value, nothing changes).</summary>
+    private static string RankedBy(string? indexCode) =>
+        indexCode is null || string.Equals(indexCode, Management.IndexCode, StringComparison.OrdinalIgnoreCase) ? string.Empty : $" ranked by {Management.RankingLabel(indexCode).ToLowerInvariant()}";
 
     private static string Percent(decimal fraction) => Math.Round(fraction * 100m, 0, MidpointRounding.AwayFromZero).ToString("0", English) + "%";
 }

@@ -26,6 +26,12 @@ public class PortfolioDraftsTests(SignedInLedgerSiteFactory factory) : IClassFix
         Assert.Equal(dial, drafts.Find(First));
         Assert.Null(drafts.Find(Second));
 
+        // What it is ranked by is a change like the dials (founder, December 15), kept across a visit to Settings.
+        var ranked = new PortfolioDraft(null, null, null, [], [], new Dictionary<string, decimal>(), "TA500Q");
+        Assert.False(ranked.IsEmpty);
+        drafts.Keep(Second, ranked);
+        Assert.Equal("TA500Q", drafts.Find(Second)?.IndexCode);
+
         // Committed or discarded: nothing left to keep.
         drafts.Keep(First, new PortfolioDraft(null, null, null, [], [], new Dictionary<string, decimal>()));
         Assert.Null(drafts.Find(First));

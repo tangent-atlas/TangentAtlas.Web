@@ -98,7 +98,7 @@
                         <p class="ta-card-sub">@($"A {NewAccounts.Label(chosenKind).ToLowerInvariant()} account at {at.Name}.") @Explain(chosenKind)</p>
                     </div>
                 </div>
-                <fieldset class="ta-step" disabled="@IsDisabled">
+                <fieldset class="ta-step" disabled="@(IsDisabled || unopened is not null)">
                     <label class="ta-field">
                         <span>Name</span>
                         <input class="ta-input" maxlength="@NewPortfolios.MaximumNameLength" @bind="name" />
@@ -124,7 +124,7 @@
                 }
 
                 <div class="ta-form-actions">
-                    <button type="submit" class="ta-btn ta-btn-primary" disabled="@IsDisabled">@(saving ? "Adding…" : "Add account")</button>
+                    <button type="submit" class="ta-btn ta-btn-primary" disabled="@IsDisabled">@(saving ? "Adding…" : unopened is not null ? "Try again" : "Add account")</button>
                     <a class="ta-btn ta-btn-outline" href="@StepHref(chosenKind, null)">Back</a>
                     <a class="ta-btn ta-btn-outline" href="@CancelHref">Cancel</a>
                     @if (chosenKind == NewAccountKind.Brokerage && Parent?.ModelName is { } model)
@@ -149,6 +149,9 @@
     private string? description;
     private decimal? amount;
     private bool saving;
+
+    /// <summary>The account added whose opening balance wasn't taken: the button sends the balance again, not a second account.</summary>
+    private NewAccountWrite? unopened;
     private List<string> problems = [];
 
     /// <summary>The portfolio it goes in.</summary>
@@ -240,8 +243,15 @@
         saving = true;
         try
         {
-            var accountId = await Lease.CreateAccountAsync(plan, CancellationToken.None);
+            var accountId = unopened is { } write
+                ? await Lease.OpenBalanceAsync(plan.TenantId, write, CancellationToken.None)
+                : await Lease.CreateAccountAsync(plan, CancellationToken.None);
             Navigation.NavigateTo($"accounts/{accountId}");
+        }
+        catch (OpeningBalanceException exception)
+        {
+            unopened = exception.Write;
+            problems = [exception.Message];
         }
         catch (LedgerWriteException exception)
         {

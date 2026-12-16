@@ -62,6 +62,9 @@ public sealed class StandInLedger : HttpMessageHandler
     /// <summary>Gets or sets a value indicating whether whether the person has starred the Joe 10 portfolio.</summary>
     public bool IsStarred { get; set; } = true;
 
+    /// <summary>Gets or sets a value indicating whether the accounts' broker doesn't answer: an opening balance is refused with 503.</summary>
+    public bool IsBrokerDown { get; set; }
+
     /// <summary>Gets or sets a value indicating whether whether the ledger has measured the Joe 10 portfolio yet (its statistics exist after its first close).</summary>
     public bool IsPortfolioMeasured { get; set; } = true;
 
@@ -156,7 +159,9 @@ public sealed class StandInLedger : HttpMessageHandler
             var found = codes.Length > 0
                 ? listed.Where(security => codes.Contains(security.code, StringComparer.OrdinalIgnoreCase))
                 : listed.Where(security => q.Length > 0 && (security.code.StartsWith(q, StringComparison.OrdinalIgnoreCase) || security.name.Contains(q, StringComparison.OrdinalIgnoreCase)));
-            return Ok(JsonSerializer.Serialize(found.ToArray(), Json));
+            var answer = Ok(JsonSerializer.Serialize(found.ToArray(), Json));
+            answer.Headers.Add("Securities-Listed", listed.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return answer;
         }
 
         // Fundamentals (made up): MSFT has some, every other ticker none.
@@ -320,6 +325,11 @@ public sealed class StandInLedger : HttpMessageHandler
             // The ledger discards a cleared trade.
             this.Publish(tenantId, new LedgerSyncChanges { TradeAllocation = new() { Deleted = [new TradeAllocationDto { TradeAllocationId = Guid.Parse(match.Groups[5].Value) }] } });
             return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+
+        if (match.Groups[4].Value == "opening-balance" && this.IsBrokerDown)
+        {
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
         }
 
         if (match.Groups[3].Success)

@@ -70,6 +70,18 @@ public class PortfolioStatusTests
     }
 
     [Fact]
+    public void TheRankingIsSaidOnlyWhenItIsntMarketValue()
+    {
+        // Founder, December 15: by market value nothing changes; another ranking is named.
+        static ModelView Index(string? code) =>
+            new("Joe 20", ModelKind.ConstantWeightIndex, CashRule.None, 0.18m, 20, [], false, Guid.NewGuid(), [new ThermostatView("PMD", 0.3m, 0.5m, new DateOnly(2026, 11, 27), null)], IndexCode: code);
+
+        Assert.Equal("Personal index of 20 companies, with a 18% volatility target.", PortfolioStatus.Of(Portfolio("Joe 20", Index(null))));
+        Assert.Equal("Personal index of 20 companies, with a 18% volatility target.", PortfolioStatus.Of(Portfolio("Joe 20", Index(Management.IndexCode))));
+        Assert.Equal("Personal index of 20 companies ranked by quality, with a 18% volatility target.", PortfolioStatus.Of(Portfolio("Joe 20", Index(Management.QualityIndexCode))));
+    }
+
+    [Fact]
     public void NothingItSaysLooksAhead()
     {
         // The words a prediction would need never appear (household-product.md §7).
