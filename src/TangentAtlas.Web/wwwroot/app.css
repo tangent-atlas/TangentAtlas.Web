@@ -2319,6 +2319,15 @@ a.ta-icon-btn {
 .ta-input-shares { width: 100%; }
 .ta-holdings-edit-ticker { font-weight: 600; }
 .ta-hint-inline { margin-left: 8px; color: var(--ta-text-muted); font-size: 13px; }
+/* When the prices are from, beside a Holdings heading: small and muted, there for anyone who looks (prices update
+   quietly, without a flash).  The heading's own controls stay at the right. */
+.ta-prices-as-of {
+    font-size: 13px;
+    color: var(--ta-text-muted);
+}
+
+.ta-contents-head .ta-prices-as-of { margin-right: auto; }   /* by the heading, not centred by space-between */
+
 .ta-contents-actions { display: inline-flex; align-items: center; gap: 12px; }
 .ta-input-suffix, .ta-input-prefix { display: inline-flex; align-items: center; gap: 4px; }
 

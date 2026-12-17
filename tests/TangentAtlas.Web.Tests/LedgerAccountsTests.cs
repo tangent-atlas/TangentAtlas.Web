@@ -99,6 +99,8 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         var html = WebUtility.HtmlDecode(await this.client.GetStringAsync("/portfolios/4a6f6531-3020-7061-7065-7200000000a2", TestContext.Current.CancellationToken));
 
         Assert.Contains("<ol><li><a href=\"dashboard\">Dashboard</a></li><li aria-current=\"page\">Joe 10</li></ol>", html);   // the trail, no value
+        Assert.Matches(@"id=""holdings-heading"" class=""ta-card-title"">Holdings</h2>\s*<span class=""ta-prices-as-of"">Prices as of November 13, 4:35 PM ET</span>", html);   // quiet prices say when they're from
+        Assert.DoesNotContain("ta-moved-", html);   // and never flash (founder, December 17)
 
         // Members, as on the dashboard: its account, opening the account's page, valued to the dollar, with its star (founder,
         // November 28: any member can be starred); "+ New" offers a chart too.
@@ -293,6 +295,8 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         Assert.Contains("USD", html);
         Assert.Contains("<polyline", html);        // the value at each close
         Assert.Contains("Updated November 13, 4:35 PM New York time.", html);
+        Assert.Contains("<span class=\"ta-prices-as-of\">Prices as of November 13, 4:35 PM ET</span>", html);   // quiet prices say when they're from
+        Assert.DoesNotContain("ta-moved-", html);                                                                // and never flash
     }
 
     [Fact]

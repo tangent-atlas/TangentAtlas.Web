@@ -158,6 +158,10 @@
                  @ondragover:preventDefault @ondrop="DropOnHoldings">
             <div class="ta-class-head">
                 <h2 id="holdings-heading" class="ta-card-title">Holdings</h2>
+                @if (PricesAsOf is { Length: > 0 } pricesAsOf)
+                {
+                    <span class="ta-prices-as-of">@pricesAsOf</span>
+                }
                 @* Sort and View, as File Explorer's (founder, December 8): two buttons, each a short menu, in place of three
                    lists and an arrow.  Group is None or Asset class; groupings not supported yet aren't offered (founder, December 8). *@
                 <span class="ta-class-controls">
