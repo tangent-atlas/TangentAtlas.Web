@@ -37,7 +37,10 @@ public static class Management
     /// </summary>
     public const string IndexCode = "TA500";
 
-    /// <summary>The index ranked by quality, once its definition is published and its rankings kept (founder, December 14–15).</summary>
+    /// <summary>
+    /// The index ranked by quality (the Joe 100 Quality's rule: the 200 largest by gross profit to assets, or return on assets
+    /// for banks and insurers, from the SEC filings made by the ranking day), offered once the ledger keeps its rankings.
+    /// </summary>
     public const string QualityIndexCode = "TA500Q";
 
     /// <summary>A new personal index's companies, until the person chooses (the Joe 10's).</summary>
@@ -51,10 +54,11 @@ public static class Management
 
     /// <summary>
     /// Gets what a personal index may be ranked by, in the order "Ranked by" lists them, with the name it says (founder, December
-    /// 15: "Market value", not "Value", which in finance means cheap stocks).  An index is offered only once the ledger has
-    /// rankings for it; until then it is listed but can't be chosen.
+    /// 16: "Size", the default, by full market value; and "Quality", by profitability, the ledger's TA500Q).  Switching changes
+    /// the whole universe: with N companies, Size holds the N largest and Quality the N most profitable of the 200 largest.  An
+    /// index is offered only once the ledger has rankings for it; until then it is listed but can't be chosen.
     /// </summary>
-    public static IReadOnlyList<(string Code, string Label)> Rankings { get; } = [(IndexCode, "Market value"), (QualityIndexCode, "Quality")];
+    public static IReadOnlyList<(string Code, string Label)> Rankings { get; } = [(IndexCode, "Size"), (QualityIndexCode, "Quality")];
 
     /// <summary>A mode's name, as the drop-down and the status line say it.</summary>
     public static string Label(ManagedAs mode, string? parent = null) => mode switch

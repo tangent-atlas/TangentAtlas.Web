@@ -129,9 +129,10 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
     [Fact]
     public void TheRankingsAreNamedForWhatTheyRankBy()
     {
-        // Founder, December 15: "Market value", not "Value" (in finance, cheap stocks); quality is "Quality".
-        Assert.Equal(["Market value", "Quality"], Management.Rankings.Select(ranking => ranking.Label));
-        Assert.Equal("Market value", Management.RankingLabel(null));
+        // Founder, December 16: "Size" (market value, the default) and "Quality" (profitability).
+        Assert.Equal(["Size", "Quality"], Management.Rankings.Select(ranking => ranking.Label));
+        Assert.Equal([Management.IndexCode, Management.QualityIndexCode], Management.Rankings.Select(ranking => ranking.Code));
+        Assert.Equal("Size", Management.RankingLabel(null));
         Assert.Equal("Quality", Management.RankingLabel("ta500q"));
         Assert.Equal("SP500", Management.RankingLabel("SP500"));
     }
