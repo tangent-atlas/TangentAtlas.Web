@@ -1,11 +1,14 @@
-@* The temperature bar (founder, December 6): stocks hot on the left, the reserve cold on the right.  A thin bar; the
-   widths are whole percents, so they always make a whole bar, and the screen reader hears the shares. *@
-<div role="img" aria-label="@($"Stocks {Stocks}%, reserve {100 - Stocks}%")" style="display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--bg-neutral); margin: 4px 0 6px;">
-    <div style="width: @(Stocks)%; background: #E24B4A;"></div>
-    <div style="width: @(100 - Stocks)%; background: #378ADD;"></div>
+@* The temperature bar (founder, December 6): stocks hot on the left, the reserve cold on the right.  A thin bar (founder,
+   December 17: the thin bar's look on the dashboard too, in place of the tall bar of asset classes); the widths are whole
+   percents, so they always make a whole bar.  The shares are said on hover and to a screen reader. *@
+<div class="ta-temperature" role="img" aria-label="@Words" title="@Words">
+    <div class="ta-temperature-stocks" style="width: @(Stocks)%;"></div>
+    <div class="ta-temperature-reserve" style="width: @(100 - Stocks)%;"></div>
 </div>
 
 @code {
     /// <summary>The stocks' share of the bar, in whole percent; the reserve is the rest.</summary>
     [Parameter, EditorRequired] public int Stocks { get; set; }
+
+    private string Words => $"Stocks {Stocks}%, reserve {100 - Stocks}%";
 }

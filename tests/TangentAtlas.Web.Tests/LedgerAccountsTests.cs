@@ -34,10 +34,13 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         Assert.DoesNotContain("Updated ", html);   // no "Updated …" line under Members
         Assert.Matches(@"<span class=""ta-member-tools""><button type=""button"" class=""ta-member-star""[^>]*aria-label=""Unstar Joe 10""[\s\S]*?<summary class=""ta-item-menu-button"" aria-label=""Actions for Joe 10""", html);   // the star, then the ⋯ menu
 
-        // The card of the starred portfolio (the person's own favorite; another user's is not theirs), in Ken's layout, its
-        // bar by asset class in whole percent.
+        // The card of the starred portfolio (the person's own favorite; another user's is not theirs), in Ken's layout: as the
+        // portfolio's Summary, its Actual and Five Year History, each with the thin temperature bar (founder, December 17),
+        // in place of the tall bar of asset classes.
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "ta-portfolio-card\""));
-        Assert.Contains("aria-label=\"Joe 10: Stocks 88%, Cash 12%\"", html);
+        Assert.DoesNotContain("aria-label=\"Joe 10: Stocks 88%, Cash 12%\"", html);
+        Assert.Matches(@"<h3 class=""ta-stat-title"">Actual</h3>\s*<div class=""ta-temperature"" role=""img"" aria-label=""Stocks \d+%, reserve \d+%""", html);
+        Assert.Matches(@">Five Year History</h3>", html);
         Assert.DoesNotContain("Since October 15, 2026", html);   // no "since" line (founder, November 27)
         Assert.Contains("class=\"ta-holdings-name ta-card-link\" href=\"portfolios/4a6f6531-3020-7061-7065-7200000000a2\"", html);   // the whole card opens it
         Assert.Matches(@"Return</span><span class=""ta-plan-value"">4\.9%", html);   // under a year: not annualized

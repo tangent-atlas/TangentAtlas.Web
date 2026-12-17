@@ -3730,6 +3730,20 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 /* The portfolio card on its own page: Actual, then Five Year History, each its own headings, the figures one size. */
 .ta-stat-section { padding-top: 0; }
 
+/* The temperature bar (TemperatureBar.razor): stocks hot, the reserve cold, thin, on the dashboard's Portfolio card and the
+   portfolio page's Summary alike (founder, December 17). */
+.ta-temperature {
+    display: flex;
+    height: 8px;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--bg-neutral);
+    margin: 4px 0 6px;
+}
+
+.ta-temperature-stocks { background: #E24B4A; }
+.ta-temperature-reserve { background: #378ADD; }
+
 /* The portfolio page's Summary, tightened (founder, December 8): the description close under the title, less air between
    the two sections and their rows, the figures a size smaller. */
 .ta-summary .ta-portfolio-card-head { margin-bottom: 12px; }
