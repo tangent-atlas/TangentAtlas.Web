@@ -157,7 +157,7 @@
                             <Picture Kind="@(holding.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@holding.Symbol" />
                             <div class="ta-holding-symbol">@holding.Name</div>
                             <div class="ta-holding-shares">@Shares(holding.Quantity)</div>
-                            <div class="ta-holding-price"><MovingNumber Value="holding.Price" Text="@Money(holding.Price, holding.SecurityCurrency, 2)" /> per share</div>
+                            <div class="ta-holding-price">@Money(holding.Price, holding.SecurityCurrency, 2) per share</div>
                             <div class="ta-holding-value" title="@Money(holding.MarketValue, account.Currency, 2)">@Currencies.Abbreviate(holding.MarketValue, account.Currency)</div>
                         </div>
                     }
@@ -176,7 +176,7 @@
                                 <th scope="row"><span class="ta-details-name"><Picture Kind="@(holding.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@holding.Symbol" /><span>@holding.Name</span></span></th>
                                 <td class="ta-hidden-column">@holding.SecurityCurrency</td>
                                 <td title="@holding.Quantity.ToString("N0", English)">@Currencies.Compact(holding.Quantity)</td>
-                                <td><MovingNumber Value="holding.Price" Text="@Money(holding.Price, holding.SecurityCurrency, 2)" /></td>
+                                <td>@Money(holding.Price, holding.SecurityCurrency, 2)</td>
                                 <td class="ta-hidden-column">@(holding.Rate?.ToString("0.######", English) ?? "—")</td>
                                 <td title="@Money(holding.MarketValue, account.Currency)">@Currencies.Abbreviate(holding.MarketValue, account.Currency)</td>
                                 <td>@Percent(holding.Weight)</td>

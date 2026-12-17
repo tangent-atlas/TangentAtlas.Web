@@ -302,7 +302,7 @@
                                         }
                                         else if (PriceOf(line) is { } price)
                                         {
-                                            <MovingNumber Value="price" Text="@Figure(price, line.Currency, portfolio.Currency)" />
+                                            @Figure(price, line.Currency, portfolio.Currency)
                                         }</td>
                                         @* Whole dollars (founder, December 11): exact, so the column reconciles with the broker's statement and
                                            its rows compare; cents only on prices. *@
