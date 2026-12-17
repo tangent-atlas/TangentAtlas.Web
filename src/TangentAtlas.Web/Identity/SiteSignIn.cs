@@ -29,6 +29,9 @@ public static class SiteSignIn
     /// <summary>The claim every signed-in person must carry: their object ID in the external tenant (bind on oid, never sub).</summary>
     public const string ObjectIdClaim = "oid";
 
+    /// <summary>The ID token's claim that names the account to Entra, sent back on sign-out as logout_hint.</summary>
+    public const string LoginHintClaim = "login_hint";
+
     /// <summary>When this website started: its in-memory token cache holds nothing older.</summary>
     private static readonly DateTimeOffset Started = DateTimeOffset.UtcNow;
 
@@ -36,24 +39,13 @@ public static class SiteSignIn
     public static string DeveloperSettingsPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TangentAtlas", "website.json");
 
-    public static IServiceCollection AddSiteSignIn(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
+    public static IServiceCollection AddSiteSignIn(this IServiceCollection services, IConfiguration configuration)
     {
         var provider = configuration.GetSection(IdentityProviderOptions.SectionName).Get<IdentityProviderOptions>() ?? new();
         var ledger = configuration.GetSection(LedgerOptions.SectionName).Get<LedgerOptions>() ?? new();
         services.AddSingleton(provider);
         services.AddSingleton(ledger);
         services.AddScoped<TangentAtlas.Web.Ledger.PortfolioDrafts>();   // a portfolio page's uncommitted changes, per connection
-
-        if (DevelopmentSignIn.IsOn(configuration, environment, ledger))
-        {
-            // On a developer's computer, nobody signs in: the pages act as the local ledger's one person.
-            services.AddSingleton<DevelopmentSignInMarker>();
-            services.AddAuthentication(DevelopmentSignIn.SchemeName).AddScheme<AuthenticationSchemeOptions, DevelopmentSignIn>(DevelopmentSignIn.SchemeName, null);
-            AddLiveLedgers(services, ledger);
-            services.AddAuthorization();
-            services.AddCascadingAuthenticationState();
-            return services;
-        }
 
         var authentication = services.AddAuthentication(options =>
         {
@@ -95,7 +87,16 @@ public static class SiteSignIn
                 options.Scope.Add("email");
             });
 
-            AddLiveLedgers(services, ledger);
+            // The signed-in pages' live ledgers.  A sync request waits up to 30 seconds for a change (a long poll), so the
+            // client waits longer than that before it calls the ledger unreachable.
+            services.AddHttpClient(LiveLedgers.HttpClientName, client =>
+            {
+                client.BaseAddress = new Uri(ledger.Server!);
+                client.Timeout = TimeSpan.FromSeconds(75);
+            });
+            services.AddSingleton<LiveLedgers>();
+            services.TryAddSingleton(TimeProvider.System);
+            services.AddSingleton<MarketReturns>();   // the five-year preview's returns, worked out once and shared
         }
         else
         {
@@ -109,7 +110,6 @@ public static class SiteSignIn
                     options.ResponseType = OpenIdConnectResponseType.IdToken;
                     options.ResponseMode = OpenIdConnectResponseMode.FormPost;
                     options.UsePkce = false;                  // no authorization code is redeemed
-                    options.SaveTokens = false;
                     options.Scope.Clear();
                     options.Scope.Add("openid");
                     options.Scope.Add("profile");
@@ -149,21 +149,6 @@ public static class SiteSignIn
         }
     }
 
-    /// <summary>The signed-in pages' live ledgers.</summary>
-    private static void AddLiveLedgers(IServiceCollection services, LedgerOptions ledger)
-    {
-        // A sync request waits up to 30 seconds for a change (a long poll), so the
-        // client waits longer than that before it calls the ledger unreachable.
-        services.AddHttpClient(LiveLedgers.HttpClientName, client =>
-        {
-            client.BaseAddress = new Uri(ledger.Server!);
-            client.Timeout = TimeSpan.FromSeconds(75);
-        });
-        services.AddSingleton<LiveLedgers>();
-        services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton<MarketReturns>();   // the five-year preview's returns, worked out once and shared
-    }
-
     private static void ConfigureCookie(CookieAuthenticationOptions options)
     {
         options.Cookie.Name = "TangentAtlas.SignIn";
@@ -178,7 +163,10 @@ public static class SiteSignIn
         options.AccessDeniedPath = "/account/unavailable";
     }
 
-    /// <summary>What both ways of signing in share: the callbacks, the claims as Entra names them, sign-up, and oid.</summary>
+    /// <summary>
+    /// What both ways of signing in share: the callbacks, the claims as Entra names them, sign-up, oid, and a sign-out that
+    /// names whose session ends.
+    /// </summary>
     private static void ConfigureOpenIdConnect(OpenIdConnectOptions options)
     {
         options.GetClaimsFromUserInfoEndpoint = false;
@@ -192,6 +180,13 @@ public static class SiteSignIn
         options.CallbackPath = "/signin-oidc";
         options.SignedOutCallbackPath = "/signout-callback-oidc";
 
+        // Sign-out names the person, or Entra External ID shows its account picker and stays on its own "signed out" page
+        // instead of returning here; with several of the predefined people signed in on one browser, the next sign-in then
+        // takes whichever is left.  So the sign-in cookie keeps the ID token (an identity assertion only: it opens no API),
+        // which the handler sends back as id_token_hint, and the login_hint claim goes as logout_hint when the registration
+        // issues it (the optional claim login_hint).
+        options.SaveTokens = true;
+
         var redirect = options.Events.OnRedirectToIdentityProvider;
         options.Events.OnRedirectToIdentityProvider = async context =>
         {
@@ -201,6 +196,15 @@ public static class SiteSignIn
             }
 
             await redirect(context);
+        };
+        var signOut = options.Events.OnRedirectToIdentityProviderForSignOut;
+        options.Events.OnRedirectToIdentityProviderForSignOut = async context =>
+        {
+            await signOut(context);
+            if (context.HttpContext.User.FindFirst(LoginHintClaim)?.Value is { Length: > 0 } hint)
+            {
+                context.ProtocolMessage.SetParameter("logout_hint", hint);
+            }
         };
         var validated = options.Events.OnTokenValidated;
         options.Events.OnTokenValidated = async context =>

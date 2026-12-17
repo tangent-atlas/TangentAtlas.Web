@@ -20,8 +20,10 @@ With the `Ledger` settings as well (`Server`, `Scope`, `CertificateThumbprint`),
 On a developer's computer:
 
 1. TangentAtlas.Platform's `Deploy-EntraApplications.ps1 -SkipWebApp` gives the Website registration `Ledger.Read` and a development certificate, and writes all the settings to `%APPDATA%\TangentAtlas\website.json`.
-2. TangentAtlas.LedgerService's `tools\Start-LocalLedger.ps1 -MarketHistory` runs the ledger at http://127.0.0.1:5180 with real sign-in; `tools\Set-LocalJoe10.ps1` loads the Joe 10 paper account and makes the test person its user.
-3. `dotnet run --project src/TangentAtlas.Web --launch-profile https`, then sign in at https://localhost:7062 as the test person.
+2. TangentAtlas.LedgerService's `tools\Start-LocalLedger.ps1 -MarketHistory` runs the ledger at http://127.0.0.1:5180 with real sign-in; `tools\Set-Joe10.ps1` loads the Joe 10 paper account and makes stats@tangentatlas.com its user.
+3. `dotnet run --project src/TangentAtlas.Web --launch-profile https`, then sign in at https://localhost:7062 as stats@tangentatlas.com (the Joe 10's user) or test@tangentatlas.com (for testing; nothing in it is kept).
+
+Sign-in is real on a developer's computer too: each of the predefined people (stats@, test@ and demo@tangentatlas.com, created by TangentAtlas.Platform) signs in through the same user flow as in production and sees the tenants the local ledger makes them a user of (LedgerService's `Set-Joe10.ps1`, `New-Household.ps1` and `Add-TenantUser.ps1`). To be someone else, sign out (it ends the session at the identity provider too) and sign in as the other person; or use a separate browser profile for each, side by side.
 
 The token cache is in memory: after the site restarts, the next visit signs the person in again (silently while their session at the identity provider lasts).
 

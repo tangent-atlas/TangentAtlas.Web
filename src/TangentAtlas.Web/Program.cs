@@ -18,16 +18,12 @@ if (builder.Environment.IsDevelopment())
 
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
-builder.Services.AddSiteSignIn(builder.Configuration, builder.Environment);
+builder.Services.AddSiteSignIn(builder.Configuration);
 builder.Services.AddPictures(builder.Configuration);
 
 var app = builder.Build();
 
-if (app.Services.GetService<DevelopmentSignInMarker>() is not null)
-{
-    Program.LogDevelopmentSignIn(app.Logger);
-}
-else if (!app.Services.GetRequiredService<IdentityProviderOptions>().IsConfigured)
+if (!app.Services.GetRequiredService<IdentityProviderOptions>().IsConfigured)
 {
     Program.LogNoIdentityProvider(app.Logger);
 }
@@ -77,7 +73,4 @@ public partial class Program
 {
     [LoggerMessage(Level = LogLevel.Warning, Message = "IdentityProvider:Authority and IdentityProvider:ClientId are not set: nobody can sign in, and the signed-in pages are refused.")]
     private static partial void LogNoIdentityProvider(ILogger logger);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Development: nobody signs in; the pages act as the local ledger's one person.  DevelopmentSignIn=false signs in for real.")]
-    private static partial void LogDevelopmentSignIn(ILogger logger);
 }
