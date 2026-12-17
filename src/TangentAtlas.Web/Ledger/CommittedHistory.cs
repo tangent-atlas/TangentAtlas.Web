@@ -104,7 +104,7 @@ public static class CommittedHistory
 
     private static string IndexCode(PortfolioView portfolio) => portfolio.Model?.IndexCode ?? Management.IndexCode;
 
-    private static IReadOnlySet<string> Restricted(PortfolioView portfolio) =>
+    private static HashSet<string> Restricted(PortfolioView portfolio) =>
         (portfolio.Restrictions ?? []).Where(restriction => restriction.Scheme == SymbolScheme.Ticker).Select(restriction => NewPortfolios.Normalize(restriction.Code)).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>The reserve asset's ticker when it is a security that moves; null for its broker's cash.</summary>
