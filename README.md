@@ -20,8 +20,8 @@ With the `Ledger` settings as well (`Server`, `Scope`, `CertificateThumbprint`),
 On a developer's computer:
 
 1. TangentAtlas.Platform's `Deploy-EntraApplications.ps1 -SkipWebApp` gives the Website registration `Ledger.Read` and a development certificate, and writes all the settings to `%APPDATA%\TangentAtlas\website.json`.
-2. TangentAtlas.LedgerService's `tools\Start-LocalLedger.ps1 -MarketHistory` runs the ledger at http://127.0.0.1:5180 with real sign-in; `tools\Set-LocalJoe10.ps1` loads the Joe 10 paper account and makes the test person its user.
-3. `dotnet run --project src/TangentAtlas.Web --launch-profile https`, then sign in at https://localhost:7062 as the test person.
+2. TangentAtlas.LedgerService's `tools\Start-LocalLedger.ps1 -MarketHistory` runs the ledger at http://127.0.0.1:5180 with real sign-in; `tools\Set-Joe10.ps1` loads the Joe 10 paper account and makes stats@tangentatlas.com its user.
+3. `dotnet run --project src/TangentAtlas.Web --launch-profile https`, then sign in at https://localhost:7062 as stats@tangentatlas.com (the Joe 10's user) or test@tangentatlas.com (for testing; nothing in it is kept).
 
 The token cache is in memory: after the site restarts, the next visit signs the person in again (silently while their session at the identity provider lasts).
 
