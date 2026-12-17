@@ -43,13 +43,6 @@ public abstract class LedgerPage : ComponentBase, IDisposable
     /// <summary>Gets when the latest price the values use is from.</summary>
     protected string Updated => this.Ledger?.AsOf is { } asOf ? $"Updated {TimeZoneInfo.ConvertTime(asOf, NewYork).ToString("MMMM d, h:mm tt", English)} New York time." : string.Empty;
 
-    /// <summary>
-    /// Gets when the prices shown are from, said quietly by a holdings table (founder, December 17: prices change without a
-    /// flash, so the time is what says they are current): "Prices as of 3:41 PM ET", with the day when it isn't today in New
-    /// York.  Empty with no prices.
-    /// </summary>
-    protected string PricesAsOf => this.Ledger?.AsOf is { } asOf ? PricesAsOfText(asOf, DateTimeOffset.UtcNow) : string.Empty;
-
     [CascadingParameter]
     private Task<AuthenticationState>? AuthenticationState { get; set; }
 
@@ -74,17 +67,6 @@ public abstract class LedgerPage : ComponentBase, IDisposable
 
     /// <summary>An amount in a currency: "$1,006,500" in dollars or Play Money, "1,006,500 EUR" in any other; a dash for none.</summary>
     protected static string Money(decimal? value, string currency, int places = 0) => Currencies.Format(value, currency, places);
-
-    /// <summary>"Prices as of 3:41 PM ET" for a time today in New York; "Prices as of November 13, 4:35 PM ET" for another day.</summary>
-    /// <param name="asOf">When the latest price is from.</param>
-    /// <param name="now">The time now, which decides whether the day is said.</param>
-    /// <returns>The words.</returns>
-    protected static string PricesAsOfText(DateTimeOffset asOf, DateTimeOffset now)
-    {
-        var local = TimeZoneInfo.ConvertTime(asOf, NewYork);
-        var day = local.Date == TimeZoneInfo.ConvertTime(now, NewYork).Date ? string.Empty : local.ToString("MMMM d, ", English);
-        return $"Prices as of {day}{local.ToString("h:mm tt", English)} ET";
-    }
 
     protected static string Percent(decimal? value) => value is { } number ? number.ToString("P2", English) : "—";
 

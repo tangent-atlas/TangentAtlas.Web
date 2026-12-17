@@ -70,10 +70,6 @@
         <section class="ta-card" aria-labelledby="contents-heading">
             <div class="ta-contents-head">
                 <h2 id="contents-heading" class="ta-card-title">Holdings</h2>
-                @if (PricesAsOf is { Length: > 0 } pricesAsOf)
-                {
-                    <span class="ta-prices-as-of">@pricesAsOf</span>
-                }
                 @if (edit is null)
                 {
                     <span class="ta-contents-actions">
