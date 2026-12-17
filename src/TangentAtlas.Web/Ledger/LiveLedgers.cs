@@ -1644,12 +1644,6 @@ public sealed partial class LiveLedgers(
         /// <summary>Signs a request in as the person: their access token to the ledger, from the site's token cache.</summary>
         private async ValueTask AuthorizeAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (this.scope.ServiceProvider.GetService<DevelopmentSignInMarker>() is not null)
-            {
-                request.Headers.Add(DevelopmentSignIn.CallerHeader, DevelopmentSignIn.Caller);   // a developer's computer: no token
-                return;
-            }
-
             // The scheme that signed the person in and holds their token: the site's default scheme is the cookie, which
             // Microsoft.Identity.Web can't take its settings from.
             var tokens = this.scope.ServiceProvider.GetRequiredService<ITokenAcquisition>();

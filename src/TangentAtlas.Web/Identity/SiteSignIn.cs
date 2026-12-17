@@ -36,24 +36,13 @@ public static class SiteSignIn
     public static string DeveloperSettingsPath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TangentAtlas", "website.json");
 
-    public static IServiceCollection AddSiteSignIn(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
+    public static IServiceCollection AddSiteSignIn(this IServiceCollection services, IConfiguration configuration)
     {
         var provider = configuration.GetSection(IdentityProviderOptions.SectionName).Get<IdentityProviderOptions>() ?? new();
         var ledger = configuration.GetSection(LedgerOptions.SectionName).Get<LedgerOptions>() ?? new();
         services.AddSingleton(provider);
         services.AddSingleton(ledger);
         services.AddScoped<TangentAtlas.Web.Ledger.PortfolioDrafts>();   // a portfolio page's uncommitted changes, per connection
-
-        if (DevelopmentSignIn.IsOn(configuration, environment, ledger))
-        {
-            // On a developer's computer, nobody signs in: the pages act as the local ledger's one person.
-            services.AddSingleton<DevelopmentSignInMarker>();
-            services.AddAuthentication(DevelopmentSignIn.SchemeName).AddScheme<AuthenticationSchemeOptions, DevelopmentSignIn>(DevelopmentSignIn.SchemeName, null);
-            AddLiveLedgers(services, ledger);
-            services.AddAuthorization();
-            services.AddCascadingAuthenticationState();
-            return services;
-        }
 
         var authentication = services.AddAuthentication(options =>
         {
@@ -95,7 +84,16 @@ public static class SiteSignIn
                 options.Scope.Add("email");
             });
 
-            AddLiveLedgers(services, ledger);
+            // The signed-in pages' live ledgers.  A sync request waits up to 30 seconds for a change (a long poll), so the
+            // client waits longer than that before it calls the ledger unreachable.
+            services.AddHttpClient(LiveLedgers.HttpClientName, client =>
+            {
+                client.BaseAddress = new Uri(ledger.Server!);
+                client.Timeout = TimeSpan.FromSeconds(75);
+            });
+            services.AddSingleton<LiveLedgers>();
+            services.TryAddSingleton(TimeProvider.System);
+            services.AddSingleton<MarketReturns>();   // the five-year preview's returns, worked out once and shared
         }
         else
         {
@@ -147,21 +145,6 @@ public static class SiteSignIn
             context.RejectPrincipal();
             await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         }
-    }
-
-    /// <summary>The signed-in pages' live ledgers.</summary>
-    private static void AddLiveLedgers(IServiceCollection services, LedgerOptions ledger)
-    {
-        // A sync request waits up to 30 seconds for a change (a long poll), so the
-        // client waits longer than that before it calls the ledger unreachable.
-        services.AddHttpClient(LiveLedgers.HttpClientName, client =>
-        {
-            client.BaseAddress = new Uri(ledger.Server!);
-            client.Timeout = TimeSpan.FromSeconds(75);
-        });
-        services.AddSingleton<LiveLedgers>();
-        services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton<MarketReturns>();   // the five-year preview's returns, worked out once and shared
     }
 
     private static void ConfigureCookie(CookieAuthenticationOptions options)
