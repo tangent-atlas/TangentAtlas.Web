@@ -47,6 +47,11 @@ public static class SiteSignIn
         services.AddSingleton(ledger);
         services.AddScoped<TangentAtlas.Web.Ledger.PortfolioDrafts>();   // a portfolio page's uncommitted changes, per connection
 
+        // The five-year preview's returns, worked out once and shared: registered with or without a ledger, since the
+        // dashboard's cards ask for them (founder, December 17), and a page without a ledger simply never fills them.
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<MarketReturns>();
+
         var authentication = services.AddAuthentication(options =>
         {
             options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
@@ -95,8 +100,6 @@ public static class SiteSignIn
                 client.Timeout = TimeSpan.FromSeconds(75);
             });
             services.AddSingleton<LiveLedgers>();
-            services.TryAddSingleton(TimeProvider.System);
-            services.AddSingleton<MarketReturns>();   // the five-year preview's returns, worked out once and shared
         }
         else
         {
