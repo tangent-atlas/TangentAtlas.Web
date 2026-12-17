@@ -32,6 +32,26 @@ public class PlayMoneyWriteTests(SignedInLedgerSiteFactory factory) : IClassFixt
     }
 
     [Fact]
+    public async Task ABrokerageAccountIsOpenedAtTheBrokerageEmptyThenGivenItsCash()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
+        var context = lease!.NewPortfolioContextOf(Joe10)!;
+
+        var accountId = await lease.CreateAccountAsync(new NewAccountPlan(context.TenantId, Joe10, NewAccountKind.Brokerage, "Play brokerage", null, 250_000m), cancellationToken);
+
+        string[] paths;
+        lock (factory.Ledger.Writes)
+        {
+            paths = [.. factory.Ledger.Writes.Select(write => write.Path).Where(path => path.Contains($"/accounts/{accountId}/", StringComparison.Ordinal))];
+        }
+
+        Assert.Equal([$"/v1/tenants/{context.TenantId}/accounts/{accountId}/open", $"/v1/tenants/{context.TenantId}/accounts/{accountId}/holdings"], paths);   // no opening balance
+        var account = Assert.Single(LedgerProjection.FindPortfolio(lease.View, Joe10)!.Accounts, account => account.AccountId == accountId);
+        Assert.Equal(250_000m, account.In("PMD").NetContributions);
+    }
+
+    [Fact]
     public async Task AnOpeningBalanceItsBrokerDidntTakeIsSentAgainWithoutASecondAccount()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

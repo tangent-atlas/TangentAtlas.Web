@@ -351,19 +351,32 @@ public sealed partial class LiveLedgers(
         }
 
         /// <summary>
-        /// Gives an account just written its opening balance, if it has one; returns once the person's Replica has both.  Safe
-        /// to send again: the balance carries its own key, so it is taken once.
+        /// Gives an account just written what was put in, if anything; returns once the person's Replica has both.  A brokerage
+        /// account is opened at the Play Money Brokerage first, with nothing in it, and once the Brokerage has it, the amount
+        /// is added as its cash (founder, December 17); any other account gets it as its opening balance.  Safe to send again:
+        /// opening it again changes nothing, and the amount carries its own key, so it is taken once.
         /// </summary>
         /// <returns>The account's key.</returns>
-        /// <exception cref="OpeningBalanceException">The balance wasn't taken; the account is there.</exception>
+        /// <exception cref="OpeningBalanceException">The amount wasn't taken; the account is there.</exception>
         public async Task<Guid> OpenBalanceAsync(Guid tenantId, NewAccountWrite write, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(write);
-            if (write.Balance is { } balance)
+            if (write.AtBroker || write.Balance is not null)
             {
                 try
                 {
-                    await this.PostAsync($"v1/tenants/{tenantId}/accounts/{write.AccountId}/opening-balance", balance, Json, "The account was added, but its opening balance wasn't", cancellationToken);
+                    if (write.AtBroker)
+                    {
+                        await this.PostAsync<object?>($"v1/tenants/{tenantId}/accounts/{write.AccountId}/open", null, Json, "The account was added, but the Play Money Brokerage didn't open it", cancellationToken);
+                        if (write.Balance is { } cash)
+                        {
+                            await this.PostAsync($"v1/tenants/{tenantId}/accounts/{write.AccountId}/holdings", new HoldingsChangeRequest(cash.TransactionId, [], cash.Amount), Json, "The account was opened, but its cash wasn't added", cancellationToken);
+                        }
+                    }
+                    else
+                    {
+                        await this.PostAsync($"v1/tenants/{tenantId}/accounts/{write.AccountId}/opening-balance", write.Balance, Json, "The account was added, but its opening balance wasn't", cancellationToken);
+                    }
                 }
                 catch (LedgerWriteException exception)
                 {
