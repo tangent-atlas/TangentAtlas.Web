@@ -244,7 +244,8 @@ public class WorkspaceTests
     {
         // Founder, December 18: every security in a position or an allocation has a price, held or not.
         var model = new ModelView("Joe 10", AtlasLedger.Model.ModelKind.FixedWeights, AtlasLedger.Model.CashRule.None, null, null, [new ModelLineView("NVDA", "PMD", AssetClass.Stocks, 0.10m), new ModelLineView("MSFT", "PMD", AssetClass.Stocks, 0.07m)], false);
-        decimal? PriceOf(string ticker, string currency) => (ticker, currency) switch { ("MSFT", "PMD") => 439.20m, ("AMD", "PMD") => 120m, _ => null };
+        var prices = new Dictionary<string, decimal>(StringComparer.Ordinal) { ["MSFT"] = 439.20m, ["AMD"] = 120m };
+        decimal? PriceOf(string ticker, string currency) => currency == "PMD" && prices.TryGetValue(ticker, out var price) ? price : null;
         var lines = Workspace.Groups(Joe10() with { Model = model }, [new SecurityChoice("AMD", "Advanced Micro Devices", AssetClass.Stocks, "PMD"), new SecurityChoice("ZZZ", "Unpriced", AssetClass.Stocks, "PMD")], new HashSet<string>(), priceOf: PriceOf)
             .SelectMany(group => group.Lines)
             .ToDictionary(line => line.Symbol);
