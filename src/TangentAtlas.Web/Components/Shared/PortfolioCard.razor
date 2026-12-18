@@ -6,7 +6,7 @@
    unless the page chose another).  The card doesn't name it: dollars and Play Money are both written with "$", and the
    portfolio's page says which. *@
 @{ var bar = PortfolioCards.Classes(Portfolio); }
-<div class="ta-holdings@(History is null ? "" : " ta-summary")">
+<div class="ta-holdings@(History is null ? "" : " ta-summary")@(Compact ? " ta-compact" : "")">
     <div class="ta-portfolio-card-head">
         @if (Title is not null)
         {
@@ -75,17 +75,26 @@
     }
     else
     {
-        @* Two sections (founder, December 1), each its own headings and figures at the same size: Actual, the portfolio's
-           own record, and Five Year History, what the dials' settings would have done (green while a turn isn't committed).
-           No copy after the headings: the dials say what the history is of.  The same on the dashboard's card and the
-           portfolio's Summary (founder, December 17), by the one component, PerformanceTable: one table, the names on the
-           left with their bars, the figures under shared headings. *@
-        var rows = new PerformanceRow[]
+        @if (Compact)
         {
-            new("Actual", PortfolioCards.Figures(Portfolio), ShowTemperature ? PortfolioCards.StockPercent(Portfolio) : null),
-            new("Five Year History", History ?? FiveYearHistory.Empty, ShowTemperature ? PortfolioCards.InvestedPercent(HistoryStocks) : null, HistoryPeriod, HistoryChanged, Live: true),
-        };
-        <PerformanceTable Rows="rows" />
+            @* The dashboard's card (founder, December 18): the two as one table, the names on the left, the figures under
+               shared headings, and each row's thin temperature bar under its figures, lined up with the headings. *@
+            var rows = new PerformanceRow[]
+            {
+                new("Actual", PortfolioCards.Figures(Portfolio), ShowTemperature ? PortfolioCards.StockPercent(Portfolio) : null),
+                new("Five Year History", History ?? FiveYearHistory.Empty, ShowTemperature ? PortfolioCards.InvestedPercent(HistoryStocks) : null, HistoryPeriod, HistoryChanged, Live: true),
+            };
+            <PerformanceTable Rows="rows" />
+        }
+        else
+        {
+            @* On its own page (founder, December 1; as it was, December 18): two sections, each its own headings and figures
+               at the same size: Actual, the portfolio's own record, and Five Year History, what the dials' settings would
+               have done (green while a turn isn't committed).  No copy after the headings: the dials say what the history
+               is of. *@
+            <PerformanceSection Title="Actual" Figures="PortfolioCards.Figures(Portfolio)" Stocks="@(ShowTemperature ? PortfolioCards.StockPercent(Portfolio) : null)" />
+            <PerformanceSection Title="Five Year History" Figures="@(History ?? FiveYearHistory.Empty)" Stocks="@(ShowTemperature ? PortfolioCards.InvestedPercent(HistoryStocks) : null)" Hover="@HistoryPeriod" Changed="HistoryChanged" Live="true" />
+        }
     }
 </div>
 
@@ -103,6 +112,12 @@
     /// out, since its Strategy card shows the same settings (founder, December 8).
     /// </summary>
     [Parameter] public bool ShowStatus { get; set; } = true;
+
+    /// <summary>
+    /// Whether it is the dashboard's compact card (founder, December 18): the description close under the name, and Actual and
+    /// Five Year History as one table; the portfolio's Summary keeps its two sections.
+    /// </summary>
+    [Parameter] public bool Compact { get; set; }
 
     /// <summary>Whether it shows the bar of its asset classes (the dashboard); its own page shows its holdings in full instead.</summary>
     [Parameter] public bool ShowBar { get; set; } = true;
