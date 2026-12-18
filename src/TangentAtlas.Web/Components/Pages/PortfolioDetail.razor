@@ -136,7 +136,7 @@
     else
     {
         <h1 class="ta-visually-hidden">@portfolio.Name</h1>
-        var groups = WithIndex(portfolio, Workspace.Groups(portfolio, added, removed, names, classes));
+        var groups = WithIndex(portfolio, Workspace.Groups(portfolio, added, removed, names, classes, (ticker, currency) => Lease?.LatestPriceOf(PortfolioId, ticker, currency)?.Price));
 
         <section class="ta-card ta-portfolio-card" aria-label="@($"{portfolio.Name}: its figures")">
             <PortfolioCard Portfolio="portfolio" Title="Summary" ShowTemperature="true" ShowStatus="false" HistoryStocks="HistoryInvested(portfolio)" ShowBar="false" Places="2" History="History(portfolio)" HistoryPeriod="@historyPeriod" HistoryChanged="@(RiskChanged || CompaniesChanged || IndexChanged || ModeChanged || weights.Count > 0 || added.Count + removed.Count > 0)">

@@ -127,14 +127,17 @@ public static class Workspace
     /// <summary>
     /// The tiles: each class the portfolio holds or has been given on the page, in the page's order, its lines largest
     /// first.  A removed line is left out; an added one is a line of no value.  Names come from the ledger's list where
-    /// the household has only a ticker.
+    /// the household has only a ticker.  A line not held yet (the model's, or added) is priced by <paramref name="priceOf"/>,
+    /// the ledger's latest price for a ticker in a currency, when it has one (founder, December 18: every security in a
+    /// position or an allocation has a price).
     /// </summary>
     public static IReadOnlyList<WorkspaceGroup> Groups(
         PortfolioView portfolio,
         IEnumerable<SecurityChoice> added,
         IReadOnlySet<string> removed,
         IReadOnlyDictionary<string, string>? names = null,
-        IReadOnlyDictionary<string, AssetClass>? classes = null)
+        IReadOnlyDictionary<string, AssetClass>? classes = null,
+        Func<string, string, decimal?>? priceOf = null)
     {
         ArgumentNullException.ThrowIfNull(portfolio);
         ArgumentNullException.ThrowIfNull(added);
@@ -186,7 +189,7 @@ public static class Workspace
                     line.Class,
                     line.SecurityCurrency,
                     0m,
-                    null,
+                    priceOf?.Invoke(line.Symbol, line.SecurityCurrency),
                     0m,
                     0m,
                     targets.GetValueOrDefault(key),
@@ -214,7 +217,7 @@ public static class Workspace
             var key = KeyOf(choice);
             if (isCash ? cashHeld.Add(choice.Currency) : keys.Add(key))
             {
-                held.Add(new WorkspaceLine(key, choice.Symbol, choice.Name, choice.Class, choice.Currency, 0m, null, 0m, 0m, null, isCash, true));
+                held.Add(new WorkspaceLine(key, choice.Symbol, choice.Name, choice.Class, choice.Currency, 0m, isCash ? null : priceOf?.Invoke(choice.Symbol, choice.Currency), 0m, 0m, null, isCash, true));
             }
         }
 

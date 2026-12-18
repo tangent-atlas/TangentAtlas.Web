@@ -239,6 +239,21 @@ public class WorkspaceTests
         Assert.Equal((0.10m, 0.07m), (lines["NVDA"].Target, lines["MSFT"].Target));   // MSFT not held yet: its row is its target
     }
 
+    [Fact]
+    public void ATargetNotHeldYetShowsTheLedgersPrice()
+    {
+        // Founder, December 18: every security in a position or an allocation has a price, held or not.
+        var model = new ModelView("Joe 10", AtlasLedger.Model.ModelKind.FixedWeights, AtlasLedger.Model.CashRule.None, null, null, [new ModelLineView("NVDA", "PMD", AssetClass.Stocks, 0.10m), new ModelLineView("MSFT", "PMD", AssetClass.Stocks, 0.07m)], false);
+        decimal? PriceOf(string ticker, string currency) => (ticker, currency) switch { ("MSFT", "PMD") => 439.20m, ("AMD", "PMD") => 120m, _ => null };
+        var lines = Workspace.Groups(Joe10() with { Model = model }, [new SecurityChoice("AMD", "Advanced Micro Devices", AssetClass.Stocks, "PMD"), new SecurityChoice("ZZZ", "Unpriced", AssetClass.Stocks, "PMD")], new HashSet<string>(), priceOf: PriceOf)
+            .SelectMany(group => group.Lines)
+            .ToDictionary(line => line.Symbol);
+        Assert.Equal((439.20m, 0m, 0m), (lines["MSFT"].Price, lines["MSFT"].Quantity, lines["MSFT"].Value));
+        Assert.Equal(120m, lines["AMD"].Price);
+        Assert.Null(lines["ZZZ"].Price);
+        Assert.Equal(200m, lines["NVDA"].Price);   // held: its own price, from its holding
+    }
+
     private static HoldingView Cash(Guid accountId, string account, string symbol, string name, decimal amount, decimal? weight = null) =>
         new(symbol, symbol, name, amount, 1m, amount, weight, null, true, symbol, Accounts: [new HoldingShare(accountId, account, amount, amount)]);
 
