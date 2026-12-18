@@ -222,10 +222,10 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         Assert.Contains("ta-tiles-grid", tiles);
 
         // A tile: ticker, shares, price, value, in that order; no weight bar.
-        Assert.Matches(@"ta-holding-symbol"">AAPL</div>\s*<div class=""ta-holding-shares"">1,052 shares</div>\s*<div class=""ta-holding-price""><span>\$342\.10</span> per share</div>\s*<div class=""ta-holding-value"" title=""\$359,889\.20"">\$360K</div>", tiles);
+        Assert.Matches(@"ta-holding-symbol"">AAPL</div>\s*<div class=""ta-holding-shares"">1,052 shares</div>\s*<div class=""ta-holding-price"">\$342\.10 per share</div>\s*<div class=""ta-holding-value"" title=""\$359,889\.20"">\$360K</div>", tiles);
 
         // Cash is an asset like any other: its code, its quantity, its price of $1.00, its value.
-        Assert.Matches(@"ta-holding-symbol"">USD</div>\s*<div class=""ta-holding-shares"">127,656 shares</div>\s*<div class=""ta-holding-price""><span>\$1\.00</span> per share</div>\s*<div class=""ta-holding-value"" title=""\$127,656\.12"">\$128K</div>", tiles);
+        Assert.Matches(@"ta-holding-symbol"">USD</div>\s*<div class=""ta-holding-shares"">127,656 shares</div>\s*<div class=""ta-holding-price"">\$1\.00 per share</div>\s*<div class=""ta-holding-value"" title=""\$127,656\.12"">\$128K</div>", tiles);
         Assert.DoesNotContain("ta-drift", tiles);
 
         var choose = await this.client.GetAsync(ContentsViews.Link(ContentsView.Details, page), TestContext.Current.CancellationToken);
