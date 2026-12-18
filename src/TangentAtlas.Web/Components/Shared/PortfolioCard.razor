@@ -6,7 +6,7 @@
    unless the page chose another).  The card doesn't name it: dollars and Play Money are both written with "$", and the
    portfolio's page says which. *@
 @{ var bar = PortfolioCards.Classes(Portfolio); }
-<div class="ta-holdings@(History is null ? "" : " ta-summary")@(Compact ? " ta-compact" : "")">
+<div class="@CardClass">
     <div class="ta-portfolio-card-head">
         @if (Title is not null)
         {
@@ -145,6 +145,9 @@
 
     /// <summary>Buttons at the head's right, after its value: the portfolio page's ⋯ (Settings, Delete).</summary>
     [Parameter] public RenderFragment? Tools { get; set; }
+
+    /// <summary>The card's classes: the Summary's tightening wherever it has a history, and the dashboard's compact layout.</summary>
+    private string CardClass => "ta-holdings" + (History is null ? "" : " ta-summary") + (Compact ? " ta-compact" : "");
 
     private static string Percent(decimal value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
 }
