@@ -3356,6 +3356,16 @@ tr.ta-line-restricted td {
     text-decoration: none;
 }
 
+    .ta-breadcrumb li a,
+    .ta-breadcrumb-back {
+        cursor: pointer;
+    }
+
+        .ta-breadcrumb-back:hover {
+            color: var(--ta-text);
+            text-decoration: underline;
+        }
+
 @media (max-width: 720px) {
     .ta-breadcrumb:has(.ta-breadcrumb-back) ol {
         display: none;
@@ -3551,9 +3561,22 @@ tr.ta-line-restricted td {
 
 .ta-class-list li:hover { background: var(--ta-bg-secondary); }
 
-.ta-details-open { color: inherit; text-decoration: none; font-weight: 500; }
+/* A Details row is one thing to click too (founder, December 18), as a tile or a list line: the whole row opens the holding,
+   nothing in it is selectable text or a link of its own, and only its ⋯ menu sits above the link.  An added row, not yet
+   committed, has no page and so no pointer. */
+.ta-class-details tbody tr:not(.ta-group-row) {
+    position: relative;
+    user-select: none;
+}
 
-.ta-details-open:hover { text-decoration: underline; }
+.ta-class-details tbody tr:has(.ta-line-open) { cursor: pointer; }
+
+.ta-class-details tbody tr:has(.ta-line-open):hover > th,
+.ta-class-details tbody tr:has(.ta-line-open):hover > td { background: var(--ta-bg-secondary); }
+
+.ta-class-details .ta-details-actions .ta-line-actions { position: relative; z-index: 1; }
+
+.ta-details-symbol { font-weight: 500; }
 .ta-line-status { margin-right: 6px; }
 
 /* The Details view's status, a column of its own, first (founder, December 11): just wide enough for the symbol.  The name is
