@@ -38,7 +38,7 @@ public static class Management
     public const string IndexCode = "TA500";
 
     /// <summary>
-    /// The index ranked by quality (the Joe 100 Quality's rule: the 200 largest by gross profit to assets, or return on assets
+    /// The index ranked by quality (the Joe 100 by Quality's rule: the 200 largest by gross profit to assets, or return on assets
     /// for banks and insurers, from the SEC filings made by the ranking day), offered once the ledger keeps its rankings.
     /// </summary>
     public const string QualityIndexCode = "TA500Q";
