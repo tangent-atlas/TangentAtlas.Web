@@ -13,8 +13,8 @@
    card's top left, shown when the pointer is over the card, while the others slide aside (SortableJS, Dashboard.razor.js);
    or, without dragging, by the grip's menu, Move up and Move down (WCAG 2.2, 2.5.7).  Above them all, when
    there are any, the household's errors and warnings.  The household itself is never shown.  Each portfolio is shown in its base currency, each account in the currency
-   of its cash.  A portfolio's card shows its Actual figures in the compact layout the portfolio's Summary uses, with its thin
-   temperature bar (founder, December 18: no Five Year History on the dashboard). *@
+   of its cash.  A portfolio's card shows its Actual figures under their headings, in the compact layout the portfolio's Summary
+   uses (founder, December 18: no Five Year History, no "Actual", no temperature bar on the dashboard). *@
 <PageTitle>Dashboard · Tangent Atlas</PageTitle>
 <SectionContent SectionName="app-title"><Breadcrumb /></SectionContent>
 
@@ -59,7 +59,7 @@
                         }
                         @if (starred.Portfolio is { } portfolio)
                         {
-                            <PortfolioCard Portfolio="portfolio" Link="true" Compact="true" ShowBar="false" ShowTemperature="true" />
+                            <PortfolioCard Portfolio="portfolio" Link="true" Compact="true" ShowBar="false" />
                         }
                         else if (starred.Account is { } account)
                         {
