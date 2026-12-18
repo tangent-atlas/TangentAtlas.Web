@@ -282,12 +282,14 @@
                                 {
                                     <tr @key="line.Key" class="@((line.IsAdded ? "ta-line-added " : "") + (line.IsRestricted ? "ta-line-restricted" : "") + (Grouped ? " ta-line-grouped" : ""))">
                                         @* The status in a column of its own, first (founder, December 11), not in the name. *@
+                                        @* The whole row opens its holding, as a tile or a list line does (founder, December 18): the link is
+                                           stretched over the row from its first cell, and only the ⋯ menu sits above it. *@
                                         <td class="ta-details-status">@if (ShownStatus(line) is { } rowStatus)
                                         {
                                             <HoldingStatusIcon Status="rowStatus" />
-                                        }</td>
+                                        }@OpenLink(line)</td>
                                         @* One line (founder, December 11): the name is cut at 32 characters, and its hover shows it whole. *@
-                                        <th scope="row" title="@line.Name"><span class="ta-details-name"><Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" /><span class="ta-details-name-text">@if (line.IsAdded) { @($"{line.Symbol} ") } else { <a class="ta-details-open" href="@HoldingHref(line)">@line.Symbol</a>@(" ") }<span class="ta-muted">@Shortened(line.Name)</span></span></span></th>
+                                        <th scope="row" title="@line.Name"><span class="ta-details-name"><Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" /><span class="ta-details-name-text"><span class="ta-details-symbol">@line.Symbol</span> <span class="ta-muted">@Shortened(line.Name)</span></span></span></th>
                                         @* Cash is a holding like any other (founder, December 11): its shares are its amount, its price one
                                            unit's worth in the portfolio's currency (1.00 in its own). *@
                                         <td title="@line.Quantity.ToString("N0", English)">@Currencies.Compact(line.Quantity)</td>
@@ -1389,12 +1391,12 @@
         $"portfolios/{PortfolioId}/holdings/{Uri.EscapeDataString(line.Symbol)}?currency={Uri.EscapeDataString(line.Currency)}";
 
     /// <summary>
-    /// The whole tile or list line opens its holding with one click, as a card does on the web (founder, December 11): a link
+    /// The whole tile, list line or Details row opens its holding with one click, as a card does on the web (founder, December 11): a link
     /// stretched over it, the ⋯ menu above.  An added line, not yet committed, has no page.
     /// </summary>
     private RenderFragment OpenLink(WorkspaceLine line) => line.IsAdded
         ? @<text></text>
-        : @<a class="ta-card-link ta-line-open" href="@HoldingHref(line)" aria-label="@($"Open {line.Symbol}")"></a>;
+        : @<a class="ta-card-link ta-line-open" href="@HoldingHref(line)" aria-label="@($"Open {line.Symbol}")" title="@(Shortened(line.Name) != line.Name ? line.Name : null)"></a>;
 
     /// <summary>
     /// The status a line shows (founder, December 11: the restricted sign moves to the tile's upper left, with the other
