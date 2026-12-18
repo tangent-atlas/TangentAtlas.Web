@@ -35,14 +35,15 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         Assert.DoesNotContain("Updated ", html);   // no "Updated …" line under Members
         Assert.Matches(@"<span class=""ta-member-tools""><button type=""button"" class=""ta-member-star""[^>]*aria-label=""Unstar Joe 10""[\s\S]*?<summary class=""ta-item-menu-button"" aria-label=""Actions for Joe 10""", html);   // the star, then the ⋯ menu
 
-        // The card of the starred portfolio (the person's own favorite; another user's is not theirs), in Ken's layout: as the
-        // portfolio's Summary, its Actual and Five Year History, each with the thin temperature bar (founder, December 17),
-        // in place of the tall bar of asset classes.
+        // The card of the starred portfolio (the person's own favorite; another user's is not theirs), in Ken's layout: its
+        // Actual figures alone under their headings, with no name and no temperature bar, and no tall bar of asset classes
+        // (founder, December 18).
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "ta-portfolio-card\""));
         Assert.DoesNotContain("aria-label=\"Joe 10: Stocks 88%, Cash 12%\"", html);
-        Assert.Contains("<span class=\"ta-stat-title\">Actual</span>", html);
-        Assert.Matches(@"<tr class=""ta-perf-bar""><td></td>\s*<td colspan=""5""><div class=""ta-temperature"" role=""img"" aria-label=""Stocks \d+%, reserve \d+%""", html);
-        Assert.DoesNotContain("Five Year History", html);   // the dashboard shows Actual alone (founder, December 18)
+        Assert.Contains("<table class=\"ta-perf\">", html);
+        Assert.DoesNotContain("<span class=\"ta-stat-title\">Actual</span>", html);
+        Assert.DoesNotContain("ta-temperature", html);
+        Assert.DoesNotContain("Five Year History", html);
         Assert.DoesNotContain("Since October 15, 2026", html);   // no "since" line (founder, November 27)
         Assert.Contains("class=\"ta-holdings-name ta-card-link\" href=\"portfolios/4a6f6531-3020-7061-7065-7200000000a2\"", html);   // the whole card opens it
         Assert.Matches(@"title=""Return""><span class=""ta-plan-value"">4\.9%", html);   // under a year: not annualized

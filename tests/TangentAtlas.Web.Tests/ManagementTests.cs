@@ -400,9 +400,9 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
             Assert.Matches(@" title=""[A-Z][a-z]+ \d{1,2}, \d{4} – [A-Z][a-z]+ \d{1,2}, \d{4}""", System.Net.WebUtility.HtmlDecode(history.Groups[1].Value));
         }
 
-        // The dashboard's card: Actual alone, in the same table (founder, December 18).
+        // The dashboard's card: the Actual figures alone, unnamed (founder, December 18).
         var dashboard = await client.GetStringAsync("/dashboard", cancellationToken);
-        Assert.Contains("<span class=\"ta-stat-title\">Actual</span>", dashboard, StringComparison.Ordinal);
+        Assert.DoesNotContain("<span class=\"ta-stat-title\">Actual</span>", dashboard, StringComparison.Ordinal);
         Assert.DoesNotContain("Five Year History", dashboard, StringComparison.Ordinal);
     }
 

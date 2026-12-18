@@ -2,10 +2,14 @@
    December 17 and 18: a summary of a summary, so tighter): each row's name on the left, its five figures under one row of
    headings that both rows share, and under them its thin temperature bar (stocks hot, the reserve cold), lined up with the
    headings, where a rule between the rows would be.  A figure's own words (Actual's "Return" before a year, "Annual return" after) are on hover
-   over it; the history's days are on hover over its name. *@
+   over it; the history's days are on hover over its name.  Without names (the dashboard's card, Actual alone; founder,
+   December 18), the figures alone under their headings. *@
 <table class="ta-perf">
     <colgroup>
-        <col class="ta-perf-name-col" />
+        @if (Names)
+        {
+            <col class="ta-perf-name-col" />
+        }
         @for (var column = 0; column < Columns; column++)
         {
             <col class="@(column == Columns - 1 ? "ta-perf-last-col" : null)" />
@@ -13,7 +17,10 @@
     </colgroup>
     <thead>
         <tr>
-            <td></td>
+            @if (Names)
+            {
+                <td></td>
+            }
             @for (var column = 0; column < Columns; column++)
             {
                 <th scope="col">@Heading(column)</th>
@@ -24,16 +31,23 @@
         @foreach (var row in Rows)
         {
             <tr class="@(row.Changed ? "ta-stat-changed" : null)" aria-live="@(row.Live ? "polite" : null)">
-                <th scope="row"><span class="ta-stat-title" title="@row.Hover">@row.Title</span></th>
-                @foreach (var figure in row.Figures)
+                @if (Names)
                 {
-                    <td title="@figure.Label"><span class="ta-plan-value">@figure.Value</span></td>
+                    <th scope="row"><span class="ta-stat-title" title="@row.Hover">@row.Title</span></th>
+                }
+                @for (var column = 0; column < row.Figures.Count; column++)
+                {
+                    var figure = row.Figures[column];
+                    <td class="@(column == 2 ? "ta-perf-score" : null)" title="@figure.Label"><span class="ta-plan-value">@figure.Value</span></td>
                 }
             </tr>
             @if (row.Stocks is { } stocks)
             {
                 <tr class="ta-perf-bar">
-                    <td></td>
+                    @if (Names)
+                    {
+                        <td></td>
+                    }
                     <td colspan="@Columns"><TemperatureBar Stocks="stocks" /></td>
                 </tr>
             }
@@ -44,6 +58,9 @@
 @code {
     /// <summary>The rows, Actual first.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<PerformanceRow> Rows { get; set; } = [];
+
+    /// <summary>Whether the rows' names show on the left (the portfolio's Summary); the dashboard's card has one row, unnamed.</summary>
+    [Parameter] public bool Names { get; set; } = true;
 
     private int Columns => Rows.Count == 0 ? 0 : Rows.Max(row => row.Figures.Count);
 

@@ -68,7 +68,8 @@
     {
         @* The compact layout (founder, December 18): one table, the names on the left, the figures under shared headings,
            and each row's thin temperature bar under its figures, lined up with the headings.  The dashboard's card shows
-           Actual alone; the portfolio's Summary, Actual and Five Year History (green while a turn isn't committed). *@
+           Actual alone, unnamed and with no bar (founder, December 18: its feedback is the benchmark chart); the
+           portfolio's Summary, Actual and Five Year History (green while a turn isn't committed). *@
         var rows = new List<PerformanceRow>
         {
             new("Actual", PortfolioCards.Figures(Portfolio), ShowTemperature ? PortfolioCards.StockPercent(Portfolio) : null),
@@ -78,7 +79,7 @@
             rows.Add(new("Five Year History", History, ShowTemperature ? PortfolioCards.InvestedPercent(HistoryStocks) : null, HistoryPeriod, HistoryChanged, Live: true));
         }
 
-        <PerformanceTable Rows="rows" />
+        <PerformanceTable Rows="rows" Names="@(History is not null)" />
     }
     else
     {
