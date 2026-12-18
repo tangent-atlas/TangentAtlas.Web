@@ -3786,7 +3786,7 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 .ta-compact .ta-portfolio-card-head { margin-bottom: 0; }
 .ta-compact .ta-portfolio-reminder { margin: 2px 0 0; }
 .ta-compact .ta-portfolio-status { margin: 2px 0 0; }
-.ta-compact .ta-perf { margin-top: 12px; }
+.ta-compact .ta-perf { margin-top: 16px; }
 
 .ta-perf {
     width: 100%;
@@ -3806,7 +3806,7 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
     }
 
     .ta-perf thead th {
-        padding-bottom: 0;
+        padding-bottom: 4px;
         font-size: 13px;
         color: var(--ta-text-muted);
         white-space: nowrap;
@@ -3815,7 +3815,7 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
     }
 
     .ta-perf tbody th { padding-right: 24px; }
-    .ta-perf .ta-perf-bar td { padding: 2px 0 6px; }
+    .ta-perf .ta-perf-bar td { padding: 6px 0 16px; }   /* a little air round the bars (founder, December 18) */
     .ta-perf .ta-perf-bar:last-child td { padding-bottom: 0; }
 
     .ta-perf .ta-stat-title { margin: 0; font-size: 14px; line-height: 1.3; }
