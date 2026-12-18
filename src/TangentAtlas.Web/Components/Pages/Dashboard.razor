@@ -62,7 +62,7 @@
                         @if (starred.Portfolio is { } portfolio)
                         {
                             var history = HistoryOf(portfolio);
-                            <PortfolioCard Portfolio="portfolio" Link="true" ShowBar="false" ShowTemperature="true" History="history.Figures" HistoryStocks="history.Invested" HistoryPeriod="@history.Period" />
+                            <PortfolioCard Portfolio="portfolio" Link="true" Compact="true" ShowBar="false" ShowTemperature="true" History="history.Figures" HistoryStocks="history.Invested" HistoryPeriod="@history.Period" />
                         }
                         else if (starred.Account is { } account)
                         {

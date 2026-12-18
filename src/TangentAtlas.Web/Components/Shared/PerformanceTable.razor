@@ -1,7 +1,7 @@
-@* A portfolio's performance, Actual and Five Year History, as one table (founder, December 17: a summary of a summary, so
-   tighter): each row's name on the left with its thin temperature bar under it (stocks hot, the reserve cold), then its
-   five figures under one row of headings that both rows share.  The same on the dashboard's Portfolio card and the
-   portfolio page's Summary.  A figure's own words (Actual's "Return" before a year, "Annual return" after) are on hover
+@* A portfolio's performance, Actual and Five Year History, as one table on the dashboard's Portfolio card (founder,
+   December 17 and 18: a summary of a summary, so tighter): each row's name on the left, its five figures under one row of
+   headings that both rows share, and under them its thin temperature bar (stocks hot, the reserve cold), lined up with the
+   headings, where a rule between the rows would be.  A figure's own words (Actual's "Return" before a year, "Annual return" after) are on hover
    over it; the history's days are on hover over its name. *@
 <table class="ta-perf">
     <colgroup>
@@ -24,18 +24,19 @@
         @foreach (var row in Rows)
         {
             <tr class="@(row.Changed ? "ta-stat-changed" : null)" aria-live="@(row.Live ? "polite" : null)">
-                <th scope="row">
-                    <span class="ta-stat-title" title="@row.Hover">@row.Title</span>
-                    @if (row.Stocks is { } stocks)
-                    {
-                        <TemperatureBar Stocks="stocks" />
-                    }
-                </th>
+                <th scope="row"><span class="ta-stat-title" title="@row.Hover">@row.Title</span></th>
                 @foreach (var figure in row.Figures)
                 {
                     <td title="@figure.Label"><span class="ta-plan-value">@figure.Value</span></td>
                 }
             </tr>
+            @if (row.Stocks is { } stocks)
+            {
+                <tr class="ta-perf-bar">
+                    <td></td>
+                    <td colspan="@Columns"><TemperatureBar Stocks="stocks" /></td>
+                </tr>
+            }
         }
     </tbody>
 </table>
