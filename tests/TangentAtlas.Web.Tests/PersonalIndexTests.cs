@@ -31,6 +31,21 @@ public class PersonalIndexTests
     }
 
     [Fact]
+    public void SwitchingFromSizeToQualityChangesTheWholeUniverse()
+    {
+        // Founder, December 16: with 3 companies, Size holds the 3 largest; Quality the 3 most profitable (the ledger's
+        // TA500Q ranking, in its own order), each still weighted by its market value.
+        var size = Ranking(March, ("AAPL", 4_000m), ("MSFT", 3_500m), ("NVDA", 3_000m), ("AMZN", 2_000m), ("MA", 500m));
+        var quality = Ranking(March, ("MA", 500m), ("NVDA", 3_000m), ("AAPL", 4_000m), ("MSFT", 3_500m), ("AMZN", 2_000m));
+        var none = new HashSet<string>();
+
+        Assert.Equal(["AAPL", "MSFT", "NVDA"], PersonalIndex.Members(size, 3, none).Members.Select(member => member.Company.Ticker));
+        var (members, _) = PersonalIndex.Members(quality, 3, none);
+        Assert.Equal(["MA", "NVDA", "AAPL"], members.Select(member => member.Company.Ticker));
+        Assert.Equal(500m / 7_500m, members[0].Weight);
+    }
+
+    [Fact]
     public void TheRankingInForceIsTheLatestWhoseRebalanceHasClosedAsTheLedgerTradesIt()
     {
         // Founder, December 11: the website and the ledger agree at all times.  A ranking takes effect at its rebalance's close

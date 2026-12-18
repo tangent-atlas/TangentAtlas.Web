@@ -1,7 +1,7 @@
 @* The status bar: the score (the Sharpe ratio: return for each unit of risk taken) first and largest, then the figures
    behind it.  It sits under the top bar of every signed-in page that has investments to score, scoped to what the page
-   shows (all of a person's investments, or one account), and moves as prices do.  Its figures update quietly: they change
-   with every tick of every holding, so flashing them would keep the bar lit; the tick itself flashes on the holding's price. *@
+   shows (all of a person's investments, or one account), and moves as prices do.  Its figures update quietly, as prices do
+   everywhere on the site (founder, December 17: no red and green flashes; our investors needn't watch each tick). *@
 <section class="ta-status-bar" aria-label="@($"Score: {Scope}")">
     <div class="ta-score">
         <div class="ta-score-label">Sharpe ratio</div>

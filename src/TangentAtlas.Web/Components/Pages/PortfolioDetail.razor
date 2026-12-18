@@ -34,7 +34,10 @@
             <section class="ta-card ta-managed" aria-labelledby="managed-heading">
                 <h2 id="managed-heading" class="ta-card-title">Strategy</h2>
                 @{ var parent = LedgerProjection.ParentManaging(Ledger, PortfolioId); var chosen = Chosen; }
-                <select class="ta-input" aria-label="Strategy" @onchange="ChooseMode" disabled="@(saving || !RendererInfo.IsInteractive)">
+                @* Both drop-downs are pre-filled, so each has a visible label (founder, December 15: "Method" and "Ranked by"). *@
+                <div class="ta-field">
+                <label for="strategy-method" class="ta-field-label">Method</label>
+                <select id="strategy-method" class="ta-input" @onchange="ChooseMode" disabled="@(saving || !RendererInfo.IsInteractive)">
                     @if (parent is not null)
                     {
                         <option value="@ManagedAs.AsParent" selected="@(chosen == ManagedAs.AsParent)">@Management.Label(ManagedAs.AsParent, parent)</option>
@@ -44,12 +47,24 @@
                         <option value="@mode" selected="@(chosen == mode)" disabled="@(mode == ManagedAs.Manual && parent is not null)">@Management.Label(mode)</option>
                     }
                 </select>
+                </div>
                 @* The thermostat's dials (founder, December 1): Companies and the volatility target, each change shown at once
                    in the card's Five Year History and, for the companies, in the tiles.  A personal index's alone (founder,
                    December 2: "leave the volatility dial for the personal index product.  The target weights are dead simple:
                    just seek the weights given in the model"). *@
                 @if (chosen == ManagedAs.PersonalIndex)
                 {
+                    @* What the companies are ranked by (founder, December 15): only rankings the ledger has are offered; one not
+                       there yet (quality, until its definition is published and its rankings kept) is listed but can't be chosen. *@
+                    <div class="ta-field">
+                        <label for="strategy-ranked" class="ta-field-label">Ranked by</label>
+                        <select id="strategy-ranked" class="ta-input" @onchange="ChooseRanking" disabled="@(saving || !RendererInfo.IsInteractive)">
+                            @foreach (var (index, label) in Management.Rankings)
+                            {
+                                <option value="@index" selected="@IsRankedBy(index)" disabled="@(!IsOffered(index))">@RankingOption(index, label)</option>
+                            }
+                        </select>
+                    </div>
                     <div class="ta-dials">
                         <Dial Label="Companies" Unit="companies" Value="Companies" ValueChanged="SetCompanies" Scale="CompaniesScale" Marks="CompaniesMarks"
                               Disabled="@(saving || !RendererInfo.IsInteractive)" />
@@ -69,10 +84,6 @@
                 {
                     <p class="ta-caption">@TargetWeightsCaption(held)</p>
                 }
-                @if (Management.TakesLines(chosen))
-                {
-                    @Search(held)
-                }
                 @{ var cannot = CommitProblem(held, parent); }
                 <button type="button" class="ta-btn ta-btn-primary ta-commit" disabled="@(Changes == 0 || cannot is not null || saving || !RendererInfo.IsInteractive)"
                         title="@(cannot ?? (Changes == 0 ? "Change how it's managed, or add or remove a holding, first" : "Save the changes"))" @onclick="CommitAsync">@(committing ? "Committing…" : Changes == 0 ? "Commit Changes" : $"Commit Changes ({Changes})")</button>
@@ -88,6 +99,16 @@
                     <p class="ta-caption ta-problem" role="alert">@commitProblem</p>
                 }
             </section>
+
+            @* The Securities card (stock-picker-design.md; founder, December 15): under Strategy, beside the Holdings card it
+               adds to.  Target weights adds; Manual opens and restricts only, until the order ticket; a personal index's
+               companies come from its ranking, so it has none. *@
+            @if (chosen is ManagedAs.TargetWeights or ManagedAs.Manual)
+            {
+                <SecuritiesCard PortfolioId="PortfolioId" Lease="Lease" Offered="held.BrokerCurrencies" Household="Choices" Names="names"
+                                CanAdd="Management.TakesLines(chosen)" Busy="saving" PlaceOf="choice => PlaceOf(held, choice)"
+                                OnAdd="AddAll" OnRestrict="RestrictAllAsync" OnAllow="AllowAllAsync" OnDrag="Drag" />
+            }
         </div>
     }
 
@@ -115,10 +136,10 @@
     else
     {
         <h1 class="ta-visually-hidden">@portfolio.Name</h1>
-        var groups = WithIndex(portfolio, Workspace.Groups(portfolio, added, removed, names, classes));
+        var groups = WithIndex(portfolio, Workspace.Groups(portfolio, added, removed, names, classes, (ticker, currency) => Lease?.LatestPriceOf(PortfolioId, ticker, currency)?.Price));
 
         <section class="ta-card ta-portfolio-card" aria-label="@($"{portfolio.Name}: its figures")">
-            <PortfolioCard Portfolio="portfolio" Title="Summary" ShowTemperature="true" ShowStatus="false" HistoryStocks="HistoryInvested(portfolio)" ShowBar="false" Places="2" History="History(portfolio)" HistoryPeriod="@historyPeriod" HistoryChanged="@(RiskChanged || CompaniesChanged || ModeChanged || weights.Count > 0 || added.Count + removed.Count > 0)">
+            <PortfolioCard Portfolio="portfolio" Title="Summary" Compact="true" ShowTemperature="true" ShowStatus="false" HistoryStocks="HistoryInvested(portfolio)" ShowBar="false" Places="2" History="History(portfolio)" HistoryPeriod="@historyPeriod" HistoryChanged="@(RiskChanged || CompaniesChanged || IndexChanged || ModeChanged || weights.Count > 0 || added.Count + removed.Count > 0)">
                 <Tools>
                     @{ var inside = portfolio.Portfolios.Count + portfolio.Accounts.Count + (portfolio.Charts?.Count ?? 0); }
                     <MemberMenu Name="@portfolio.Name" SettingsHref="@($"portfolios/{portfolio.PortfolioId}/settings")" Busy="@(saving || !RendererInfo.IsInteractive)" OnDelete="DeleteSelfAsync"
@@ -128,11 +149,11 @@
         </section>
 
         var sections = Arranged(groups);
-        var accepts = dragging is { Choice: not null };
+        var accepts = dragging is { Count: > 0 };
         @* One card for every holding (founder, December 2; replaces a card per asset class), arranged as File Explorer
            arranges a folder: grouped by asset class (the default) or by a classification scheme, or flat.  Choosing a sort
-           lays the holdings out flat in that order; choosing a grouping keeps the sort within each group.  A search result
-           dropped on it is added. *@
+           lays the holdings out flat in that order; choosing a grouping keeps the sort within each group.  Securities
+           dropped on it from the Securities card are added. *@
         <section class="ta-card ta-holdings-card@(accepts ? " ta-class-accepts" : "")" aria-labelledby="holdings-heading"
                  @ondragover:preventDefault @ondrop="DropOnHoldings">
             <div class="ta-class-head">
@@ -162,10 +183,6 @@
                     </ToolMenu>
                 </span>
             </div>
-            @if (accepts)
-            {
-                <p class="ta-caption ta-drop-hint">Drop it here to add it.</p>
-            }
 
             <div class="ta-class-scroll">
             @if (view == TileView.Icons)
@@ -265,12 +282,14 @@
                                 {
                                     <tr @key="line.Key" class="@((line.IsAdded ? "ta-line-added " : "") + (line.IsRestricted ? "ta-line-restricted" : "") + (Grouped ? " ta-line-grouped" : ""))">
                                         @* The status in a column of its own, first (founder, December 11), not in the name. *@
+                                        @* The whole row opens its holding, as a tile or a list line does (founder, December 18): the link is
+                                           stretched over the row from its first cell, and only the ⋯ menu sits above it. *@
                                         <td class="ta-details-status">@if (ShownStatus(line) is { } rowStatus)
                                         {
                                             <HoldingStatusIcon Status="rowStatus" />
-                                        }</td>
+                                        }@OpenLink(line)</td>
                                         @* One line (founder, December 11): the name is cut at 32 characters, and its hover shows it whole. *@
-                                        <th scope="row" title="@line.Name"><span class="ta-details-name"><Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" /><span class="ta-details-name-text">@if (line.IsAdded) { @($"{line.Symbol} ") } else { <a class="ta-details-open" href="@HoldingHref(line)">@line.Symbol</a>@(" ") }<span class="ta-muted">@Shortened(line.Name)</span></span></span></th>
+                                        <th scope="row" title="@line.Name"><span class="ta-details-name"><Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" /><span class="ta-details-name-text"><span class="ta-details-symbol">@line.Symbol</span> <span class="ta-muted">@Shortened(line.Name)</span></span></span></th>
                                         @* Cash is a holding like any other (founder, December 11): its shares are its amount, its price one
                                            unit's worth in the portfolio's currency (1.00 in its own). *@
                                         <td title="@line.Quantity.ToString("N0", English)">@Currencies.Compact(line.Quantity)</td>
@@ -285,7 +304,7 @@
                                         }
                                         else if (PriceOf(line) is { } price)
                                         {
-                                            <MovingNumber Value="price" Text="@Figure(price, line.Currency, portfolio.Currency)" />
+                                            @Figure(price, line.Currency, portfolio.Currency)
                                         }</td>
                                         @* Whole dollars (founder, December 11): exact, so the column reconciles with the broker's statement and
                                            its rows compare; cents only on prices. *@
@@ -333,31 +352,22 @@
     private bool descending = true;
     private readonly HashSet<string> closed = new(StringComparer.Ordinal);
     private IReadOnlyList<SecurityChoice>? choices;
-    private IReadOnlyList<SecurityChoice> listed = [];
     private readonly Dictionary<string, string> names = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AssetClass> classes = new(StringComparer.OrdinalIgnoreCase);
     private Guid? namesFor;
-    private CancellationTokenSource? searchCancel;
-    private bool searching;
-    private string? searchProblem;
     private string? choicesCurrency;
-    private string query = "";
-    private int activeIndex;
-    private Dragged? dragging;
+    private IReadOnlyList<SecurityChoice>? dragging;
     private WorkspaceLine? undo;
     private bool saving;
     private string? saveProblem;
-
-    /// <summary>What is being dragged: a search result, to add.</summary>
-    private sealed record Dragged(string Symbol, AssetClass Class, SecurityChoice? Choice);
 
     /// <summary>
     /// The changes held on the page: a new mode, a personal index's companies or risk, each security added, each holding
     /// removed, each weight typed.
     /// </summary>
-    private int Changes => (ModeChanged ? 1 : 0) + (CompaniesChanged ? 1 : 0) + (RiskChanged ? 1 : 0) + added.Count + removed.Count + weights.Count;
+    private int Changes => (ModeChanged ? 1 : 0) + (CompaniesChanged ? 1 : 0) + (RiskChanged ? 1 : 0) + (IndexChanged && !ModeChanged ? 1 : 0) + added.Count + removed.Count + weights.Count;
 
-    /// <summary>What the search looks through: the household's securities in the portfolio's currency, read once.</summary>
+    /// <summary>What the search looks through: the household's securities its brokers offer (in their currencies), read once.</summary>
     private IReadOnlyList<SecurityChoice> Choices
     {
         get
@@ -367,10 +377,11 @@
                 return [];
             }
 
-            if (choices is null || choicesCurrency != portfolio.TradingCurrency)
+            var currencies = string.Join(',', portfolio.BrokerCurrencies);
+            if (choices is null || choicesCurrency != currencies)
             {
-                choicesCurrency = portfolio.TradingCurrency;
-                choices = Lease.SecurityChoicesOf(PortfolioId, portfolio.TradingCurrency);
+                choicesCurrency = currencies;
+                choices = [.. portfolio.BrokerCurrencies.SelectMany(currency => Lease.SecurityChoicesOf(PortfolioId, currency))];
             }
 
             return choices;
@@ -380,7 +391,7 @@
     protected override void OnParametersSet()
     {
         // Another portfolio: start again.
-        if (choices is not null && choicesCurrency is not null && Portfolio?.TradingCurrency != choicesCurrency)
+        if (choices is not null && choicesCurrency is not null && string.Join(',', Portfolio?.BrokerCurrencies ?? []) != choicesCurrency)
         {
             choices = null;
         }
@@ -402,6 +413,7 @@
                 chosenMode = kept.Mode;
                 chosenCompanies = kept.Companies;
                 chosenRisk = kept.Risk;
+                chosenIndex = kept.IndexCode;
                 added.AddRange(kept.Added);
                 removed.UnionWith(kept.Removed);
                 foreach (var (symbol, weight) in kept.Weights)
@@ -426,7 +438,7 @@
     /// <summary>The portfolio whose changes the page holds.</summary>
     private Guid? draftFor;
 
-    private PortfolioDraft Draft() => new(chosenMode, chosenCompanies, chosenRisk, [.. added], [.. removed], new Dictionary<string, decimal>(weights, StringComparer.Ordinal));
+    private PortfolioDraft Draft() => new(chosenMode, chosenCompanies, chosenRisk, [.. added], [.. removed], new Dictionary<string, decimal>(weights, StringComparer.Ordinal), chosenIndex);
 
     /// <summary>The mode chosen on the page and not yet committed; null while it is the mode the portfolio is in.</summary>
     private ManagedAs? chosenMode;
@@ -452,7 +464,52 @@
 
     private bool ModeChanged => Chosen != Current;
 
+    /// <summary>
+    /// Whether committing writes the portfolio's first Manual model: it is Manual from before there was one (no model at all),
+    /// and something was added or removed, which goes on that model as its lines.
+    /// </summary>
+    private bool NeedsManualModel => Chosen == ManagedAs.Manual && !ModeChanged && Portfolio?.Model is null && added.Count + removed.Count > 0;
+
     private bool CompaniesChanged => Chosen == ManagedAs.PersonalIndex && Current == ManagedAs.PersonalIndex && Companies != Portfolio?.Model?.Companies;
+
+    /// <summary>What a personal index is ranked by, as chosen on the page and not yet committed; null while it is as committed.</summary>
+    private string? chosenIndex;
+
+    /// <summary>The ranking the portfolio's personal index is committed to (market value when it has none yet).</summary>
+    private string CommittedIndexCode => (Current == ManagedAs.PersonalIndex ? Portfolio?.Model?.IndexCode : null) ?? Management.IndexCode;
+
+    /// <summary>The ranking "Ranked by" shows: the one chosen on the page, or the one committed.</summary>
+    private string IndexCode => chosenIndex ?? CommittedIndexCode;
+
+    private bool IndexChanged => Chosen == ManagedAs.PersonalIndex && !string.Equals(IndexCode, CommittedIndexCode, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The indexes the ledger has rankings for; null until asked (then market value alone is offered).</summary>
+    private IReadOnlyList<string>? indexCodes;
+    private bool indexCodesAsked;
+
+    /// <summary>Whether a ranking can be chosen: the ledger has rankings for it, or it is the one committed.</summary>
+    private bool IsOffered(string code) =>
+        string.Equals(code, CommittedIndexCode, StringComparison.OrdinalIgnoreCase)
+        || (indexCodes ?? [Management.IndexCode]).Contains(code, StringComparer.OrdinalIgnoreCase);
+
+    private bool IsRankedBy(string code) => string.Equals(code, IndexCode, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A ranking as "Ranked by" lists it: its name, and "Not available yet" while it can't be chosen.</summary>
+    private string RankingOption(string code, string label) => IsOffered(code) ? label : label + " · Not available yet";
+
+    /// <summary>A ranking chosen: the tiles, the Five Year History and the summary follow it once its rankings are loaded.</summary>
+    private async Task ChooseRanking(ChangeEventArgs change)
+    {
+        if (change.Value is not string code || !IsOffered(code))
+        {
+            return;
+        }
+
+        chosenIndex = string.Equals(code, CommittedIndexCode, StringComparison.OrdinalIgnoreCase) ? null : code;
+        commitProblem = null;
+        indexMemo = null;
+        await LoadRankingsAsync();
+    }
 
     /// <summary>A mode chosen: what was added and removed on the page goes when the mode doesn't take holdings by hand.</summary>
     private void ChooseMode(ChangeEventArgs change)
@@ -468,6 +525,7 @@
         if (Chosen != ManagedAs.PersonalIndex)
         {
             chosenRisk = null;
+            chosenIndex = null;
         }
 
         if (!Management.TakesLines(Chosen))
@@ -475,7 +533,6 @@
             added.Clear();
             removed.Clear();
             undo = null;
-            query = "";
         }
     }
 
@@ -579,7 +636,7 @@
     {
         var lines = (portfolio.Model?.Lines ?? []).Where(line => line.Class != AssetClass.Cash)
             .Select(line => (Key: Workspace.KeyOf(line.Symbol, line.SecurityCurrency), line.Symbol, line.Fraction))
-            .Concat(added.Select(choice => (Key: Workspace.KeyOf(choice.Symbol, choice.Currency), choice.Symbol, Fraction: (decimal?)null)));
+            .Concat(added.Where(choice => choice.Class != AssetClass.Cash).Select(choice => (Key: Workspace.KeyOf(choice), choice.Symbol, Fraction: (decimal?)null)));
         return
         [
             .. lines
@@ -591,8 +648,11 @@
     }
 
     /// <summary>The ledger's kept rankings (loaded once the page is interactive and a personal index is shown).</summary>
-    private MarketRankingsAnswer? rankings;
-    private bool rankingsAsked;
+    private readonly Dictionary<string, MarketRankingsAnswer> rankingsByIndex = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> rankingsAsked = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The kept rankings of the index "Ranked by" shows; null until loaded.</summary>
+    private MarketRankingsAnswer? KeptRankings => rankingsByIndex.GetValueOrDefault(IndexCode);
 
     /// <summary>The returns of every company the dial's setting holds in the five years, as loaded so far.</summary>
     private PreviewData? indexData;
@@ -604,13 +664,13 @@
     private bool indexStocks;
 
     /// <summary>The ranking in force, by the shared rule the ledger trades by (founder, December 11: they agree at all times).</summary>
-    private MarketRankingAnswer? LatestRanking => rankings is { } kept ? PersonalIndex.InForce(kept.Rankings, DateTimeOffset.UtcNow) : null;
+    private MarketRankingAnswer? LatestRanking => KeptRankings is { } kept ? PersonalIndex.InForce(kept.Rankings, DateTimeOffset.UtcNow) : null;
 
     /// <summary>
     /// Said under the dials only when there is no ranking to draw from (founder, December 8: no other copy under the dials;
     /// what the ranking is moves to help later).
     /// </summary>
-    private string? IndexProblem => rankings is not null && LatestRanking is null ? "No rankings have been kept yet." : null;
+    private string? IndexProblem => KeptRankings is not null && LatestRanking is null ? "No rankings have been kept yet." : null;
 
     private static IReadOnlySet<string> RestrictedTickers(PortfolioView portfolio) =>
         (portfolio.Restrictions ?? []).Where(restriction => restriction.Scheme == SymbolScheme.Ticker).Select(restriction => NewPortfolios.Normalize(restriction.Code)).ToHashSet(StringComparer.Ordinal);
@@ -624,7 +684,7 @@
     private IReadOnlyList<WorkspaceGroup> WithIndex(PortfolioView portfolio, IReadOnlyList<WorkspaceGroup> groups)
     {
         indexStocks = Chosen == ManagedAs.PersonalIndex && LatestRanking is not null;
-        Func<string, decimal?>? committedPrice = indexStocks && !ModeChanged && !CompaniesChanged
+        Func<string, decimal?>? committedPrice = indexStocks && !ModeChanged && !CompaniesChanged && !IndexChanged
             ? ticker => Lease?.LatestPriceOf(PortfolioId, ticker, portfolio.TradingCurrency)?.Price
             : null;
         if (!indexStocks)
@@ -633,7 +693,7 @@
             return groups;
         }
 
-        if (!ModeChanged && !CompaniesChanged && !RiskChanged)
+        if (!ModeChanged && !CompaniesChanged && !RiskChanged && !IndexChanged)
         {
             // Committed: the model's own rows, as the ledger wrote them and trades to them (founder, December 11: the target is
             // the model's weight, exactly, for every kind of model).  The reserve's is what the other rows leave.
@@ -661,7 +721,7 @@
     /// </summary>
     private decimal? StocksShare(PortfolioView portfolio)
     {
-        if (!RiskChanged && !ModeChanged)
+        if (!RiskChanged && !ModeChanged && !IndexChanged)
         {
             return portfolio.Model?.ShareIn(portfolio.TradingCurrency) ?? 1m;
         }
@@ -675,7 +735,7 @@
     {
         historyInvested = null;
         indexLastInvested = null;
-        if (rankings is null || indexData is null)
+        if (KeptRankings is not { } rankings || indexData is null)
         {
             indexProblem = null;
             return FiveYearHistory.Empty;
@@ -683,7 +743,7 @@
 
         var restricted = RestrictedTickers(portfolio);
         var reserve = ReserveTicker(portfolio);
-        var key = $"{Companies}|{string.Join(',', restricted.Order(StringComparer.Ordinal))}|{RiskTarget}|{reserve}|{indexData.Tickers.Count}";
+        var key = $"{IndexCode}|{Companies}|{string.Join(',', restricted.Order(StringComparer.Ordinal))}|{RiskTarget}|{reserve}|{indexData.Tickers.Count}";
         if (indexMemo is { } memo && memo.Key == key)
         {
             historyInvested = memo.Invested;
@@ -753,28 +813,50 @@
 
     private async Task LoadRankingsAsync()
     {
-        if (rankingsAsked || Lease is null || Ledger?.TenantIds is not { Count: > 0 } tenants || Chosen != ManagedAs.PersonalIndex)
+        if (Lease is null || Ledger?.TenantIds is not { Count: > 0 } tenants || Chosen != ManagedAs.PersonalIndex)
         {
             return;
         }
 
-        rankingsAsked = true;
-        try
+        if (!indexCodesAsked)
         {
-            rankings = await Lease.GetRankingsAsync(tenants[0], CancellationToken.None);
-            StateHasChanged();
-            await LoadIndexReturnsAsync();
+            indexCodesAsked = true;
+            try
+            {
+                indexCodes = await Lease.GetIndexCodesAsync(tenants[0], CancellationToken.None);
+            }
+            catch (Exception exception) when (exception is LedgerUnavailableException or HttpRequestException or TaskCanceledException)
+            {
+                indexCodesAsked = false;   // market value alone until it can be asked again
+            }
         }
-        catch (Exception exception) when (exception is LedgerUnavailableException or HttpRequestException or TaskCanceledException)
+
+        // The ranking shown and, when another is chosen, the committed one too, for Commit's "sells N companies, buys N".
+        foreach (var code in new[] { IndexCode, CommittedIndexCode }.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            rankingsAsked = false;   // asked again on the next render
+            if (!rankingsAsked.Add(code))
+            {
+                continue;
+            }
+
+            try
+            {
+                rankingsByIndex[code] = await Lease.GetRankingsAsync(tenants[0], code, CancellationToken.None);
+                StateHasChanged();
+            }
+            catch (Exception exception) when (exception is LedgerUnavailableException or HttpRequestException or TaskCanceledException)
+            {
+                rankingsAsked.Remove(code);   // asked again on the next render
+            }
         }
+
+        await LoadIndexReturnsAsync();
     }
 
     /// <summary>Loads the returns of any company the dial's setting holds in the five years that isn't loaded yet.</summary>
     private async Task LoadIndexReturnsAsync()
     {
-        while (!loadingIndex && rankings is { } kept && Portfolio is { } portfolio && Lease is { } lease && Ledger?.TenantIds is { Count: > 0 } tenants)
+        while (!loadingIndex && KeptRankings is { } kept && Portfolio is { } portfolio && Lease is { } lease && Ledger?.TenantIds is { Count: > 0 } tenants)
         {
             var needed = PersonalIndexHistory.Tickers(kept.Rankings, Companies, RestrictedTickers(portfolio), DateOnly.FromDateTime(DateTime.Today).AddYears(-MarketReturns.Years));
             if (ReserveTicker(portfolio) is { } reserveTicker && !needed.Contains(reserveTicker, StringComparer.Ordinal))
@@ -835,7 +917,7 @@
 
     /// <summary>Why Commit Changes can't save what is on the page; null when it can.</summary>
     private string? CommitProblem(PortfolioView portfolio, string? parent) =>
-        ModeChanged || CompaniesChanged || RiskChanged
+        ModeChanged || CompaniesChanged || RiskChanged || IndexChanged || NeedsManualModel
             ? Management.Problem(Plan, parent)
             : added.Count + removed.Count + weights.Count > 0 ? ModelChanges.Problem(portfolio.Model) ?? WeightProblem(portfolio) : null;
 
@@ -846,11 +928,13 @@
     private ManagementPlan Plan => new(
         Chosen,
         Chosen == ManagedAs.PersonalIndex ? Companies : null,
-        RiskChanged || (Chosen == ManagedAs.PersonalIndex && ModeChanged) ? new RiskChange(RiskTarget) : null);
+        RiskChanged || (Chosen == ManagedAs.PersonalIndex && ModeChanged) ? new RiskChange(RiskTarget) : null,
+        Chosen == ManagedAs.PersonalIndex ? IndexCode : null);
 
     private string PendingText(PortfolioView portfolio, string? parent) => !ModeChanged
         ? string.Join(' ', new[]
         {
+            IndexChanged ? RankingChangeText(portfolio) : null,
             CompaniesChanged ? $"Companies {portfolio.Model?.Companies?.ToString("N0", English)} → {Companies.ToString("N0", English)}." : null,
             RiskChanged ? $"Volatility target {RiskText(CurrentRisk)} → {RiskText(RiskPercent)}." : null,
             WeightsText(portfolio),
@@ -863,6 +947,29 @@
             ManagedAs.PersonalIndex => "A personal index doesn't trade yet: until it does, it holds what it holds.",
             _ => $"Managed as {parent} is.",
         };
+
+    /// <summary>
+    /// Commit's sentence for a new ranking (founder's handoff, December 14): "Ranked by Size → Quality: sells 6
+    /// companies, buys 6.", counted from the two rankings in force at the setting on the page; without the counts until both
+    /// are loaded.
+    /// </summary>
+    private string RankingChangeText(PortfolioView portfolio)
+    {
+        var text = $"Ranked by {Management.RankingLabel(CommittedIndexCode)} → {Management.RankingLabel(IndexCode)}";
+        var restricted = RestrictedTickers(portfolio);
+        if (LatestRanking is not { } chosen
+            || rankingsByIndex.GetValueOrDefault(CommittedIndexCode) is not { } kept
+            || PersonalIndex.InForce(kept.Rankings, DateTimeOffset.UtcNow) is not { } committed)
+        {
+            return text + ".";
+        }
+
+        var before = PersonalIndex.Members(committed, Companies, restricted).Members.Select(member => NewPortfolios.Normalize(member.Company.Ticker)).ToHashSet(StringComparer.Ordinal);
+        var after = PersonalIndex.Members(chosen, Companies, restricted).Members.Select(member => NewPortfolios.Normalize(member.Company.Ticker)).ToHashSet(StringComparer.Ordinal);
+        var sells = before.Count(ticker => !after.Contains(ticker));
+        var buys = after.Count(ticker => !before.Contains(ticker));
+        return $"{text}: sells {sells.ToString("N0", English)} {(sells == 1 ? "company" : "companies")}, buys {buys.ToString("N0", English)}.";
+    }
 
     private static string WholePercent(decimal? value) => value is { } number ? Math.Round(number * 100m, 0, MidpointRounding.AwayFromZero).ToString("0", English) + "%" : "—";
 
@@ -880,7 +987,11 @@
     private static string? RestrictedText(WorkspaceLine line) => line.Restriction is not { } restriction ? null
         : restriction.IsInherited ? $"{line.Symbol} is restricted by {restriction.SetBy}" : $"{line.Symbol} is restricted";
 
-    private static string WeightText(WorkspaceLine line) => line.IsRestricted ? "Restricted" : line.IsAdded || (line.IsUnweighted && line.Quantity == 0m) ? "No weight" : WholePercent(line.Weight);
+    /// <summary>A tile's figure: its weight now; for one in the model with nothing held, "No weight", or in Manual "0 shares" (founder, December 15).</summary>
+    private string WeightText(WorkspaceLine line) => line.IsRestricted ? "Restricted"
+        : line.IsUnheldCash ? Currencies.Format(0m, line.Currency)
+        : line.IsAdded || (line.IsUnweighted && line.Quantity == 0m) ? (Chosen == ManagedAs.Manual ? "0 shares" : "No weight")
+        : WholePercent(line.Weight);
 
     /// <summary>
     /// A list entry's weight: the same as its tile (founder, December 2), without the tile's "Adds" (the entry is short):
@@ -908,6 +1019,7 @@
         : line.IsCash ? "—"
         : line.IsRestricted ? 0m.ToString("P1", English)
         : line.Target is { } target ? target.ToString("P1", English)
+        : Chosen == ManagedAs.Manual ? "—"
         : line.IsAdded || line.IsUnweighted ? "No weight" : "—";
 
     /// <summary>
@@ -942,58 +1054,11 @@
 
     private bool IsInPortfolio(PortfolioView portfolio, SecurityChoice choice)
     {
-        var key = Workspace.KeyOf(choice.Symbol, choice.Currency);
-        return added.Any(item => Workspace.KeyOf(item.Symbol, item.Currency) == key)
+        var key = Workspace.KeyOf(choice);
+        return added.Any(item => Workspace.KeyOf(item) == key)
             || (!removed.Contains(key) && portfolio.Holdings.Any(holding => !holding.IsCash && Workspace.KeyOf(holding) == key))
+            || (!removed.Contains(key) && portfolio.Model is { TakesLines: true } model && model.Lines.Any(line => line.Fraction != 0m && Workspace.KeyOf(line) == key))
             || (choice.Class == AssetClass.Cash && portfolio.Holdings.Any(holding => holding.IsCash && holding.SecurityCurrency == choice.Currency));
-    }
-
-    /// <summary>The matches: the household's securities and the ledger's US list, best first.</summary>
-    private IReadOnlyList<SecurityChoice> Found => SecuritySearch.Find(query, SecuritySearch.Merge(Choices, listed, names));
-
-    /// <summary>
-    /// What was typed: the household's matches at once, the ledger's list's a moment after typing stops (each new key
-    /// cancels the search before it).
-    /// </summary>
-    private async Task OnQuery(ChangeEventArgs change)
-    {
-        query = change.Value as string ?? "";
-        activeIndex = 0;
-        var previous = searchCancel;
-        searchCancel = null;
-        previous?.Cancel();
-        previous?.Dispose();
-        if (Lease is null || Portfolio is not { } portfolio || query.Trim().Length == 0)
-        {
-            listed = [];
-            searching = false;
-            return;
-        }
-
-        var cancel = searchCancel = new CancellationTokenSource();
-        var asked = query;
-        searching = true;
-        try
-        {
-            await Task.Delay(200, cancel.Token);
-            var answer = await Lease.ListedSecuritiesAsync(PortfolioId, asked, null, portfolio.TradingCurrency, cancel.Token);
-            if (!cancel.IsCancellationRequested && asked == query)
-            {
-                listed = answer;
-                searchProblem = null;
-                searching = false;
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // A later key replaced it.
-        }
-        catch (LedgerUnavailableException exception)
-        {
-            listed = [];
-            searching = false;
-            searchProblem = $"Only your household's securities are shown: {exception.Message}";
-        }
     }
 
     /// <summary>
@@ -1077,33 +1142,11 @@
         }
     }
 
-    /// <summary>The search's keys, as a combobox's: up and down choose, Enter adds, Escape clears.</summary>
-    private void OnKey(KeyboardEventArgs key)
-    {
-        var found = Found;
-        switch (key.Key)
-        {
-            case "ArrowDown":
-                activeIndex = Math.Min(activeIndex + 1, Math.Max(0, found.Count - 1));
-                break;
-            case "ArrowUp":
-                activeIndex = Math.Max(activeIndex - 1, 0);
-                break;
-            case "Enter" when found.Count > 0:
-                Add(found[Math.Clamp(activeIndex, 0, found.Count - 1)]);
-                break;
-            case "Escape":
-                query = "";
-                activeIndex = 0;
-                break;
-        }
-    }
-
     /// <summary>Adds a security to its own class's tile: a line with no weight until one is given.</summary>
     private void Add(SecurityChoice choice)
     {
         dragging = null;
-        var key = Workspace.KeyOf(choice.Symbol, choice.Currency);
+        var key = Workspace.KeyOf(choice);
         if (Portfolio is not { } portfolio || IsInPortfolio(portfolio, choice) || IsRestricted(portfolio, choice))
         {
             return;
@@ -1117,6 +1160,47 @@
         undo = null;
     }
 
+    /// <summary>
+    /// Adds securities from the Securities card (its Add to Holdings, Enter, or a drop): each not already in the portfolio
+    /// and not restricted, said in a toast with Undo (stock-picker-design.md §6).
+    /// </summary>
+    private void AddAll(IReadOnlyList<SecurityChoice> choices)
+    {
+        if (Portfolio is not { } portfolio)
+        {
+            return;
+        }
+
+        var adding = choices.Where(choice => !IsInPortfolio(portfolio, choice) && !IsRestricted(portfolio, choice)).ToArray();
+        foreach (var choice in adding)
+        {
+            Add(choice);
+        }
+    }
+
+    /// <summary>Where a security found on the Securities card stands here: restricted, added on the page, in it, or addable.</summary>
+    private SecurityPlace PlaceOf(PortfolioView portfolio, SecurityChoice choice) =>
+        IsRestricted(portfolio, choice) ? SecurityPlace.Restricted
+        : added.Any(item => Workspace.KeyOf(item) == Workspace.KeyOf(choice)) ? SecurityPlace.Added
+        : IsInPortfolio(portfolio, choice) ? SecurityPlace.Held
+        : SecurityPlace.Addable;
+
+    private async Task RestrictAllAsync(IReadOnlyList<SecurityChoice> choices)
+    {
+        foreach (var choice in choices)
+        {
+            await RestrictAsync(choice.Symbol, choice.Class);
+        }
+    }
+
+    private async Task AllowAllAsync(IReadOnlyList<SecurityChoice> choices)
+    {
+        foreach (var choice in choices)
+        {
+            await AllowAsync(choice.Symbol);
+        }
+    }
+
     /// <summary>Removes a holding: its weight goes to zero, and it is sold at the next rebalance once committed.  Cash stays.</summary>
     private void Remove(WorkspaceLine line)
     {
@@ -1128,7 +1212,7 @@
 
         if (line.IsAdded)
         {
-            added.RemoveAll(choice => Workspace.KeyOf(choice.Symbol, choice.Currency) == line.Key);
+            added.RemoveAll(choice => Workspace.KeyOf(choice) == line.Key);
         }
         else
         {
@@ -1198,15 +1282,22 @@
         commitProblem = null;
         try
         {
-            if (ModeChanged || CompaniesChanged || RiskChanged)
+            if (ModeChanged || CompaniesChanged || RiskChanged || IndexChanged || NeedsManualModel)
             {
                 await Lease.SetManagementAsync(portfolio.PortfolioId, Plan, [.. added], [.. removed], CancellationToken.None);
             }
 
             // Lines added or removed under target weights it already had go as its lines (a new mode took them above).
-            if (!ModeChanged && added.Count + removed.Count + weights.Count > 0)
+            if (!ModeChanged && !NeedsManualModel && added.Count + removed.Count + weights.Count > 0)
             {
                 await Lease.CommitModelAsync(portfolio.PortfolioId, [.. added], [.. removed], new Dictionary<string, decimal>(weights, StringComparer.Ordinal), CancellationToken.None);
+            }
+
+            // Their names go on showing: the household keeps only a new ticker, and the list is read once a page.
+            foreach (var choice in added.Where(choice => choice.Class != AssetClass.Cash))
+            {
+                names.TryAdd(choice.Symbol, choice.Name);
+                classes.TryAdd(choice.Symbol, choice.Class);
             }
 
             Discard();
@@ -1226,25 +1317,25 @@
         chosenMode = null;
         chosenCompanies = null;
         chosenRisk = null;
+        chosenIndex = null;
         added.Clear();
         removed.Clear();
         weights.Clear();
         undo = null;
     }
 
-    private void StartDrag(SecurityChoice choice) => dragging = new Dragged(choice.Symbol, choice.Class, choice);
-
-    private void EndDrag() => dragging = null;
+    /// <summary>What the Securities card is dragging (none once the drag ends).</summary>
+    private void Drag(IReadOnlyList<SecurityChoice>? choices) => dragging = choices;
 
     /// <summary>
-    /// A search result dropped on the Holdings card is added (founder, December 2: drag an asset into the holdings to add
-    /// it), in its own class whatever the grouping: its class comes from its record, never from where it was dropped.
+    /// Securities dropped on the Holdings card are added (founder, December 2: drag an asset into the holdings to add it),
+    /// each in its own class whatever the grouping: its class comes from its record, never from where it was dropped.
     /// </summary>
     private void DropOnHoldings()
     {
-        if (dragging is { Choice: { } choice })
+        if (dragging is { Count: > 0 } dropped)
         {
-            Add(choice);
+            AddAll(dropped);
         }
 
         dragging = null;
@@ -1259,7 +1350,7 @@
     private RenderFragment LineActions(WorkspaceLine line, string place) =>
         @<span class="ta-line-actions">
             @* Every holding has a menu (founder, December 11): Open first, then what can be done to it. *@
-            @if (!line.IsAdded || line.IsRemovable)
+            @if (!line.IsAdded || line.IsRemovable || line.IsUnheldCash)
             {
                 <ItemMenu Label="@($"Actions for {line.Symbol}")" Class="@place">
                     @if (!line.IsAdded)
@@ -1270,13 +1361,18 @@
                     {
                         <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => ClearFailedTradesAsync(failedTrades)"><Icon Name="remove" />Clear failed trade</button>
                     }
-                    @if (line.IsRemovable && Chosen != ManagedAs.Manual)
+                    @if (line.IsRemovable)
                     {
-                        @if (Management.TakesLines(Chosen))
+                        @* In Manual only a 0-share allocation is removed: shares held are yours to sell (founder, December 15). *@
+                        @if (Management.TakesLines(Chosen) && (Chosen != ManagedAs.Manual || line.Quantity == 0m))
                         {
                             <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => Remove(line)"><Icon Name="remove" />Remove</button>
                         }
                         <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => RestrictAsync(line.Symbol, line.Class)"><Icon Name="restrict" />Restrict</button>
+                    }
+                    else if (line.IsUnheldCash && Management.TakesLines(Chosen))
+                    {
+                        <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => Remove(line)"><Icon Name="remove" />Remove</button>
                     }
                     else if (line.IsRestricted && line.CanAllow)
                     {
@@ -1295,12 +1391,12 @@
         $"portfolios/{PortfolioId}/holdings/{Uri.EscapeDataString(line.Symbol)}?currency={Uri.EscapeDataString(line.Currency)}";
 
     /// <summary>
-    /// The whole tile or list line opens its holding with one click, as a card does on the web (founder, December 11): a link
+    /// The whole tile, list line or Details row opens its holding with one click, as a card does on the web (founder, December 11): a link
     /// stretched over it, the ⋯ menu above.  An added line, not yet committed, has no page.
     /// </summary>
     private RenderFragment OpenLink(WorkspaceLine line) => line.IsAdded
         ? @<text></text>
-        : @<a class="ta-card-link ta-line-open" href="@HoldingHref(line)" aria-label="@($"Open {line.Symbol}")"></a>;
+        : @<a class="ta-card-link ta-line-open" href="@HoldingHref(line)" aria-label="@($"Open {line.Symbol}")" title="@(Shortened(line.Name) != line.Name ? line.Name : null)"></a>;
 
     /// <summary>
     /// The status a line shows (founder, December 11: the restricted sign moves to the tile's upper left, with the other
@@ -1336,7 +1432,7 @@
         {
             classes.TryAdd(symbol, assetClass);
             var key = Workspace.KeyOf(symbol, portfolio.TradingCurrency);
-            added.RemoveAll(choice => Workspace.KeyOf(choice.Symbol, choice.Currency) == key);
+            added.RemoveAll(choice => Workspace.KeyOf(choice) == key);
             removed.Remove(key);
             undo = null;
             await Lease.SetRestrictedAsync(PortfolioId, assetClass == AssetClass.Cash ? SymbolScheme.Currency : SymbolScheme.Ticker, symbol, true, CancellationToken.None);
@@ -1611,7 +1707,7 @@
         : @<text>@TargetText(line)</text>;
 
     /// <summary>Whether weights can be typed: the portfolio's own model of target weights, kept as it is.</summary>
-    private bool TakesWeights => !ModeChanged && Portfolio?.Model is { TakesLines: true };
+    private bool TakesWeights => !ModeChanged && Portfolio?.Model is { TakesWeights: true };
 
     /// <summary>A line's weight in its box: as typed, else the model's, in percent; empty for none.</summary>
     private string WeightInput(WorkspaceLine line) =>
@@ -1679,71 +1775,4 @@
     /// </summary>
     private static string TargetWeightsCaption(PortfolioView portfolio) =>
         "Each holding is kept at its weight: a share of the whole portfolio, the cash the rest. Type the weights in the details.";
-
-    /// <summary>
-    /// "Add a holding", in target weights only: the search, its matches, and each match's Add and ⋯ (Restrict).  A match can
-    /// be dragged onto the Holdings card to add it (founder, December 2).
-    /// </summary>
-    private RenderFragment Search(PortfolioView portfolio)
-    {
-        var found = Found;
-        var active = Math.Clamp(activeIndex, 0, Math.Max(0, found.Count - 1));
-        return @<div class="ta-search">
-            <label id="search-label" for="security-search" class="ta-caption">Add a holding</label>
-            <input id="security-search" class="ta-input" type="search" role="combobox" autocomplete="off"
-                   aria-expanded="@(found.Count > 0 ? "true" : "false")" aria-controls="security-matches"
-                   aria-activedescendant="@(found.Count > 0 ? $"match-{active}" : null)"
-                   placeholder="Ticker, company, or kind: Apple, NVDA, fund…"
-                   value="@query" @oninput="OnQuery" @onkeydown="OnKey" disabled="@(!RendererInfo.IsInteractive)" />
-            @if (found.Count > 0)
-            {
-                <ul id="security-matches" class="ta-search-results" role="listbox" aria-label="Matches">
-                    @for (var index = 0; index < found.Count; index++)
-                    {
-                        var choice = found[index];
-                        var inModel = IsInPortfolio(portfolio, choice);
-                        var position = index;
-                        var addable = !inModel && !IsRestricted(portfolio, choice);
-                        <li @key="Workspace.KeyOf(choice.Symbol, choice.Currency)" id="@($"match-{position}")" role="option" aria-selected="@(position == active ? "true" : "false")"
-                            class="ta-search-result@(position == active ? " ta-search-active" : "")"
-                            draggable="@(addable ? "true" : "false")" data-drag="@choice.Symbol" data-drag-effect="copy"
-                            @ondragstart="() => { if (addable) { StartDrag(choice); } }" @ondragend="EndDrag">
-                            <Picture Kind="@(choice.Class == AssetClass.Cash ? PictureKind.Currency : PictureKind.Ticker)" Code="@choice.Symbol" />
-                            <span class="ta-search-ticker">@(choice.Class == AssetClass.Cash ? Currencies.Symbol(choice.Currency) : choice.Symbol)</span>
-                            <span class="ta-search-name">@choice.Name<span>@AssetClasses.Singular(choice.Class)@(choice.Description is { } exchange ? $" · {exchange}" : choice.Size > 0m ? " · in your household" : "")</span></span>
-                            @if (IsRestricted(portfolio, choice))
-                            {
-                                <span class="ta-search-added">Restricted</span>
-                            }
-                            else
-                            {
-                                @if (inModel)
-                                {
-                                    <span class="ta-search-added">Added</span>
-                                }
-                                else
-                                {
-                                    <button type="button" class="ta-btn ta-btn-small ta-btn-outline" aria-label="@($"Add {choice.Symbol}")" @onclick="() => Add(choice)">Add</button>
-                                }
-                                @if (choice.Class != AssetClass.Cash)
-                                {
-                                    <ItemMenu Label="@($"Actions for {choice.Symbol}")" Class="ta-item-menu-margin">
-                                        <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => RestrictAsync(choice.Symbol, choice.Class)"><Icon Name="restrict" />Restrict</button>
-                                    </ItemMenu>
-                                }
-                            }
-                        </li>
-                    }
-                </ul>
-            }
-            else if (query.Trim().Length > 0 && !searching)
-            {
-                <p class="ta-card-sub">No matches.</p>
-            }
-            @if (searchProblem is not null)
-            {
-                <p class="ta-caption">@searchProblem</p>
-            }
-        </div>;
-    }
 }

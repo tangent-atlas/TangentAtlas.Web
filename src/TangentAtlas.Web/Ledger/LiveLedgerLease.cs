@@ -36,7 +36,10 @@ public sealed class LiveLedgerLease : IDisposable
     public Task<MarketHistoryAnswer> GetMarketHistoryAsync(Guid tenantId, IReadOnlyList<string> tickers, CancellationToken cancellationToken) => this.ledger.GetMarketHistoryAsync(tenantId, tickers, cancellationToken);
 
     /// <summary>The ledger's kept rankings, as the person; see <see cref="LiveLedgers.LiveLedger.GetRankingsAsync"/>.</summary>
-    public Task<MarketRankingsAnswer> GetRankingsAsync(Guid tenantId, CancellationToken cancellationToken) => this.ledger.GetRankingsAsync(tenantId, cancellationToken);
+    public Task<MarketRankingsAnswer> GetRankingsAsync(Guid tenantId, string indexCode, CancellationToken cancellationToken) => this.ledger.GetRankingsAsync(tenantId, indexCode, cancellationToken);
+
+    /// <summary>The indexes the ledger has rankings for, as the person; see <see cref="LiveLedgers.LiveLedger.GetIndexCodesAsync"/>.</summary>
+    public Task<IReadOnlyList<string>> GetIndexCodesAsync(Guid tenantId, CancellationToken cancellationToken) => this.ledger.GetIndexCodesAsync(tenantId, cancellationToken);
 
     /// <summary>A security's fundamentals, as the person; see <see cref="LiveLedgers.LiveLedger.GetFundamentalsAsync"/>.</summary>
     public Task<SecurityFundamentalsAnswer?> GetFundamentalsAsync(Guid tenantId, string ticker, CancellationToken cancellationToken) => this.ledger.GetFundamentalsAsync(tenantId, ticker, cancellationToken);
@@ -46,6 +49,9 @@ public sealed class LiveLedgerLease : IDisposable
 
     /// <inheritdoc cref="LiveLedgers.LiveLedger.NewPortfolioContextOf"/>
     public NewPortfolioContext? NewPortfolioContextOf(Guid nodeId) => this.ledger.NewPortfolioContextOf(nodeId);
+
+    /// <inheritdoc cref="LiveLedgers.LiveLedger.OpenBalanceAsync"/>
+    public Task<Guid> OpenBalanceAsync(Guid tenantId, NewAccountWrite write, CancellationToken cancellationToken) => this.ledger.OpenBalanceAsync(tenantId, write, cancellationToken);
 
     /// <inheritdoc cref="LiveLedgers.LiveLedger.CreateAccountAsync"/>
     public Task<Guid> CreateAccountAsync(NewAccountPlan plan, CancellationToken cancellationToken) => this.ledger.CreateAccountAsync(plan, cancellationToken);

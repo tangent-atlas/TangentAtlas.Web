@@ -347,13 +347,45 @@ public sealed partial class LiveLedgers(
             }
 
             await this.PostAsync($"v1/tenants/{plan.TenantId}/batch", write.Rows, Json, "The ledger didn't take the new account", cancellationToken);
-            if (write.Balance is { } balance)
+            return await this.OpenBalanceAsync(plan.TenantId, write, cancellationToken);
+        }
+
+        /// <summary>
+        /// Gives an account just written what was put in, if anything; returns once the person's Replica has both.  A brokerage
+        /// account is opened at the Play Money Brokerage first, with nothing in it, and once the Brokerage has it, the amount
+        /// is added as its cash (founder, December 17); any other account gets it as its opening balance.  Safe to send again:
+        /// opening it again changes nothing, and the amount carries its own key, so it is taken once.
+        /// </summary>
+        /// <returns>The account's key.</returns>
+        /// <exception cref="OpeningBalanceException">The amount wasn't taken; the account is there.</exception>
+        public async Task<Guid> OpenBalanceAsync(Guid tenantId, NewAccountWrite write, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(write);
+            if (write.AtBroker || write.Balance is not null)
             {
-                await this.PostAsync($"v1/tenants/{plan.TenantId}/accounts/{write.AccountId}/opening-balance", balance, Json, "The account is there, but its balance wasn't taken", cancellationToken);
+                try
+                {
+                    if (write.AtBroker)
+                    {
+                        await this.PostAsync<object?>($"v1/tenants/{tenantId}/accounts/{write.AccountId}/open", null, Json, "The account was added, but the Play Money Brokerage didn't open it", cancellationToken);
+                        if (write.Balance is { } cash)
+                        {
+                            await this.PostAsync($"v1/tenants/{tenantId}/accounts/{write.AccountId}/holdings", new HoldingsChangeRequest(cash.TransactionId, [], cash.Amount), Json, "The account was opened, but its cash wasn't added", cancellationToken);
+                        }
+                    }
+                    else
+                    {
+                        await this.PostAsync($"v1/tenants/{tenantId}/accounts/{write.AccountId}/opening-balance", write.Balance, Json, "The account was added, but its opening balance wasn't", cancellationToken);
+                    }
+                }
+                catch (LedgerWriteException exception)
+                {
+                    throw new OpeningBalanceException(exception.Message, write, exception);
+                }
             }
 
             // Until the Replica has the account, and its balance if it was given one, so the page that follows shows both.
-            await this.WaitUntilAsync(() => this.HasArrived(plan.TenantId, write.AccountId, write.Balance is not null), cancellationToken);
+            await this.WaitUntilAsync(() => this.HasArrived(tenantId, write.AccountId, write.Balance is not null), cancellationToken);
             return write.AccountId;
         }
 
@@ -377,6 +409,11 @@ public sealed partial class LiveLedgers(
             if (HoldingEdits.Problems(plan, context) is { Count: > 0 } problems)
             {
                 throw new LedgerWriteException(string.Join(" ", problems));
+            }
+
+            if (await this.UnofferedAsync(plan, context, cancellationToken) is { Count: > 0 } unoffered)
+            {
+                throw new LedgerWriteException($"{string.Join(", ", unoffered)} {(unoffered.Count == 1 ? "isn't" : "aren't")} offered by this account's broker.");
             }
 
             var write = HoldingEdits.Build(plan, context, () => Guid.CreateVersion7());
@@ -540,6 +577,11 @@ public sealed partial class LiveLedgers(
                 throw new LedgerWriteException("That portfolio isn't one of yours.");
             }
 
+            if (Management.TakesLines(plan.Mode) && shown.OfferProblem(added) is { } unoffered)
+            {
+                throw new LedgerWriteException(unoffered);
+            }
+
             IReadOnlyList<LedgerScriptOperation> rows;
             lock (partition.SyncRoot)
             {
@@ -569,7 +611,7 @@ public sealed partial class LiveLedgers(
                     portfolio.Model is not null,
                     portfolio.Model?.IndexModel is { } index ? new IndexModelDto { ModelId = index.ModelId, Companies = index.Companies, IndexCode = index.IndexCode, VolatilityTarget = index.VolatilityTarget, RowVersion = index.RowVersion } : null,
                     parent,
-                    [.. shown.Holdings.Where(holding => !holding.IsCash).Select(holding => new SecurityChoice(holding.Symbol, holding.Name, holding.Class, holding.SecurityCurrency))],
+                    Management.Kept(shown.Holdings.Where(holding => !holding.IsCash).Select(holding => new SecurityChoice(holding.Symbol, holding.Name, holding.Class, holding.SecurityCurrency)), shown.Model),
                     ModelChanges.ListingsOf(partition));
                 if (Management.Problem(plan, parent) is { } problem)
                 {
@@ -1019,8 +1061,9 @@ public sealed partial class LiveLedgers(
                 throw new LedgerWriteException("That portfolio isn't one of yours.");
             }
 
-            var model = LedgerProjection.FindPortfolio(this.View, portfolioId)?.Model;
-            if (ModelChanges.Problem(model) is { } problem)
+            var shown = LedgerProjection.FindPortfolio(this.View, portfolioId);
+            var model = shown?.Model;
+            if ((ModelChanges.Problem(model) ?? shown?.OfferProblem(added)) is { } problem)
             {
                 throw new LedgerWriteException(problem);
             }
@@ -1265,7 +1308,7 @@ public sealed partial class LiveLedgers(
 
             var path = codes is { Count: > 0 }
                 ? $"v1/tenants/{tenantId}/securities?codes={Uri.EscapeDataString(string.Join(',', codes))}"
-                : $"v1/tenants/{tenantId}/securities?q={Uri.EscapeDataString(query ?? string.Empty)}&take=20";
+                : $"v1/tenants/{tenantId}/securities?q={Uri.EscapeDataString(query ?? string.Empty)}&take={SecuritySearch.MostListed}";
             using var request = new HttpRequestMessage(HttpMethod.Get, path);
             AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
             await this.AuthorizeAsync(request, cancellationToken);
@@ -1283,7 +1326,7 @@ public sealed partial class LiveLedgers(
                     security.Name,
                     Enum.TryParse<AssetType>(security.AssetType, ignoreCase: true, out var type) ? AssetClasses.Of(type) : AssetClass.Stocks,
                     currency,
-                    security.Exchange)),
+                    Exchange: security.Exchange)),
             ];
         }
 
@@ -1308,11 +1351,29 @@ public sealed partial class LiveLedgers(
                 ?? throw new LedgerUnavailableException("The ledger's market history was empty.");
         }
 
-        /// <summary>The ledger's kept TA500 rankings, oldest first, as the person: a member of the tenant may read them.</summary>
+        /// <summary>The indexes the ledger has rankings kept for ("TA500"), as the person: what a personal index may be ranked by.</summary>
         /// <exception cref="LedgerUnavailableException">The ledger couldn't be read.</exception>
-        public async Task<MarketRankingsAnswer> GetRankingsAsync(Guid tenantId, CancellationToken cancellationToken)
+        public async Task<IReadOnlyList<string>> GetIndexCodesAsync(Guid tenantId, CancellationToken cancellationToken)
         {
-            var path = $"v1/tenants/{tenantId}/market/rankings";
+            var path = $"v1/tenants/{tenantId}/market/rankings/indexes";
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
+            await this.AuthorizeAsync(request, cancellationToken);
+            using var response = await this.http.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new LedgerUnavailableException($"The ledger answered {(int)response.StatusCode} to {path}.");
+            }
+
+            var answer = await response.Content.ReadFromJsonAsync<MarketIndexesAnswer>(Json, cancellationToken);
+            return answer?.IndexCodes ?? [];
+        }
+
+        /// <summary>The ledger's kept rankings of an index ("TA500"), oldest first, as the person: a member of the tenant may read them.</summary>
+        /// <exception cref="LedgerUnavailableException">The ledger couldn't be read.</exception>
+        public async Task<MarketRankingsAnswer> GetRankingsAsync(Guid tenantId, string indexCode, CancellationToken cancellationToken)
+        {
+            var path = $"v1/tenants/{tenantId}/market/rankings?index={Uri.EscapeDataString(indexCode)}";
             using var request = new HttpRequestMessage(HttpMethod.Get, path);
             AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
             await this.AuthorizeAsync(request, cancellationToken);
@@ -1671,6 +1732,48 @@ public sealed partial class LiveLedgers(
             }
         }
 
+        /// <summary>
+        /// The tickers a plan adds that the account's broker doesn't offer (founder, December 15), asked before any row is
+        /// written so a ticker refused leaves nothing behind.  None when the ledger's list isn't loaded or can't be read: the
+        /// ledger checks again as it takes the holdings.
+        /// </summary>
+        private async Task<IReadOnlyList<string>> UnofferedAsync(HoldingsEditPlan plan, HoldingsEditContext context, CancellationToken cancellationToken)
+        {
+            var held = context.Holdings.Select(holding => NewPortfolios.Normalize(holding.Symbol)).ToHashSet(StringComparer.Ordinal);
+            HashSet<string> listings = [];
+            if (this.replica.FindPartition(plan.TenantId) is { } partition)
+            {
+                lock (partition.SyncRoot)
+                {
+                    foreach (var listing in partition.FindAccount(plan.AccountId)?.Institution?.Listings ?? [])
+                    {
+                        listings.UnionWith(listing.Asset.Node.Symbols.Where(symbol => symbol.Scheme == SymbolScheme.Ticker).Select(symbol => NewPortfolios.Normalize(symbol.Code)));
+                    }
+                }
+            }
+
+            var unoffered = new List<string>();
+            var asked = plan.Holdings.Where(holding => holding.Quantity > 0m).Select(holding => NewPortfolios.Normalize(holding.Ticker)).Where(ticker => !held.Contains(ticker) && !listings.Contains(ticker));
+            foreach (var tickers in asked.Chunk(50))
+            {
+                // A share class is BRK-B on the list, and BRK.B to many people.
+                var codes = string.Join(',', tickers.Concat(tickers.Select(ticker => ticker.Replace('.', '-'))).Distinct(StringComparer.Ordinal));
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"v1/tenants/{plan.TenantId}/securities?codes={Uri.EscapeDataString(codes)}");
+                AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
+                await this.AuthorizeAsync(request, cancellationToken);
+                using var response = await this.http.SendAsync(request, cancellationToken);
+                if (!response.IsSuccessStatusCode || !response.Headers.TryGetValues("Securities-Listed", out var counts) || counts.FirstOrDefault() is null or "0")
+                {
+                    return [];
+                }
+
+                var offered = (await response.Content.ReadFromJsonAsync<ListedSecurityAnswer[]>(Json, cancellationToken) ?? []).Select(security => security.Code.Replace('.', '-')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                unoffered.AddRange(tickers.Where(ticker => !offered.Contains(ticker.Replace('.', '-'))));
+            }
+
+            return unoffered;
+        }
+
         private async Task PostAsync<T>(string path, T body, JsonSerializerOptions json, string failure, CancellationToken cancellationToken)
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body, options: json) };
@@ -1696,6 +1799,7 @@ public sealed partial class LiveLedgers(
                     {
                         System.Net.HttpStatusCode.Forbidden => $"{failure}: your sign-in doesn't allow changes. Sign out and in again.",
                         System.Net.HttpStatusCode.NotFound => $"{failure}: that household isn't one of yours.",
+                        System.Net.HttpStatusCode.ServiceUnavailable => $"{failure}: the broker isn't answering. Try again in a minute.",
                         _ => $"{failure}.",   // the status and the ledger's reason are in the log
                     });
                 }

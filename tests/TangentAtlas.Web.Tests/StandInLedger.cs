@@ -62,6 +62,9 @@ public sealed class StandInLedger : HttpMessageHandler
     /// <summary>Gets or sets a value indicating whether whether the person has starred the Joe 10 portfolio.</summary>
     public bool IsStarred { get; set; } = true;
 
+    /// <summary>Gets or sets a value indicating whether the accounts' broker doesn't answer: an opening balance is refused with 503.</summary>
+    public bool IsBrokerDown { get; set; }
+
     /// <summary>Gets or sets a value indicating whether whether the ledger has measured the Joe 10 portfolio yet (its statistics exist after its first close).</summary>
     public bool IsPortfolioMeasured { get; set; } = true;
 
@@ -156,7 +159,9 @@ public sealed class StandInLedger : HttpMessageHandler
             var found = codes.Length > 0
                 ? listed.Where(security => codes.Contains(security.code, StringComparer.OrdinalIgnoreCase))
                 : listed.Where(security => q.Length > 0 && (security.code.StartsWith(q, StringComparison.OrdinalIgnoreCase) || security.name.Contains(q, StringComparison.OrdinalIgnoreCase)));
-            return Ok(JsonSerializer.Serialize(found.ToArray(), Json));
+            var answer = Ok(JsonSerializer.Serialize(found.ToArray(), Json));
+            answer.Headers.Add("Securities-Listed", listed.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return answer;
         }
 
         // Fundamentals (made up): MSFT has some, every other ticker none.
@@ -307,7 +312,7 @@ public sealed class StandInLedger : HttpMessageHandler
             this.Writes.Add((request.RequestUri!.AbsolutePath, body));
         }
 
-        var match = System.Text.RegularExpressions.Regex.Match(request.RequestUri!.AbsolutePath, "^/v1/tenants/([0-9a-f-]{36})/(batch|accounts/([0-9a-f-]{36})/(opening-balance|holdings)|failed-trades/([0-9a-f-]{36})/clear)$");
+        var match = System.Text.RegularExpressions.Regex.Match(request.RequestUri!.AbsolutePath, "^/v1/tenants/([0-9a-f-]{36})/(batch|accounts/([0-9a-f-]{36})/(opening-balance|holdings|open)|failed-trades/([0-9a-f-]{36})/clear)$");
         if (!match.Success || match.Groups[1].Value != Tenant)
         {
             return new HttpResponseMessage(HttpStatusCode.NotFound);
@@ -322,6 +327,17 @@ public sealed class StandInLedger : HttpMessageHandler
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         }
 
+        if (match.Groups[4].Value is "opening-balance" or "open" && this.IsBrokerDown)
+        {
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        }
+
+        if (match.Groups[4].Value == "open")
+        {
+            // The Play Money Brokerage opens the account, empty, and answers its number.
+            return Ok(JsonSerializer.Serialize(new { accountNumber = "PAPER-000001", name = "Opened" }, Json));
+        }
+
         if (match.Groups[3].Success)
         {
             // An opening balance comes back as its account's net contributions, in Play Money; holdings are taken without
@@ -330,6 +346,11 @@ public sealed class StandInLedger : HttpMessageHandler
             {
                 var opening = JsonSerializer.Deserialize<OpeningBalanceRequest>(body, Json)!;
                 this.Publish(tenantId, new LedgerSyncChanges { AccountFlow = Rows(new AccountFlowDto { AccountId = Guid.Parse(match.Groups[3].Value), Currency = "PMD", NetContributions = opening.Amount }) });
+            }
+            else if (JsonSerializer.Deserialize<HoldingsChangeRequest>(body, Json) is { Cash: { } cash, Holdings.Count: 0 } && Guid.Parse(match.Groups[3].Value) != Guid.Parse(Account))
+            {
+                // A new brokerage account's cash, put in at the Brokerage, comes back as its net contributions.
+                this.Publish(tenantId, new LedgerSyncChanges { AccountFlow = Rows(new AccountFlowDto { AccountId = Guid.Parse(match.Groups[3].Value), Currency = "PMD", NetContributions = cash }) });
             }
 
             return Ok(JsonSerializer.Serialize(new TransactionResult(Guid.NewGuid(), TransactionStatus.Committed, this.sequence, []), Json));

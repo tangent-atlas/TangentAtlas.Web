@@ -47,8 +47,9 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
         Assert.Equal(ManagedAs.TargetWeights, Management.Of(new ModelView("Joe 10", ModelKind.FixedWeights, CashRule.None, null, null, [], false)));
         Assert.Equal(ManagedAs.PersonalIndex, Management.Of(new ModelView("Joe 10", ModelKind.ConstantWeightIndex, CashRule.None, null, 10, [], false)));
         Assert.Equal(ManagedAs.AsParent, Management.Of(new ModelView("Joe 10", ModelKind.ConstantWeightIndex, CashRule.None, null, 10, [], true)));
-        Assert.True(Management.TakesLines(ManagedAs.TargetWeights));
-        Assert.All([ManagedAs.Manual, ManagedAs.PersonalIndex, ManagedAs.AsParent], mode => Assert.False(Management.TakesLines(mode)));
+        Assert.Equal(ManagedAs.Manual, Management.Of(new ModelView("Joe 10", ModelKind.Manual, CashRule.None, null, null, [], false)));   // stated, not inferred (December 15)
+        Assert.All([ManagedAs.TargetWeights, ManagedAs.Manual], mode => Assert.True(Management.TakesLines(mode)));
+        Assert.All([ManagedAs.PersonalIndex, ManagedAs.AsParent], mode => Assert.False(Management.TakesLines(mode)));
     }
 
     [Fact]
@@ -105,15 +106,107 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
     }
 
     [Fact]
-    public void ManualAndAsTheParentPointAtNoModel()
+    public void RankedByIsTheIndexsOwnRowWithItsOtherSettings()
     {
-        var manual = Management.Build(new ManagementPlan(ManagedAs.Manual), Context(Thermostat()), [], [], Guid.NewGuid).Single();
-        Assert.Equal(("Update", "Portfolio", (Guid?)null), (manual.Action, manual.Table, Row<PortfolioDto>(manual).ModelId));
-        Assert.Contains("\"modelId\":null", manual.Row!.Value.GetRawText(), StringComparison.Ordinal);
+        // Founder, December 15: "Ranked by" writes IndexModel.IndexCode, with the companies and the risk, in one update.
+        var index = Thermostat(ModelKind.ConstantWeightIndex);
+        var row = new IndexModelDto { ModelId = index.ModelId, Companies = 10, IndexCode = Management.IndexCode, VolatilityTarget = 0.15m, RowVersion = 4 };
+
+        var change = Row<IndexModelDto>(Management.Build(new ManagementPlan(ManagedAs.PersonalIndex, 25, new RiskChange(0.18m), Management.QualityIndexCode), Context(index, index: row), [], [], Guid.NewGuid).Single());
+        Assert.Equal((Management.QualityIndexCode, 25, 0.18m, 4L), (change.IndexCode, change.Companies, change.VolatilityTarget, change.RowVersion));
+
+        // The ranking alone is a change; the same ranking, or none said, is not.
+        Assert.Equal(Management.QualityIndexCode, Row<IndexModelDto>(Management.Build(new ManagementPlan(ManagedAs.PersonalIndex, 10, null, Management.QualityIndexCode), Context(index, index: row), [], [], Guid.NewGuid).Single()).IndexCode);
+        Assert.Empty(Management.Build(new ManagementPlan(ManagedAs.PersonalIndex, 10, null, Management.IndexCode), Context(index, index: row), [], [], Guid.NewGuid));
+        Assert.Empty(Management.Build(new ManagementPlan(ManagedAs.PersonalIndex, 10), Context(index, index: row), [], [], Guid.NewGuid));
+
+        // A new personal index takes the ranking chosen, or market value.
+        var chosen = Management.Build(new ManagementPlan(ManagedAs.PersonalIndex, 25, null, Management.QualityIndexCode), Context(), [], [], Guid.NewGuid).Where(operation => operation.Table == "IndexModel").Select(Row<IndexModelDto>).Single();
+        var plain = Management.Build(new ManagementPlan(ManagedAs.PersonalIndex, 25), Context(), [], [], Guid.NewGuid).Where(operation => operation.Table == "IndexModel").Select(Row<IndexModelDto>).Single();
+        Assert.Equal((Management.QualityIndexCode, Management.IndexCode), (chosen.IndexCode, plain.IndexCode));
+    }
+
+    [Fact]
+    public void TheRankingsAreNamedForWhatTheyRankBy()
+    {
+        // Founder, December 16: "Size" (market value, the default) and "Quality" (profitability).
+        Assert.Equal(["Size", "Quality"], Management.Rankings.Select(ranking => ranking.Label));
+        Assert.Equal([Management.IndexCode, Management.QualityIndexCode], Management.Rankings.Select(ranking => ranking.Code));
+        Assert.Equal("Size", Management.RankingLabel(null));
+        Assert.Equal("Quality", Management.RankingLabel("ta500q"));
+        Assert.Equal("SP500", Management.RankingLabel("SP500"));
+    }
+
+    [Fact]
+    public void ManualHasAManualModelAndAsTheParentPointsAtNone()
+    {
+        // Manual is a Manual model of its own (founder, December 15): what it holds and what was added are lines with no
+        // weight, what was removed is left out (never a zero: nothing is sold), and the portfolio points at it.
+        var manual = Management.Build(new ManagementPlan(ManagedAs.Manual), Context(Thermostat()), [new SecurityChoice("NVDA", "NVIDIA", AssetClass.Stocks, "USD")], ["USD|AAPL"], Guid.NewGuid);
+        Assert.Equal([("Insert", "Model"), ("Insert", "Weight"), ("Insert", "Weight"), ("Update", "Portfolio")], manual.Select(row => (row.Action, row.Table)));
+        var model = Row<ModelDto>(manual[0]);
+        Assert.Equal((ModelKind.Manual, 0m), (model.ModelKind, model.Band));
+        Assert.Equal([(Msft, (decimal?)null), (Nvda, null)], manual.Skip(1).Take(2).Select(Row<WeightDto>).Select(weight => (weight.AssetId, weight.Fraction)).OrderBy(line => line.AssetId == Msft ? 0 : 1));
+        Assert.Equal(model.ModelId, Row<PortfolioDto>(manual[3]).ModelId);
+
+        // A portfolio Manual from before (no model at all) gets one the same way; one that has its Manual model commits lines.
+        Assert.Equal(ModelKind.Manual, Row<ModelDto>(Management.Build(new ManagementPlan(ManagedAs.Manual), Context(), [], [], Guid.NewGuid)[0]).ModelKind);
+        Assert.Throws<ArgumentException>(() => Management.Build(new ManagementPlan(ManagedAs.Manual), Context(Thermostat(ModelKind.Manual)), [], [], Guid.NewGuid));
 
         var follow = Management.Build(new ManagementPlan(ManagedAs.AsParent), Context(Thermostat(), parent: "Retirement"), [], [], Guid.NewGuid).Single();
         Assert.Null(Row<PortfolioDto>(follow).ModelId);
-        Assert.Empty(Management.Build(new ManagementPlan(ManagedAs.Manual), Context(), [], [], Guid.NewGuid));
+        Assert.Contains("\"modelId\":null", follow.Row!.Value.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AChangeOfModeKeepsTheZeroShareAllocationsButNotAPersonalIndexsCompanies()
+    {
+        ModelLineView[] lines = [new("NVDA", "USD", AssetClass.Stocks, null), new("AAPL", "USD", AssetClass.Stocks, 0m), new("MSFT", "USD", AssetClass.Stocks, 0.2m)];
+        SecurityChoice[] held = [new("MSFT", "Microsoft", AssetClass.Stocks, "USD")];
+
+        // NVDA (0 shares) is kept, AAPL (being sold) isn't, MSFT once.
+        Assert.Equal(["MSFT", "NVDA"], Management.Kept(held, new ModelView("Joe 10", ModelKind.Manual, CashRule.None, null, null, lines, false)).Select(choice => choice.Symbol));
+        Assert.Equal(["MSFT", "NVDA"], Management.Kept(held, new ModelView("Joe 10", ModelKind.FixedWeights, CashRule.None, null, null, lines, false)).Select(choice => choice.Symbol));
+        Assert.Equal(["MSFT"], Management.Kept(held, new ModelView("Joe 10", ModelKind.ConstantWeightIndex, CashRule.None, null, 10, lines, false)).Select(choice => choice.Symbol));
+        Assert.Equal(["MSFT"], Management.Kept(held, new ModelView("Retirement", ModelKind.Manual, CashRule.None, null, null, lines, true)).Select(choice => choice.Symbol));
+    }
+
+    [Fact]
+    public void AManualModelTakesNoWeightsAndARemovedPlaceholderIsDeleted()
+    {
+        var modelId = Guid.NewGuid();
+        var model = new ModelView("Joe 10", ModelKind.Manual, CashRule.None, null, null, [new ModelLineView("NVDA", "USD", AssetClass.Stocks, null, Nvda, 7)], false, modelId);
+
+        var rows = ModelChanges.Build(model, [new SecurityChoice("AAPL", "Apple", AssetClass.Stocks, "USD")], ["USD|NVDA", "USD|MSFT"], Listings, Guid.NewGuid, new Dictionary<string, decimal> { ["USD|AAPL"] = 0.5m });
+
+        // AAPL in with no weight (a weight typed is ignored), NVDA's line deleted, MSFT (held, never a line) untouched.
+        Assert.Equal([("Delete", "Weight"), ("Insert", "Weight")], rows.Select(row => (row.Action, row.Table)));
+        Assert.Equal((7L, (Aapl, (decimal?)null)), (rows[0].RowVersion, (Row<WeightDto>(rows[1]).AssetId, Row<WeightDto>(rows[1]).Fraction)));
+        Assert.True(model.TakesLines);
+        Assert.False(model.TakesWeights);
+    }
+
+    [Fact]
+    public void ACurrencyIsALineLikeAnyOtherUnderItsFixedId()
+    {
+        var modelId = Guid.NewGuid();
+        var empty = new ModelView("Paper", ModelKind.Manual, CashRule.None, null, null, [], false, modelId);
+        SecurityChoice cash = new("PMD", "Play Money Dollar", AssetClass.Cash, "PMD");
+
+        // Added: one line, and no new listing.  Added again: nothing.  Removed: the line is deleted, under target weights too.
+        var row = Assert.Single(ModelChanges.Build(empty, [cash], [], Listings, Guid.NewGuid));
+        Assert.Equal(("Insert", "Weight", CurrencyAssets.PlayMoneyId, (decimal?)null), (row.Action, row.Table, Row<WeightDto>(row).AssetId, Row<WeightDto>(row).Fraction));
+        var held = empty with { Lines = [new ModelLineView("PMD", "PMD", AssetClass.Cash, null, CurrencyAssets.PlayMoneyId, 3)] };
+        Assert.Empty(ModelChanges.Build(held, [cash], [], Listings, Guid.NewGuid));
+        Assert.Equal("Delete", Assert.Single(ModelChanges.Build(held, [], [Workspace.KeyOf(cash)], Listings, Guid.NewGuid)).Action);
+        Assert.Equal("Delete", Assert.Single(ModelChanges.Build(held with { Kind = ModelKind.FixedWeights }, [], [Workspace.KeyOf(cash)], Listings, Guid.NewGuid)).Action);
+
+        // On the page: a tile of its own with nothing held, removable; once cash is held, the holding's alone.
+        var portfolio = new PortfolioView(Guid.NewGuid(), "Paper", 0m, [], null, 0m, [], [], false, [], null, false, [], Model: held);
+        var line = Assert.Single(Assert.Single(Workspace.Groups(portfolio, [], new HashSet<string>())).Lines);
+        Assert.Equal(("Play Money Dollar", true, true), (line.Name, line.IsCash, line.IsUnheldCash));
+        Assert.Single(Assert.Single(Workspace.Groups(portfolio, [cash], new HashSet<string>())).Lines);
+        Assert.Equal([cash.Symbol], Management.Kept([], held).Select(choice => choice.Symbol));   // a change of mode keeps it
     }
 
     [Fact]
@@ -147,7 +240,9 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
         Assert.Equal(25, LedgerProjection.FindPortfolio(lease.View, Joe10)!.Model!.Companies);
 
         await lease.SetManagementAsync(Joe10, new ManagementPlan(ManagedAs.Manual), [], [], cancellationToken);
-        Assert.Null(LedgerProjection.FindPortfolio(lease.View, Joe10)!.Model);
+        var manual = LedgerProjection.FindPortfolio(lease.View, Joe10)!.Model!;   // a Manual model of its own (December 15)
+        Assert.Equal((ModelKind.Manual, ManagedAs.Manual), (manual.Kind, Management.Of(manual)));
+        Assert.All(manual.Lines, line => Assert.Null(line.Fraction));   // what it holds, never traded
 
         await lease.SetManagementAsync(Joe10, new ManagementPlan(ManagedAs.TargetWeights), [], [], cancellationToken);
         var weights = LedgerProjection.FindPortfolio(lease.View, Joe10)!.Model!;
@@ -295,8 +390,8 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
         // index's; target weights seek the weights given in the model), but what its weights mean.
         Assert.DoesNotContain("role=\"slider\"", html, StringComparison.Ordinal);
         Assert.Contains("Type the weights in the details.", html, StringComparison.Ordinal);
-        var actual = html.IndexOf("<h3 class=\"ta-stat-title\">Actual</h3>", StringComparison.Ordinal);
-        var history = System.Text.RegularExpressions.Regex.Match(html, @"<h3 class=""ta-stat-title""( title=""[^""]*"")?>Five Year History</h3>");
+        var actual = html.IndexOf("<span class=\"ta-stat-title\">Actual</span>", StringComparison.Ordinal);
+        var history = System.Text.RegularExpressions.Regex.Match(html, @"<span class=""ta-stat-title""( title=""[^""]*"")?>Five Year History</span>");
         Assert.True(actual > 0 && history.Success && history.Index > actual);
 
         // Its days on hover over the heading, when there are figures (founder, December 8).
@@ -305,7 +400,10 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
             Assert.Matches(@" title=""[A-Z][a-z]+ \d{1,2}, \d{4} – [A-Z][a-z]+ \d{1,2}, \d{4}""", System.Net.WebUtility.HtmlDecode(history.Groups[1].Value));
         }
 
-        Assert.DoesNotContain("<h3 class=\"ta-stat-title\"", await client.GetStringAsync("/dashboard", cancellationToken), StringComparison.Ordinal);   // the dashboard's card: one row, as before
+        // The dashboard's card: the Actual figures alone, unnamed (founder, December 18).
+        var dashboard = await client.GetStringAsync("/dashboard", cancellationToken);
+        Assert.DoesNotContain("<span class=\"ta-stat-title\">Actual</span>", dashboard, StringComparison.Ordinal);
+        Assert.DoesNotContain("Five Year History", dashboard, StringComparison.Ordinal);
     }
 
     private static ManagementContext Context(ModelDto? governing = null, bool owns = true, IndexModelDto? index = null, string? parent = null) =>

@@ -6,6 +6,7 @@ namespace TangentAtlas.Web.Tests;
 
 using System.Net;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Logging;
 
 public class SignInTests(ConfiguredSiteFactory factory) : IClassFixture<ConfiguredSiteFactory>
 {
@@ -48,8 +49,10 @@ public class SignInTests(ConfiguredSiteFactory factory) : IClassFixture<Configur
     [Fact]
     public async Task SignOutRefusesARequestWithoutTheFormToken()
     {
+        var logged = factory.Logs.Entries.Count;
         var response = await this.client.PostAsync("/account/signout", new FormUrlEncodedContent([]), TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains(factory.Logs.Since(logged), entry => entry.Level == LogLevel.Warning && entry.Category.StartsWith("Microsoft.AspNetCore.Antiforgery", StringComparison.Ordinal));
     }
 }

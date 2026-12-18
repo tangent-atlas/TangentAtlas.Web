@@ -72,6 +72,14 @@ public sealed record PortfolioView(
     /// </summary>
     public string TradingCurrency => this.PrimaryBroker is { } broker ? TradingCurrencyOf(broker) : this.BaseCurrency;
 
+    /// <summary>
+    /// Gets the currencies its brokers deal in, its trading one first: everything a broker offers is listed in its settlement
+    /// currency, so what can be added here is listed in one of these (founder, December 15: only what the brokers of its
+    /// accounts offer).  Empty until it has a brokerage account.
+    /// </summary>
+    public IReadOnlyList<string> BrokerCurrencies =>
+        [.. (this.PrimaryChoices ?? []).Select(TradingCurrencyOf).Distinct(StringComparer.Ordinal).OrderByDescending(currency => currency == this.TradingCurrency).ThenBy(currency => currency, StringComparer.Ordinal)];
+
     /// <summary>Gets the currencies it can be shown in, alphabetically.</summary>
     public IReadOnlyList<string> Choices => this.Views is null ? [this.Currency] : [.. this.Views.Keys.Append(this.Currency).Distinct().Order(StringComparer.Ordinal)];
 
@@ -82,6 +90,20 @@ public sealed record PortfolioView(
     {
         ArgumentNullException.ThrowIfNull(account);
         return account.IsPlayMoney ? Currencies.PlayMoney : Currencies.Dollar;
+    }
+
+    /// <summary>Why securities can't be added here: the first one none of its brokers offers; null when they all can be.</summary>
+    /// <param name="choices">The securities.</param>
+    /// <returns>The reason, in the person's words.</returns>
+    public string? OfferProblem(IEnumerable<SecurityChoice> choices)
+    {
+        var offered = this.BrokerCurrencies;
+        if (choices.FirstOrDefault(choice => !offered.Contains(choice.Currency)) is not { } unoffered)
+        {
+            return null;
+        }
+
+        return offered.Count == 0 ? $"{unoffered.Symbol} can't be added until this portfolio has a brokerage account." : $"{unoffered.Symbol} isn't offered by this portfolio's broker.";
     }
 
     /// <summary>

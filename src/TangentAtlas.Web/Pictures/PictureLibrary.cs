@@ -46,8 +46,8 @@ public sealed partial class PictureLibrary
     /// <summary>Gets a value indicating whether whether a folder of pictures was found.</summary>
     public bool IsAvailable => this.root is not null;
 
-    /// <summary>The letters that stand in for a picture: up to four of the code's, or "$" for a dollar.</summary>
-    public static string Letters(string code) => code.Trim().ToUpperInvariant() is "USD" or "PMD" ? "$" : Punctuation().Replace(code.ToUpperInvariant(), string.Empty) is { Length: > 0 } letters ? letters[..Math.Min(4, letters.Length)] : "?";
+    /// <summary>The letters that stand in for a picture: up to four of the code's, or "$" for a dollar (the ticker USD is a fund's, not the dollar).</summary>
+    public static string Letters(PictureKind kind, string code) => kind == PictureKind.Currency && code.Trim().ToUpperInvariant() is "USD" or "PMD" ? "$" : Punctuation().Replace(code.ToUpperInvariant(), string.Empty) is { Length: > 0 } letters ? letters[..Math.Min(4, letters.Length)] : "?";
 
     /// <summary>The address of a thing's picture, or null if there is none.</summary>
     public string? Address(PictureKind kind, string? code) =>

@@ -11,4 +11,5 @@ namespace TangentAtlas.Web.Ledger;
 /// <param name="Mode">The mode.</param>
 /// <param name="Companies">A personal index's companies.</param>
 /// <param name="Risk">A personal index's new volatility target; null to keep it (a new one starts at 0%).</param>
-public sealed record ManagementPlan(ManagedAs Mode, int? Companies = null, RiskChange? Risk = null);
+/// <param name="IndexCode">What a personal index is ranked by ("Ranked by", founder, December 15); null to keep it (a new one is ranked by market value).</param>
+public sealed record ManagementPlan(ManagedAs Mode, int? Companies = null, RiskChange? Risk = null, string? IndexCode = null);

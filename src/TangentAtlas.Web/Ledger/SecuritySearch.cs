@@ -20,6 +20,9 @@ public static class SecuritySearch
     /// <summary>The most matches shown.</summary>
     public const int MostResults = 8;
 
+    /// <summary>The most matches the Securities card lists (the most the ledger's list answers).</summary>
+    public const int MostListed = 20;
+
     private static readonly char[] NameBreaks = [' ', '.', ',', '&', '-', '(', ')', '/'];
 
     /// <summary>The best matches for what was typed, best first; none for an empty query.</summary>
@@ -66,12 +69,14 @@ public static class SecuritySearch
             }
 
             var name = choice.Name;
-            if (string.IsNullOrWhiteSpace(name) || string.Equals(name, choice.Symbol, StringComparison.OrdinalIgnoreCase))
+            if (choice.Class != AssetClass.Cash && (string.IsNullOrWhiteSpace(name) || string.Equals(name, choice.Symbol, StringComparison.OrdinalIgnoreCase)))
             {
                 name = listedByKey.TryGetValue(key, out var known) ? known.Name : names?.GetValueOrDefault(choice.Symbol) ?? choice.Name;
             }
 
-            merged.Add(choice with { Name = name, Size = Math.Max(choice.Size, 1m) });
+            // The list's exchange too, so a screen by exchange finds the household's own (the household doesn't keep it).
+            var exchange = choice.Exchange ?? (listedByKey.TryGetValue(key, out var listing) ? listing.Exchange : null);
+            merged.Add(choice with { Name = name, Size = Math.Max(choice.Size, 1m), Exchange = exchange });
         }
 
         merged.AddRange(listedByKey.Where(pair => seen.Add(pair.Key)).Select(pair => pair.Value with { Size = 0m }));
@@ -149,13 +154,13 @@ public static class SecuritySearch
                     return new SecurityChoice(symbol, name, AssetClasses.Of(asset.AssetType), asset.QuoteCurrency, null, held.GetValueOrDefault(asset.AssetId));
                 })
                 .OfType<SecurityChoice>()
-                .DistinctBy(choice => choice.Symbol)
+                .DistinctBy(KeyOf)
                 .OrderByDescending(choice => choice.Size)
                 .ThenBy(choice => choice.Symbol, StringComparer.Ordinal),
         ];
     }
 
-    private static string KeyOf(SecurityChoice choice) => $"{choice.Currency}|{choice.Symbol.ToUpperInvariant()}";
+    private static string KeyOf(SecurityChoice choice) => Workspace.KeyOf(choice with { Symbol = choice.Symbol.ToUpperInvariant() });
 
     private static string[] ClassWords(AssetClass assetClass) => assetClass switch
     {

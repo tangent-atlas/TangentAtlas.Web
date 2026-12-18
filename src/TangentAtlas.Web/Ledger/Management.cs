@@ -31,8 +31,17 @@ public enum ManagedAs
 /// </summary>
 public static class Management
 {
-    /// <summary>The index a personal index follows: the TA500 rules (US head office, no depositary receipts, 12 months of trading, NYSE and Nasdaq).</summary>
+    /// <summary>
+    /// The index a new personal index follows: the TA500 rules (US head office, no depositary receipts, 12 months of trading,
+    /// NYSE and Nasdaq), ranked by full market value.
+    /// </summary>
     public const string IndexCode = "TA500";
+
+    /// <summary>
+    /// The index ranked by quality (the Joe 100 by Quality's rule: the 200 largest by gross profit to assets, or return on assets
+    /// for banks and insurers, from the SEC filings made by the ranking day), offered once the ledger keeps its rankings.
+    /// </summary>
+    public const string QualityIndexCode = "TA500Q";
 
     /// <summary>A new personal index's companies, until the person chooses (the Joe 10's).</summary>
     public const int DefaultCompanies = 10;
@@ -43,6 +52,14 @@ public static class Management
     /// <summary>Gets the three modes, in the order the drop-down lists them.</summary>
     public static IReadOnlyList<ManagedAs> Modes { get; } = [ManagedAs.Manual, ManagedAs.TargetWeights, ManagedAs.PersonalIndex];
 
+    /// <summary>
+    /// Gets what a personal index may be ranked by, in the order "Ranked by" lists them, with the name it says (founder, December
+    /// 16: "Size", the default, by full market value; and "Quality", by profitability, the ledger's TA500Q).  Switching changes
+    /// the whole universe: with N companies, Size holds the N largest and Quality the N most profitable of the 200 largest.  An
+    /// index is offered only once the ledger has rankings for it; until then it is listed but can't be chosen.
+    /// </summary>
+    public static IReadOnlyList<(string Code, string Label)> Rankings { get; } = [(IndexCode, "Size"), (QualityIndexCode, "Quality")];
+
     /// <summary>A mode's name, as the drop-down and the status line say it.</summary>
     public static string Label(ManagedAs mode, string? parent = null) => mode switch
     {
@@ -52,17 +69,42 @@ public static class Management
         _ => parent is null ? "As the portfolio above it" : $"As {parent}",
     };
 
-    /// <summary>The mode a portfolio is in now, from the model that governs it.</summary>
+    /// <summary>A ranking's name, as "Ranked by" says it; the code itself for one the website doesn't know.</summary>
+    public static string RankingLabel(string? code) =>
+        Rankings.FirstOrDefault(ranking => string.Equals(ranking.Code, code ?? IndexCode, StringComparison.OrdinalIgnoreCase)).Label ?? code ?? IndexCode;
+
+    /// <summary>
+    /// The mode a portfolio is in now, from the model that governs it: its kind says so (founder, December 15: a Manual
+    /// model, not a missing one).  A portfolio with no model at all is one made before that, read as Manual.
+    /// </summary>
     public static ManagedAs Of(ModelView? model) => model switch
     {
         null => ManagedAs.Manual,
         { IsInherited: true } => ManagedAs.AsParent,
+        { Kind: ModelKind.Manual } => ManagedAs.Manual,
         { Kind: ModelKind.ConstantWeightIndex or ModelKind.IndexWeightIndex } => ManagedAs.PersonalIndex,
         _ => ManagedAs.TargetWeights,
     };
 
-    /// <summary>Whether a mode takes the holdings the person adds and removes on the page.</summary>
-    public static bool TakesLines(ManagedAs mode) => mode == ManagedAs.TargetWeights;
+    /// <summary>
+    /// Whether a mode takes the holdings the person adds and removes on the page: target weights, and Manual (founder,
+    /// December 15: a security dragged onto a Manual portfolio is an allocation of 0 shares, a line with no weight).
+    /// </summary>
+    public static bool TakesLines(ManagedAs mode) => mode is ManagedAs.TargetWeights or ManagedAs.Manual;
+
+    /// <summary>
+    /// What a change of mode keeps, each with no weight: what the portfolio holds, and the lines of its own model of target
+    /// weights or Manual model that aren't being sold (a 0-share allocation is kept: founder, December 15).  A personal
+    /// index's lines are the ranking's, not the person's, so only what it holds is kept from one.
+    /// </summary>
+    public static IReadOnlyList<SecurityChoice> Kept(IEnumerable<SecurityChoice> holdings, ModelView? model)
+    {
+        ArgumentNullException.ThrowIfNull(holdings);
+        var lines = model is { IsInherited: false, Kind: ModelKind.FixedWeights or ModelKind.Manual }
+            ? model.Lines.Where(line => line.Fraction != 0m).Select(line => new SecurityChoice(line.Symbol, line.Symbol, line.Class, line.SecurityCurrency))
+            : [];
+        return [.. holdings.Concat(lines).DistinctBy(Workspace.KeyOf)];
+    }
 
     /// <summary>What is wrong with a plan, in the person's words; null when it can be saved.</summary>
     public static string? Problem(ManagementPlan plan, string? parent)
@@ -108,7 +150,7 @@ public static class Management
         var rows = new List<LedgerScriptOperation>();
         switch (plan.Mode)
         {
-            case ManagedAs.Manual or ManagedAs.AsParent:
+            case ManagedAs.AsParent:
                 if (current != plan.Mode)
                 {
                     rows.Add(PointAt(context.Portfolio, null));
@@ -116,8 +158,25 @@ public static class Management
 
                 break;
 
+            case ManagedAs.Manual when context is { OwnsModel: true, Governing.ModelKind: ModelKind.Manual }:
+                throw new ArgumentException("It is already managed by hand: commit its lines instead.", nameof(plan));
+
+            case ManagedAs.Manual:
+                {
+                    // A Manual model of its own, so how it is managed is stated (founder, December 15).  What it holds, and what was
+                    // added on the page, are lines with no weight: never traded.  What was removed on the page is simply left out.
+                    var model = NewModel(context, ModelKind.Manual, newKey);
+                    rows.Add(NewPortfolios.InsertRow("Model", model));
+                    var gone = removed.ToHashSet(StringComparer.Ordinal);
+                    var kept = context.Holdings.Where(holding => !gone.Contains(Workspace.KeyOf(holding))).Concat(added);
+                    var empty = new ModelView(model.Name, ModelKind.Manual, model.CashRule, null, null, [], false, model.ModelId);
+                    rows.AddRange(ModelChanges.Build(empty, kept, [], context.Listings, newKey));
+                    rows.Add(PointAt(context.Portfolio, model.ModelId));
+                    break;
+                }
+
             case ManagedAs.PersonalIndex when current == ManagedAs.PersonalIndex:
-                // Its companies and its volatility target are on its index row (model 1.2): one update.  The reserve asset is the
+                // Its companies, its ranking and its volatility target are on its index row (model 1.2): one update.  The reserve asset is the
                 // portfolio's, set in its settings.
                 if (context.OwnIndex is { } index)
                 {
@@ -125,11 +184,11 @@ public static class Management
                     {
                         ModelId = index.ModelId,
                         Companies = plan.Companies!.Value,
-                        IndexCode = index.IndexCode,
+                        IndexCode = plan.IndexCode ?? index.IndexCode,
                         VolatilityTarget = plan.Risk is { } risk ? risk.VolatilityTarget ?? 0m : index.VolatilityTarget,
                         RowVersion = index.RowVersion,
                     };
-                    if (changed.Companies != index.Companies || changed.VolatilityTarget != index.VolatilityTarget)
+                    if (changed.Companies != index.Companies || changed.VolatilityTarget != index.VolatilityTarget || changed.IndexCode != index.IndexCode)
                     {
                         rows.Add(NewPortfolios.UpdateRow("IndexModel", new { index.ModelId }, changed));
                     }
@@ -147,7 +206,7 @@ public static class Management
                     {
                         ModelId = model.ModelId,
                         Companies = plan.Companies!.Value,
-                        IndexCode = IndexCode,
+                        IndexCode = plan.IndexCode ?? IndexCode,
                         VolatilityTarget = plan.Risk?.VolatilityTarget ?? 0m,
                     }));
                     rows.Add(PointAt(context.Portfolio, model.ModelId));
@@ -165,7 +224,7 @@ public static class Management
                     var model = NewModel(context, ModelKind.FixedWeights, newKey);
                     rows.Add(NewPortfolios.InsertRow("Model", model));
                     var gone = removed.ToHashSet(StringComparer.Ordinal);
-                    var kept = context.Holdings.Where(holding => !gone.Contains(Workspace.KeyOf(holding.Symbol, holding.Currency))).Concat(added);
+                    var kept = context.Holdings.Where(holding => !gone.Contains(Workspace.KeyOf(holding))).Concat(added);
                     var empty = new ModelView(model.Name, ModelKind.FixedWeights, model.CashRule, null, null, [], false, model.ModelId);
                     rows.AddRange(ModelChanges.Build(empty, kept, gone, context.Listings, newKey));
                     rows.Add(PointAt(context.Portfolio, model.ModelId));
@@ -181,6 +240,7 @@ public static class Management
     {
         { Governing: null } => ManagedAs.Manual,
         { OwnsModel: false } => ManagedAs.AsParent,
+        { Governing.ModelKind: ModelKind.Manual } => ManagedAs.Manual,
         { Governing.ModelKind: ModelKind.ConstantWeightIndex or ModelKind.IndexWeightIndex } => ManagedAs.PersonalIndex,
         _ => ManagedAs.TargetWeights,
     };
@@ -196,7 +256,7 @@ public static class Management
         ModelKind = kind,
         CashRule = context.Governing?.CashRule ?? CashRule.None,
         CashAmount = context.Governing?.CashAmount,
-        Band = kind is ModelKind.ConstantWeightIndex or ModelKind.IndexWeightIndex ? NewPortfolios.Band : context.Governing?.Band ?? NewPortfolios.Band,
+        Band = kind == ModelKind.Manual ? 0m : kind is ModelKind.ConstantWeightIndex or ModelKind.IndexWeightIndex ? NewPortfolios.Band : context.Governing?.Band ?? NewPortfolios.Band,
     };
 
     private static LedgerScriptOperation PointAt(PortfolioDto portfolio, Guid? modelId) =>

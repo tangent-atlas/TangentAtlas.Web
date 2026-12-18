@@ -171,7 +171,7 @@ public static class NewAccounts
 
         // The starting balance, as the person entered it: the ledger writes the deposit (what is owed, below zero).
         var balance = plan.Amount > 0m ? new OpeningBalanceRequest(newKey(), plan.Amount) : null;
-        return new NewAccountWrite(accountId, new LedgerScript(rows), balance);
+        return new NewAccountWrite(accountId, new LedgerScript(rows), balance, plan.Kind == NewAccountKind.Brokerage);
     }
 
     private static IReadOnlyList<NewAccountInstitution> Banks(NewAccountKind kind) =>

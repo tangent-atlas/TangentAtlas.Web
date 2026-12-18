@@ -16,10 +16,8 @@
     --ta-green-dark: #0F6E56;     /* text, links and buttons (6:1 on white) */
     --ta-green-darker: #0a4f3e;
     --ta-green-light: #E1F5EE;
-    --ta-moved-up: #006B00;       /* a tick up: dark green text (5.4:1 on its wash) */
-    --ta-moved-up-wash: #C6F0C6;  /* a tick up: the light green behind it */
-    --ta-moved-down: #B00000;     /* a tick down: dark red text (5.3:1 on its wash) */
-    --ta-moved-down-wash: #FFD0D0; /* a tick down: the light red behind it */
+    --ta-moved-down: #B00000;     /* warnings and problems: dark red text (5.3:1 on its wash) */
+    --ta-moved-down-wash: #FFD0D0; /* the light red behind a warning */
     --ta-text: #1a1a1a;
     --ta-text-body: #374151;
     --ta-text-muted: #4b5563;
@@ -2108,41 +2106,6 @@ h1:focus {
     top: 0.5rem;
 }
 
-/* A price that ticked, as trading screens show it: a green (up) or red (down) wash behind the number, held for half a second
-   and faded out over the next second.  The negative margin keeps the padding from moving the text.  With "reduce motion"
-   set, the wash shows and goes without fading. */
-.ta-moved-up,
-.ta-moved-down {
-    border-radius: 4px;
-    padding: 0 4px;
-    margin: 0 -4px;
-}
-
-.ta-moved-up {
-    animation: ta-moved-up 1.5s linear;
-}
-
-.ta-moved-down {
-    animation: ta-moved-down 1.5s linear;
-}
-
-@keyframes ta-moved-up {
-    0%, 33% { color: var(--ta-moved-up); background-color: var(--ta-moved-up-wash); }
-    100% { background-color: transparent; }
-}
-
-@keyframes ta-moved-down {
-    0%, 33% { color: var(--ta-moved-down); background-color: var(--ta-moved-down-wash); }
-    100% { background-color: transparent; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .ta-moved-up,
-    .ta-moved-down {
-        animation-timing-function: steps(1, end);
-    }
-}
-
 /* The status bar: the score first and largest, then the figures behind it.  It stays under the top bar as the page
    scrolls, so the score is always in view. */
 .ta-status-bar {
@@ -2569,6 +2532,19 @@ a.ta-icon-btn {
         margin: 0;
     }
 
+/* A pre-filled drop-down with its label beside it (Strategy's "Method" and "Ranked by", founder, December 15). */
+.ta-field {
+    display: grid;
+    grid-template-columns: 84px 1fr;
+    align-items: center;
+    gap: 10px;
+}
+
+.ta-field-label {
+    font-size: 13px;
+    color: var(--ta-text-muted);
+}
+
 .ta-managed-settings {
     margin: 0;
     display: flex;
@@ -2836,11 +2812,6 @@ a.ta-icon-btn {
         margin: 0;
     }
 
-
-.ta-drop-hint {
-    margin: -8px 0 12px;
-    color: #0F6E56;
-}
 
 /* A target weight typed in the details (target weights): a small box, green while changed and not yet committed. */
 .ta-weight-cell {
@@ -3222,7 +3193,7 @@ tr.ta-line-restricted td {
     padding-right: 4px;
 }
 
-/* The ⋯ menu (ItemMenu): a button that opens a short menu below it, at its right. */
+/* The ⋯ menu (ItemMenu): a button that opens a short menu below it, at its right (menus.js places it against the window). */
 .ta-item-menu {
     position: relative;
     display: inline-block;
@@ -3266,12 +3237,6 @@ tr.ta-line-restricted td {
     z-index: 20;
     min-width: 232px;
     text-align: left;
-}
-
-/* No room to its left (menus.js): it opens rightward from its button. */
-.ta-item-menu-rightward > .ta-item-menu-list {
-    right: auto;
-    left: 0;
 }
 
     .ta-item-menu-list [role="menuitem"] {
@@ -3390,6 +3355,16 @@ tr.ta-line-restricted td {
     color: var(--ta-text-muted);
     text-decoration: none;
 }
+
+    .ta-breadcrumb li a,
+    .ta-breadcrumb-back {
+        cursor: pointer;
+    }
+
+        .ta-breadcrumb-back:hover {
+            color: var(--ta-text);
+            text-decoration: underline;
+        }
 
 @media (max-width: 720px) {
     .ta-breadcrumb:has(.ta-breadcrumb-back) ol {
@@ -3567,8 +3542,6 @@ tr.ta-line-restricted td {
 .ta-holding-status-error .ta-severity-mark { stroke: #fff; }
 .ta-holding-status-warning .ta-severity-shape { fill: #fac515; }
 .ta-holding-status-warning .ta-severity-mark { stroke: #1f1f1f; }
-.ta-holding-status-executing .ta-severity-shape { fill: #2563eb; }
-.ta-holding-status-executing .ta-severity-mark { stroke: #fff; }
 .ta-holding-status-restricted .ta-severity-mark { fill: none; stroke: var(--ta-text); stroke-width: 2.4; stroke-linecap: round; }
 .ta-holding-status-out-of-balance .ta-severity-mark { stroke: #6b7280; stroke-linecap: round; stroke-linejoin: round; }
 .ta-tile-status { position: absolute; left: 10px; top: 10px; width: 22px; height: 22px; z-index: 1; }
@@ -3588,9 +3561,22 @@ tr.ta-line-restricted td {
 
 .ta-class-list li:hover { background: var(--ta-bg-secondary); }
 
-.ta-details-open { color: inherit; text-decoration: none; font-weight: 500; }
+/* A Details row is one thing to click too (founder, December 18), as a tile or a list line: the whole row opens the holding,
+   nothing in it is selectable text or a link of its own, and only its ⋯ menu sits above the link.  An added row, not yet
+   committed, has no page and so no pointer. */
+.ta-class-details tbody tr:not(.ta-group-row) {
+    position: relative;
+    user-select: none;
+}
 
-.ta-details-open:hover { text-decoration: underline; }
+.ta-class-details tbody tr:has(.ta-line-open) { cursor: pointer; }
+
+.ta-class-details tbody tr:has(.ta-line-open):hover > th,
+.ta-class-details tbody tr:has(.ta-line-open):hover > td { background: var(--ta-bg-secondary); }
+
+.ta-class-details .ta-details-actions .ta-line-actions { position: relative; z-index: 1; }
+
+.ta-details-symbol { font-weight: 500; }
 .ta-line-status { margin-right: 6px; }
 
 /* The Details view's status, a column of its own, first (founder, December 11): just wide enough for the symbol.  The name is
@@ -3767,6 +3753,20 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 /* The portfolio card on its own page: Actual, then Five Year History, each its own headings, the figures one size. */
 .ta-stat-section { padding-top: 0; }
 
+/* The temperature bar (TemperatureBar.razor): stocks hot, the reserve cold, thin, on the dashboard's Portfolio card and the
+   portfolio page's Summary alike (founder, December 17). */
+.ta-temperature {
+    display: flex;
+    height: 8px;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--bg-neutral);
+    margin: 4px 0 6px;
+}
+
+.ta-temperature-stocks { background: #E24B4A; }
+.ta-temperature-reserve { background: #378ADD; }
+
 /* The portfolio page's Summary, tightened (founder, December 8): the description close under the title, less air between
    the two sections and their rows, the figures a size smaller. */
 .ta-summary .ta-portfolio-card-head { margin-bottom: 12px; }
@@ -3798,6 +3798,59 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 
 @media (max-width: 640px) {
     .ta-stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* The performance table (PerformanceTable.razor; founder, December 17 and 18), on the dashboard's Portfolio card: a
+   summary of a summary, so tighter than two sections.  The rows' names on the left; the figures in the columns the two
+   rows share, under one row of headings (the figures' labels, small and grey); under each row's figures its thin
+   temperature bar, lined up with the headings, in place of a rule between the rows.  The description sits close under the
+   card's name. */
+.ta-compact.ta-holdings { gap: 0; }
+.ta-compact .ta-portfolio-card-head { margin-bottom: 0; }
+.ta-compact .ta-portfolio-reminder { margin: 2px 0 0; }
+.ta-compact .ta-portfolio-status { margin: 2px 0 0; }
+.ta-compact .ta-perf { margin-top: 16px; }
+
+.ta-perf {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+
+    .ta-perf .ta-perf-name-col { width: 21%; }
+    .ta-perf .ta-perf-last-col { width: 20%; }
+
+    .ta-perf th,
+    .ta-perf td {
+        padding: 0 12px 0 0;
+        text-align: left;
+        vertical-align: baseline;
+        font-weight: normal;
+    }
+
+    .ta-perf thead th {
+        padding-bottom: 4px;
+        font-size: 13px;
+        color: var(--ta-text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .ta-perf tbody th { padding-right: 24px; }
+    .ta-perf .ta-perf-bar td { padding: 10px 0 16px; }   /* a little air round the bars (founder, December 18) */
+    .ta-perf .ta-perf-bar:last-child td { padding-bottom: 0; }
+
+    .ta-perf .ta-stat-title { margin: 0; font-size: 14px; line-height: 1.3; }
+    .ta-perf .ta-temperature { height: 6px; margin: 0; }
+    .ta-portfolio-card .ta-perf .ta-plan-value { font-size: 22px; line-height: 1.2; white-space: nowrap; }
+    .ta-perf .ta-perf-score .ta-plan-value { font-weight: 600; }   /* the Sharpe ratio, the score */
+
+@media (max-width: 640px) {
+    .ta-perf .ta-perf-name-col { width: 30%; }
+    .ta-perf thead th { font-size: 11px; }
+    .ta-portfolio-card .ta-perf .ta-plan-value { font-size: 16px; }
+    .ta-perf th, .ta-perf td { padding-right: 6px; }
 }
 
 /* The New account page's steps (December 2): the kinds as a list, then the brokers as tiles with their logos. */
@@ -3983,3 +4036,138 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 .ta-holding-facts dd { margin: 0; }
 
 .ta-holding-fundamentals { grid-template-columns: repeat(3, auto auto); margin-bottom: 12px; }
+
+/* The Securities card (stock-picker-design.md; founder, December 15): a search box with a magnifier, then the matches,
+   each dragged onto the Holdings card or acted on from its menu. */
+.ta-securities .ta-card-title { margin: 0 0 12px; }
+
+.ta-securities-search {
+    position: relative;
+    margin-bottom: 8px;
+}
+
+    .ta-securities-search .ta-icon {
+        position: absolute;
+        left: 12px;
+        top: 50%;
+        width: 16px;
+        height: 16px;
+        transform: translateY(-50%);
+        color: var(--ta-text-muted);
+        pointer-events: none;
+    }
+
+    .ta-securities-search .ta-input { width: 100%; padding-left: 36px; }
+
+.ta-securities-results {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+    max-height: 440px;
+    overflow-y: auto;
+    border-top: 1px solid var(--ta-border);
+}
+
+    .ta-securities-results:focus-visible { outline: 2px solid var(--ta-green); outline-offset: 2px; }
+
+.ta-security-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 4px 8px 8px;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+    border-radius: 8px;
+    cursor: grab;
+    user-select: none;
+    -webkit-touch-callout: none;   /* the long-press is the card's menu, not the browser's */
+}
+
+    .ta-security-row[draggable="false"] { cursor: default; }
+    .ta-security-row:hover { background: var(--ta-bg-secondary); }
+    .ta-security-selected,
+    .ta-security-selected:hover { background: var(--ta-green-light); }
+    .ta-security-active { box-shadow: inset 0 0 0 2px var(--ta-green); }
+    .ta-security-restricted .ta-picture,
+    .ta-security-restricted .ta-security-names { opacity: 0.5; }
+
+.ta-security-names {
+    flex: 1;
+    min-width: 0;
+}
+
+.ta-security-line {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    min-width: 0;
+}
+
+.ta-security-ticker { font-weight: 500; flex: 0 0 auto; }
+
+.ta-security-name {
+    font-size: 13.5px;
+    color: var(--ta-text-body);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ta-security-sub {
+    display: block;
+    font-size: 12px;
+    color: var(--ta-text-muted);
+}
+
+.ta-security-badge {
+    font-size: 12px;
+    color: var(--ta-green-dark);
+}
+
+.ta-security-badge-restricted { color: var(--ta-moved-down); }
+
+.ta-security-more {
+    border: 0;
+    background: none;
+    border-radius: 6px;
+    padding: 2px 6px;
+    font-size: 18px;
+    line-height: 1;
+    color: var(--ta-text-muted);
+    cursor: pointer;
+}
+
+    .ta-security-more:hover { background: rgba(0, 0, 0, 0.06); }
+
+.ta-securities-empty { margin: 8px 0 0; }
+
+
+/* The menu a right-click, a long-press, Shift+F10 or a row's ⋯ opens: where it was asked for. */
+.ta-menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+}
+
+.ta-menu.ta-item-menu-list.ta-context-menu {
+    position: fixed;
+    right: auto;
+}
+
+    .ta-context-menu [role="menuitem"]:disabled { color: var(--ta-text-muted); cursor: default; opacity: 0.6; }
+
+    .ta-context-menu [role="separator"] {
+        height: 1px;
+        margin: 4px 0;
+        background: var(--ta-border);
+    }
+
+/* A security the portfolio doesn't hold (opened from the Securities card): Add to Holdings under its chart. */
+.ta-holding-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 16px;
+}
+
+    .ta-holding-add .ta-btn { display: inline-flex; align-items: center; gap: 8px; }

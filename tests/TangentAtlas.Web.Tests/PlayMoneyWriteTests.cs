@@ -8,6 +8,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using AtlasLedger.Model;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using TangentAtlas.Web.Ledger;
 
 /// <summary>Accounts and holdings written as the person, through their live ledger, and the pages that offer them.</summary>
@@ -29,6 +30,51 @@ public class PlayMoneyWriteTests(SignedInLedgerSiteFactory factory) : IClassFixt
         var portfolio = LedgerProjection.FindPortfolio(lease.View, Joe10)!;
         var account = Assert.Single(portfolio.Accounts, account => account.AccountId == accountId);
         Assert.Equal(("Everyday checking", "Bills and groceries", "Deposit", true, 4_200m), (account.Name, account.Description, account.Type, account.IsPlayMoney, account.In("PMD").NetContributions));   // Play Money: nothing in the Joe 10's dollars
+    }
+
+    [Fact]
+    public async Task ABrokerageAccountIsOpenedAtTheBrokerageEmptyThenGivenItsCash()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
+        var context = lease!.NewPortfolioContextOf(Joe10)!;
+
+        var accountId = await lease.CreateAccountAsync(new NewAccountPlan(context.TenantId, Joe10, NewAccountKind.Brokerage, "Play brokerage", null, 250_000m), cancellationToken);
+
+        string[] paths;
+        lock (factory.Ledger.Writes)
+        {
+            paths = [.. factory.Ledger.Writes.Select(write => write.Path).Where(path => path.Contains($"/accounts/{accountId}/", StringComparison.Ordinal))];
+        }
+
+        Assert.Equal([$"/v1/tenants/{context.TenantId}/accounts/{accountId}/open", $"/v1/tenants/{context.TenantId}/accounts/{accountId}/holdings"], paths);   // no opening balance
+        var account = Assert.Single(LedgerProjection.FindPortfolio(lease.View, Joe10)!.Accounts, account => account.AccountId == accountId);
+        Assert.Equal(250_000m, account.In("PMD").NetContributions);
+    }
+
+    [Fact]
+    public async Task AnOpeningBalanceItsBrokerDidntTakeIsSentAgainWithoutASecondAccount()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
+        var context = lease!.NewPortfolioContextOf(Joe10)!;
+        factory.Ledger.IsBrokerDown = true;
+        var logged = factory.Logs.Entries.Count;
+        OpeningBalanceException refused;
+        try
+        {
+            refused = await Assert.ThrowsAsync<OpeningBalanceException>(() => lease.CreateAccountAsync(new NewAccountPlan(context.TenantId, Joe10, NewAccountKind.Savings, "Rainy day", null, 500m), cancellationToken));
+        }
+        finally
+        {
+            factory.Ledger.IsBrokerDown = false;
+        }
+
+        Assert.Contains("the broker isn't answering", refused.Message, StringComparison.Ordinal);
+        Assert.Contains(factory.Logs.Since(logged), entry => entry.Level == LogLevel.Warning && entry.Message.StartsWith("The ledger answered 503 to POST ", StringComparison.Ordinal) && entry.Message.Contains("/opening-balance", StringComparison.Ordinal));
+        var accountId = await lease.OpenBalanceAsync(context.TenantId, refused.Write, cancellationToken);
+        var account = Assert.Single(LedgerProjection.FindPortfolio(lease.View, Joe10)!.Accounts, account => account.Name == "Rainy day");
+        Assert.Equal((accountId, 500m), (account.AccountId, account.In("PMD").NetContributions));
     }
 
     [Fact]
@@ -105,6 +151,29 @@ public class PlayMoneyWriteTests(SignedInLedgerSiteFactory factory) : IClassFixt
             var change = JsonSerializer.Deserialize<HoldingsChangeRequest>(body, StandInLedger.Json)!;
             Assert.Equal(new HoldingQuantity(Guid.Parse(StandInLedger.Aapl), 1_000m), Assert.Single(change.Holdings));
             Assert.Null(change.Cash);
+        }
+    }
+
+    [Fact]
+    public async Task ATickerTheBrokerDoesntOfferIsRefusedBeforeAnythingIsWritten()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
+        var account = Guid.Parse(StandInLedger.Account);
+        var context = lease!.HoldingsEditContextOf(account)!;
+        int before;
+        lock (factory.Ledger.Writes)
+        {
+            before = factory.Ledger.Writes.Count;
+        }
+
+        var held = context.Holdings.Select(holding => new HoldingTarget(holding.Symbol, holding.Quantity, holding.Kind));
+        var refused = await Assert.ThrowsAsync<LedgerWriteException>(() => lease.EditHoldingsAsync(new HoldingsEditPlan(context.TenantId, account, [.. held, new HoldingTarget("ZZZZ", 1m)], context.Cash), cancellationToken));
+
+        Assert.Equal("ZZZZ isn't offered by this account's broker.", refused.Message);
+        lock (factory.Ledger.Writes)
+        {
+            Assert.Equal(before, factory.Ledger.Writes.Count);   // no listing left behind for it
         }
     }
 

@@ -1,0 +1,545 @@
+@using AtlasLedger.Model
+@implements IDisposable
+@inject IJSRuntime Script
+@inject NavigationManager Navigation
+@* The Securities card (stock-picker-design.md; founder, December 15: "brutally simple"): a search box, by name or ticker,
+   and its matches.  A match is selected as File Explorer selects (Ctrl and Shift); dragged onto the Holdings card, or
+   added from its menu (right-click, its ⋯, a long-press, Shift+F10): Open, Add, Restrict.  In Manual, too, an added security
+   is an allocation of 0 shares (founder, December 15).  Only what the portfolio's brokers offer is found: nothing until it
+   has a brokerage account.  Cash is found like any other holding, by its code or name, told apart by its flag and name. *@
+<section class="ta-card ta-securities" aria-labelledby="securities-heading">
+    <h2 id="securities-heading" class="ta-card-title">Securities</h2>
+
+    <div class="ta-securities-search">
+        <Icon Name="search" />
+        <input id="securities-search" @ref="searchBox" class="ta-input" type="search" role="combobox" autocomplete="off"
+               aria-label="Search securities" aria-expanded="@(Shown.Count > 0 ? "true" : "false")" aria-controls="securities-results"
+               placeholder="Name or ticker"
+               value="@query" @oninput="OnQueryAsync" @onkeydown="OnSearchKeyAsync" disabled="@(!RendererInfo.IsInteractive)" />
+    </div>
+
+    @{ var shown = Shown; }
+    @if (shown.Count > 0)
+    {
+        <ul id="securities-results" @ref="resultList" class="ta-securities-results" role="listbox" aria-label="Securities found" aria-multiselectable="true" tabindex="0"
+            aria-activedescendant="@(active >= 0 && active < shown.Count ? $"security-{active}" : null)"
+            @onkeydown="OnListKeyAsync" @oncontextmenu="OnListContextMenuAsync" @oncontextmenu:preventDefault>
+            @for (var index = 0; index < shown.Count; index++)
+            {
+                var choice = shown[index];
+                var at = index;
+                var place = PlaceOf(choice);
+                var draggable = CanAdd && place == SecurityPlace.Addable;
+                <li @key="KeyOf(choice)" id="@($"security-{at}")" role="option" aria-selected="@(selected.Contains(KeyOf(choice)) ? "true" : "false")"
+                    class="@RowClass(at, choice, place)" draggable="@(draggable ? "true" : "false")" data-drag="@(draggable ? choice.Symbol : null)" data-drag-effect="copy"
+                    @onclick="args => Click(at, args)" @ondblclick="() => Open(choice)"
+                    @oncontextmenu="args => OnRowContextMenuAsync(at, args)" @oncontextmenu:preventDefault @oncontextmenu:stopPropagation
+                    @ondragstart="() => StartDragAsync(at)" @ondragend="EndDragAsync">
+                    <Picture Kind="@(choice.Class == AssetClass.Cash ? PictureKind.Currency : PictureKind.Ticker)" Code="@choice.Symbol" />
+                    <span class="ta-security-names">
+                        <span class="ta-security-line"><span class="ta-security-ticker">@choice.Symbol</span><span class="ta-security-name">@choice.Name</span></span>
+                        <span class="ta-security-sub">@SubText(choice)</span>
+                    </span>
+                    @if (BadgeOf(place) is { } badge)
+                    {
+                        <span class="@($"ta-security-badge{(place == SecurityPlace.Restricted ? " ta-security-badge-restricted" : "")}")">@badge</span>
+                    }
+                    <button type="button" class="ta-security-more" tabindex="-1" aria-label="@($"Actions for {choice.Symbol}")" title="More"
+                            @onclick="() => OpenMenuAtRowAsync(at)" @onclick:stopPropagation>⋯</button>
+                </li>
+            }
+        </ul>
+    }
+    else if (Asked && !searching)
+    {
+        <p class="ta-card-sub ta-securities-empty">@(Offered.Count == 0 ? "Add a brokerage account first." : "No matches.")</p>
+    }
+
+    @if (problem is not null)
+    {
+        <p class="ta-caption">@problem</p>
+    }
+</section>
+
+@if (menu is { } open)
+{
+    <div class="ta-menu-backdrop" @onclick="CloseMenu" @oncontextmenu="CloseMenu" @oncontextmenu:preventDefault></div>
+    <div class="ta-menu ta-item-menu-list ta-context-menu" role="menu" aria-label="@MenuLabel(open.Choices)" style="@($"left: {Px(open.X)}px; top: {Px(open.Y)}px")" @onkeydown="OnMenuKeyAsync">
+        @if (open.Choices.Count == 1)
+        {
+            <a role="menuitem" class="ta-menu-with-icon" href="@HrefOf(open.Choices[0])" @onclick="CloseMenu"><Icon Name="open" />Open</a>
+        }
+        else
+        {
+            <button type="button" role="menuitem" class="ta-menu-with-icon" disabled title="Open one at a time"><Icon Name="open" />Open</button>
+        }
+        @{ var addable = CanAdd ? Addable(open.Choices) : []; }
+        <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@(addable.Count == 0)" title="@(addable.Count == 0 ? WhyNot(open.Choices) : null)"
+                @onclick="() => AddAsync(addable)"><Icon Name="add" />@(addable.Count > 1 ? $"Add {addable.Count}" : "Add")</button>
+        @{ var restrictable = open.Choices.Where(choice => choice.Class != AssetClass.Cash).ToArray(); }
+        @if (restrictable.Length > 0)
+        {
+            <div role="separator"></div>
+            @if (restrictable.All(choice => PlaceOf(choice) == SecurityPlace.Restricted))
+            {
+                <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@Busy" @onclick="() => AllowAsync(restrictable)"><Icon Name="allow" />Unrestrict</button>
+            }
+            else
+            {
+                <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@Busy" @onclick="() => RestrictAsync(restrictable)"><Icon Name="restrict" />Restrict</button>
+            }
+        }
+    </div>
+}
+
+@code {
+    /// <summary>The portfolio the securities would be added to.</summary>
+    [Parameter, EditorRequired] public Guid PortfolioId { get; set; }
+
+    /// <summary>The ledger, for its US list; none shows the household's securities only.</summary>
+    [Parameter] public LiveLedgerLease? Lease { get; set; }
+
+    /// <summary>The currencies the portfolio's brokers deal in: what they offer is listed in them.  None finds nothing.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<string> Offered { get; set; } = [];
+
+    /// <summary>The household's own securities in those currencies, searched first.</summary>
+    [Parameter] public IReadOnlyList<SecurityChoice> Household { get; set; } = [];
+
+    /// <summary>The names the ledger's list gives the household's tickers.</summary>
+    [Parameter] public IReadOnlyDictionary<string, string>? Names { get; set; }
+
+    /// <summary>Whether securities can be added: target weights, not Manual.</summary>
+    [Parameter] public bool CanAdd { get; set; }
+
+    /// <summary>Whether a save is under way (Restrict waits).</summary>
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>Where a security stands in the portfolio: addable, held, added or restricted.</summary>
+    [Parameter, EditorRequired] public Func<SecurityChoice, SecurityPlace> PlaceOf { get; set; } = _ => SecurityPlace.Addable;
+
+    /// <summary>Adds securities to the Holdings card (held on the page until Commit Changes).</summary>
+    [Parameter] public EventCallback<IReadOnlyList<SecurityChoice>> OnAdd { get; set; }
+
+    /// <summary>Restricts securities on the portfolio, at once.</summary>
+    [Parameter] public EventCallback<IReadOnlyList<SecurityChoice>> OnRestrict { get; set; }
+
+    /// <summary>Takes this portfolio's restriction off securities.</summary>
+    [Parameter] public EventCallback<IReadOnlyList<SecurityChoice>> OnAllow { get; set; }
+
+    /// <summary>A drag of securities to add has started; none when it ends.</summary>
+    [Parameter] public EventCallback<IReadOnlyList<SecurityChoice>?> OnDrag { get; set; }
+
+    private ElementReference searchBox;
+    private ElementReference resultList;
+    private string query = string.Empty;
+    private IReadOnlyList<SecurityChoice> listed = [];
+    private bool searching;
+    private string? problem;
+    private CancellationTokenSource? asking;
+    private int active = -1;
+    private int anchor = -1;
+    private readonly HashSet<string> selected = new(StringComparer.Ordinal);
+    private Menu? menu;
+    private bool focusMenu;
+    private bool showActive;
+
+    /// <summary>An open menu: what it acts on, and where it is (in the window's pixels).</summary>
+    private sealed record Menu(IReadOnlyList<SecurityChoice> Choices, double X, double Y);
+
+    /// <summary>Whether the person has typed anything.</summary>
+    private bool Asked => query.Trim().Length > 0;
+
+    /// <summary>The matches, best first: the household's securities and the ledger's (nothing until something is typed).</summary>
+    private IReadOnlyList<SecurityChoice> Shown => Asked ? SecuritySearch.Find(query, SecuritySearch.Merge(Household, listed, Names), SecuritySearch.MostListed) : [];
+
+    private static string KeyOf(SecurityChoice choice) => Workspace.KeyOf(choice);
+
+    private string RowClass(int at, SecurityChoice choice, SecurityPlace place) =>
+        "ta-security-row"
+        + (at == active ? " ta-security-active" : string.Empty)
+        + (selected.Contains(KeyOf(choice)) ? " ta-security-selected" : string.Empty)
+        + (place == SecurityPlace.Restricted ? " ta-security-restricted" : string.Empty);
+
+    private static string? BadgeOf(SecurityPlace place) => place switch
+    {
+        SecurityPlace.Held => "Held",
+        SecurityPlace.Added => "Added",
+        SecurityPlace.Restricted => "Restricted",
+        _ => null,
+    };
+
+    /// <summary>
+    /// What it is, where it's listed, its currency when the brokers deal in several, and whether the household has it:
+    /// "Stock · NASDAQ · in your household".
+    /// </summary>
+    private string SubText(SecurityChoice choice) =>
+        string.Join(" · ", new[] { AssetClasses.Singular(choice.Class), choice.Exchange, Offered.Count > 1 && choice.Class != AssetClass.Cash ? choice.Currency : null, choice.Size > 0m ? "in your household" : null }.Where(part => !string.IsNullOrEmpty(part)));
+
+    private string HrefOf(SecurityChoice choice) =>
+        $"portfolios/{PortfolioId}/holdings/{Uri.EscapeDataString(choice.Symbol)}?currency={Uri.EscapeDataString(choice.Currency)}";
+
+    private static string MenuLabel(IReadOnlyList<SecurityChoice> choices) =>
+        choices.Count == 1 ? $"Actions for {choices[0].Symbol}" : $"Actions for {choices.Count} securities";
+
+    private static string Px(double value) => Math.Round(value).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private IReadOnlyList<SecurityChoice> Addable(IEnumerable<SecurityChoice> choices) => [.. choices.Where(choice => PlaceOf(choice) == SecurityPlace.Addable)];
+
+    private string WhyNot(IReadOnlyList<SecurityChoice> choices) =>
+        !CanAdd ? "Not taken here"
+        : choices.All(choice => PlaceOf(choice) == SecurityPlace.Restricted) ? "Restricted here"
+        : "Already in this portfolio";
+
+    /// <summary>What was typed: the household's matches at once, the ledger's a moment after typing stops.</summary>
+    private async Task OnQueryAsync(ChangeEventArgs change)
+    {
+        query = change.Value as string ?? string.Empty;
+        await RefreshAsync(delay: true);
+    }
+
+    /// <summary>Starts again from the top: the place in the list and the selection.</summary>
+    private async Task RefreshAsync(bool delay)
+    {
+        ClearPlace();
+        await AskAsync(delay);
+    }
+
+    private void ClearPlace()
+    {
+        active = -1;
+        anchor = -1;
+        selected.Clear();
+        menu = null;
+    }
+
+    /// <summary>
+    /// Asks the ledger's list for what was typed (each new key cancels the question before it).  Without the
+    /// ledger, the household's own securities are shown.
+    /// </summary>
+    private async Task AskAsync(bool delay)
+    {
+        var previous = asking;
+        asking = null;
+        previous?.Cancel();
+        previous?.Dispose();
+        if (Lease is null || !Asked || Offered.Count == 0)
+        {
+            listed = [];
+            searching = false;
+            return;
+        }
+
+        var cancel = asking = new CancellationTokenSource();
+        var askedQuery = query;
+        searching = true;
+        try
+        {
+            if (delay)
+            {
+                await Task.Delay(200, cancel.Token);
+            }
+
+            var answer = await Lease.ListedSecuritiesAsync(PortfolioId, askedQuery.Trim(), null, Offered[0], cancel.Token);
+            if (!cancel.IsCancellationRequested && askedQuery == query)
+            {
+                listed = [.. answer.SelectMany(security => Offered.Select(currency => security with { Currency = currency }))];
+                problem = null;
+                searching = false;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // A later key replaced it.
+        }
+        catch (LedgerUnavailableException exception)
+        {
+            listed = [];
+            searching = false;
+            problem = $"Only your household's securities are shown: {exception.Message}";
+        }
+    }
+
+    /// <summary>The search box's keys: Down goes into the results, Enter adds the first (or the one chosen), Escape clears.</summary>
+    private async Task OnSearchKeyAsync(KeyboardEventArgs key)
+    {
+        var shown = Shown;
+        switch (key.Key)
+        {
+            case "ArrowDown" when shown.Count > 0:
+                MoveTo(Math.Max(active, 0), extend: false, shown);
+                await resultList.FocusAsync();
+                break;
+            case "Enter" when shown.Count > 0 && CanAdd:
+                await AddAsync(Addable([shown[Math.Clamp(active, 0, shown.Count - 1)]]));
+                break;
+            case "Escape":
+                query = string.Empty;
+                await RefreshAsync(delay: false);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The results' keys, as a list box's: Up and Down move (with Shift, extend the selection), Home and End, Space selects,
+    /// Enter adds, Ctrl+Enter opens, Escape goes back to the search.  Shift+F10 and the Menu key open the menu (as a
+    /// right-click, through the browser's own contextmenu event).
+    /// </summary>
+    private async Task OnListKeyAsync(KeyboardEventArgs key)
+    {
+        var shown = Shown;
+        if (shown.Count == 0)
+        {
+            return;
+        }
+
+        switch (key.Key)
+        {
+            case "ArrowDown":
+                MoveTo(Math.Min(active + 1, shown.Count - 1), key.ShiftKey, shown);
+                break;
+            case "ArrowUp":
+                MoveTo(Math.Max(active - 1, 0), key.ShiftKey, shown);
+                break;
+            case "Home":
+                MoveTo(0, key.ShiftKey, shown);
+                break;
+            case "End":
+                MoveTo(shown.Count - 1, key.ShiftKey, shown);
+                break;
+            case " " when active >= 0:
+                Toggle(shown[active]);
+                anchor = active;
+                break;
+            case "Enter" when active >= 0 && (key.CtrlKey || key.MetaKey):
+                Open(shown[active]);
+                break;
+            case "Enter" when active >= 0 && CanAdd:
+                await AddAsync(Addable(ActedOn(active, shown)));
+                break;
+            case "Escape":
+                ClearPlace();
+                await searchBox.FocusAsync();
+                break;
+        }
+    }
+
+    private void MoveTo(int index, bool extend, IReadOnlyList<SecurityChoice> shown)
+    {
+        active = index;
+        showActive = true;
+        if (extend && anchor >= 0)
+        {
+            SelectRange(anchor, index, shown);
+        }
+        else
+        {
+            anchor = index;
+            selected.Clear();
+            selected.Add(KeyOf(shown[index]));
+        }
+    }
+
+    private void Toggle(SecurityChoice choice)
+    {
+        if (!selected.Remove(KeyOf(choice)))
+        {
+            selected.Add(KeyOf(choice));
+        }
+    }
+
+    private void SelectRange(int from, int to, IReadOnlyList<SecurityChoice> shown)
+    {
+        selected.Clear();
+        for (var index = Math.Min(from, to); index <= Math.Max(from, to); index++)
+        {
+            selected.Add(KeyOf(shown[index]));
+        }
+    }
+
+    /// <summary>A click selects it; Ctrl adds it to the selection or takes it out; Shift selects from the last one clicked.</summary>
+    private void Click(int at, MouseEventArgs args)
+    {
+        var shown = Shown;
+        if (at >= shown.Count)
+        {
+            return;
+        }
+
+        if (args.CtrlKey || args.MetaKey)
+        {
+            Toggle(shown[at]);
+            anchor = at;
+        }
+        else if (args.ShiftKey && anchor >= 0)
+        {
+            SelectRange(anchor, at, shown);
+        }
+        else
+        {
+            selected.Clear();
+            selected.Add(KeyOf(shown[at]));
+            anchor = at;
+        }
+
+        active = at;
+    }
+
+    /// <summary>What an action on a row acts on: the selection when the row is in it, else the row alone.</summary>
+    private IReadOnlyList<SecurityChoice> ActedOn(int at, IReadOnlyList<SecurityChoice> shown)
+    {
+        var row = shown[at];
+        return selected.Contains(KeyOf(row)) && selected.Count > 1 ? [.. shown.Where(choice => selected.Contains(KeyOf(choice)))] : [row];
+    }
+
+    /// <summary>A right-click (or a long-press) on a row: it is chosen (kept in the selection when it is in it) and its menu opens there.</summary>
+    private async Task OnRowContextMenuAsync(int at, MouseEventArgs args)
+    {
+        var shown = Shown;
+        if (at >= shown.Count)
+        {
+            return;
+        }
+
+        if (!selected.Contains(KeyOf(shown[at])))
+        {
+            selected.Clear();
+            selected.Add(KeyOf(shown[at]));
+            anchor = at;
+        }
+
+        active = at;
+        if (args.ClientX == 0 && args.ClientY == 0)
+        {
+            await OpenMenuAtRowAsync(at);
+            return;
+        }
+
+        OpenMenu(ActedOn(at, shown), args.ClientX, args.ClientY);
+    }
+
+    /// <summary>The menu from the keyboard (Shift+F10, the Menu key: the browser's contextmenu on the list): at the active row.</summary>
+    private async Task OnListContextMenuAsync(MouseEventArgs args)
+    {
+        if (active >= 0 && active < Shown.Count)
+        {
+            await OpenMenuAtRowAsync(active);
+        }
+    }
+
+    /// <summary>The menu under a row's ⋯ (where the browser says the row is).</summary>
+    private async Task OpenMenuAtRowAsync(int at)
+    {
+        var shown = Shown;
+        if (at >= shown.Count)
+        {
+            return;
+        }
+
+        if (!selected.Contains(KeyOf(shown[at])))
+        {
+            selected.Clear();
+            selected.Add(KeyOf(shown[at]));
+            anchor = at;
+        }
+
+        active = at;
+        try
+        {
+            var point = await Script.InvokeAsync<double[]>("taSecurities.menuPoint", $"security-{at}");
+            OpenMenu(ActedOn(at, shown), point[0], point[1]);
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is gone with its circuit.
+        }
+    }
+
+    private void OpenMenu(IReadOnlyList<SecurityChoice> choices, double x, double y)
+    {
+        menu = new Menu(choices, x, y);
+        focusMenu = true;
+    }
+
+    private void CloseMenu() => menu = null;
+
+    private async Task OnMenuKeyAsync(KeyboardEventArgs key)
+    {
+        if (key.Key is "Escape" or "Tab")
+        {
+            menu = null;
+            await resultList.FocusAsync();
+        }
+    }
+
+    private void Open(SecurityChoice choice)
+    {
+        menu = null;
+        Navigation.NavigateTo(HrefOf(choice));
+    }
+
+    private async Task AddAsync(IReadOnlyList<SecurityChoice> choices)
+    {
+        menu = null;
+        if (CanAdd && choices.Count > 0)
+        {
+            selected.Clear();
+            await OnAdd.InvokeAsync(choices);
+        }
+    }
+
+    private async Task RestrictAsync(IReadOnlyList<SecurityChoice> choices)
+    {
+        menu = null;
+        await OnRestrict.InvokeAsync(choices);
+    }
+
+    private async Task AllowAsync(IReadOnlyList<SecurityChoice> choices)
+    {
+        menu = null;
+        await OnAllow.InvokeAsync(choices);
+    }
+
+    /// <summary>A drag from a row: the selection's addable securities when the row is in it, else the row.</summary>
+    private async Task StartDragAsync(int at)
+    {
+        var shown = Shown;
+        if (CanAdd && at < shown.Count)
+        {
+            var dragged = Addable(ActedOn(at, shown));
+            if (dragged.Count > 0)
+            {
+                await OnDrag.InvokeAsync(dragged);
+            }
+        }
+    }
+
+    private Task EndDragAsync() => OnDrag.InvokeAsync(null);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (showActive)
+            {
+                showActive = false;
+                await Script.InvokeVoidAsync("taSecurities.showActive");
+            }
+
+            if (focusMenu && menu is not null)
+            {
+                focusMenu = false;
+                await Script.InvokeVoidAsync("taSecurities.focusMenu");
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is gone with its circuit.
+        }
+    }
+
+    public void Dispose()
+    {
+        asking?.Cancel();
+        asking?.Dispose();
+    }
+}
