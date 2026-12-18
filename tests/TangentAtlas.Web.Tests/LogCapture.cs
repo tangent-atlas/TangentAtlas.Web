@@ -34,14 +34,14 @@ public sealed class LogCapture : ILoggerProvider
     public IReadOnlyList<Entry> Since(int count) => this.entries.Skip(count).ToArray();
 
     /// <summary>
-    /// Makes this capture the site's only logging provider, taking entries from Information up whatever the settings say.
+    /// Makes this capture the site's only logging provider, taking every warning and error whatever the settings say.
     /// </summary>
     /// <param name="logging">The site's logging.</param>
     public void ReplaceProviders(ILoggingBuilder logging)
     {
         logging.ClearProviders();
         logging.AddProvider(this);
-        logging.AddFilter<LogCapture>(null, LogLevel.Information);
+        logging.AddFilter<LogCapture>(null, LogLevel.Warning);
     }
 
     /// <inheritdoc/>
