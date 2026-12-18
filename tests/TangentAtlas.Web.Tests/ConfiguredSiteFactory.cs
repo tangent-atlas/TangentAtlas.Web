@@ -20,12 +20,15 @@ public class ConfiguredSiteFactory : WebApplicationFactory<Program>
     public const string AuthorizationEndpoint = "https://11111111-2222-3333-4444-555555555555.ciamlogin.com/11111111-2222-3333-4444-555555555555/oauth2/v2.0/authorize";
     public const string ClientId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 
+    /// <summary>Gets what the site logged: kept here, off the console, for the tests that expect a warning.</summary>
+    public LogCapture Logs { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Production");
         builder.UseSetting("IdentityProvider:Authority", Authority);
         builder.UseSetting("IdentityProvider:ClientId", ClientId);
-        TestLogging.WithoutEventLog(builder);
+        builder.ConfigureLogging(this.Logs.ReplaceProviders);
         builder.ConfigureServices(services =>
             services.PostConfigure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, options =>
             {

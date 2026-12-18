@@ -9,6 +9,7 @@ using System.Security.Claims;
 using AtlasLedger.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using TangentAtlas.Web.Ledger;
 
 /// <summary>The signed-in pages follow the ledger: a Replica per person, kept current by the generated sync client.</summary>
@@ -50,7 +51,9 @@ public class LiveLedgerTests(SignedInLedgerSiteFactory factory) : IClassFixture<
     public async Task AFailureStartingTheLedgerShowsTheNoticeAndTheNextLoadRecovers()
     {
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        factory.Ledger.TenantsFailWith = new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 75 seconds elapsing.");
+        var failure = new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 75 seconds elapsing.");
+        factory.Ledger.TenantsFailWith = failure;
+        var logged = factory.Logs.Entries.Count;
         try
         {
             var response = await client.GetAsync("/dashboard", TestContext.Current.CancellationToken);
@@ -59,6 +62,11 @@ public class LiveLedgerTests(SignedInLedgerSiteFactory factory) : IClassFixture<
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.DoesNotContain("An error occurred while processing your request", html);
             Assert.Contains("Your accounts couldn&#x27;t be loaded just now. Reload the page to try again.", html);
+
+            // The failure is logged as an error, with what the ledger's client threw.
+            var error = Assert.Single(factory.Logs.Since(logged), entry => entry.Level == LogLevel.Error);
+            Assert.StartsWith("Couldn't start a person's live ledger", error.Message, StringComparison.Ordinal);
+            Assert.IsType<TaskCanceledException>(error.Exception, exactMatch: false);
         }
         finally
         {

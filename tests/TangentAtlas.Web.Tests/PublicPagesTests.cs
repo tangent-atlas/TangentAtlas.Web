@@ -5,6 +5,7 @@
 namespace TangentAtlas.Web.Tests;
 
 using System.Net;
+using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<UnconfiguredSiteFactory>
@@ -20,6 +21,12 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
         var version = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.False(string.IsNullOrWhiteSpace(version));
         Assert.DoesNotContain("<", version);
+    }
+
+    [Fact]
+    public void TheSiteWarnsThatNobodyCanSignInWithoutAnIdentityProvider()
+    {
+        Assert.Contains(factory.Logs.Problems, entry => entry.Level == LogLevel.Warning && entry.Message.StartsWith("IdentityProvider:Authority and IdentityProvider:ClientId are not set", StringComparison.Ordinal));
     }
 
     [Fact]

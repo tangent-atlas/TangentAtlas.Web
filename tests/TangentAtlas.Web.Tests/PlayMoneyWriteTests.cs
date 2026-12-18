@@ -8,6 +8,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using AtlasLedger.Model;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using TangentAtlas.Web.Ledger;
 
 /// <summary>Accounts and holdings written as the person, through their live ledger, and the pages that offer them.</summary>
@@ -58,6 +59,7 @@ public class PlayMoneyWriteTests(SignedInLedgerSiteFactory factory) : IClassFixt
         using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
         var context = lease!.NewPortfolioContextOf(Joe10)!;
         factory.Ledger.IsBrokerDown = true;
+        var logged = factory.Logs.Entries.Count;
         OpeningBalanceException refused;
         try
         {
@@ -69,6 +71,7 @@ public class PlayMoneyWriteTests(SignedInLedgerSiteFactory factory) : IClassFixt
         }
 
         Assert.Contains("the broker isn't answering", refused.Message, StringComparison.Ordinal);
+        Assert.Contains(factory.Logs.Since(logged), entry => entry.Level == LogLevel.Warning && entry.Message.StartsWith("The ledger answered 503 to POST ", StringComparison.Ordinal) && entry.Message.Contains("/opening-balance", StringComparison.Ordinal));
         var accountId = await lease.OpenBalanceAsync(context.TenantId, refused.Write, cancellationToken);
         var account = Assert.Single(LedgerProjection.FindPortfolio(lease.View, Joe10)!.Accounts, account => account.Name == "Rainy day");
         Assert.Equal((accountId, 500m), (account.AccountId, account.In("PMD").NetContributions));
