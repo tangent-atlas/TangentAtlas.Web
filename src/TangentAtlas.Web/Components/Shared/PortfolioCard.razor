@@ -64,7 +64,23 @@
             }
         </div>
     }
-    @if (History is null)
+    @if (Compact)
+    {
+        @* The compact layout (founder, December 18): one table, the names on the left, the figures under shared headings,
+           and each row's thin temperature bar under its figures, lined up with the headings.  The dashboard's card shows
+           Actual alone; the portfolio's Summary, Actual and Five Year History (green while a turn isn't committed). *@
+        var rows = new List<PerformanceRow>
+        {
+            new("Actual", PortfolioCards.Figures(Portfolio), ShowTemperature ? PortfolioCards.StockPercent(Portfolio) : null),
+        };
+        if (History is not null)
+        {
+            rows.Add(new("Five Year History", History, ShowTemperature ? PortfolioCards.InvestedPercent(HistoryStocks) : null, HistoryPeriod, HistoryChanged, Live: true));
+        }
+
+        <PerformanceTable Rows="rows" />
+    }
+    else
     {
         <div class="ta-plan-stats">
             @foreach (var figure in PortfolioCards.Figures(Portfolio))
@@ -72,29 +88,6 @@
                 <div class="ta-plan-stat"><span>@figure.Label</span><span class="ta-plan-value">@figure.Value</span></div>
             }
         </div>
-    }
-    else
-    {
-        @if (Compact)
-        {
-            @* The dashboard's card (founder, December 18): the two as one table, the names on the left, the figures under
-               shared headings, and each row's thin temperature bar under its figures, lined up with the headings. *@
-            var rows = new PerformanceRow[]
-            {
-                new("Actual", PortfolioCards.Figures(Portfolio), ShowTemperature ? PortfolioCards.StockPercent(Portfolio) : null),
-                new("Five Year History", History ?? FiveYearHistory.Empty, ShowTemperature ? PortfolioCards.InvestedPercent(HistoryStocks) : null, HistoryPeriod, HistoryChanged, Live: true),
-            };
-            <PerformanceTable Rows="rows" />
-        }
-        else
-        {
-            @* On its own page (founder, December 1; as it was, December 18): two sections, each its own headings and figures
-               at the same size: Actual, the portfolio's own record, and Five Year History, what the dials' settings would
-               have done (green while a turn isn't committed).  No copy after the headings: the dials say what the history
-               is of. *@
-            <PerformanceSection Title="Actual" Figures="PortfolioCards.Figures(Portfolio)" Stocks="@(ShowTemperature ? PortfolioCards.StockPercent(Portfolio) : null)" />
-            <PerformanceSection Title="Five Year History" Figures="@(History ?? FiveYearHistory.Empty)" Stocks="@(ShowTemperature ? PortfolioCards.InvestedPercent(HistoryStocks) : null)" Hover="@HistoryPeriod" Changed="HistoryChanged" Live="true" />
-        }
     }
 </div>
 
@@ -114,8 +107,8 @@
     [Parameter] public bool ShowStatus { get; set; } = true;
 
     /// <summary>
-    /// Whether it is the dashboard's compact card (founder, December 18): the description close under the name, and Actual and
-    /// Five Year History as one table; the portfolio's Summary keeps its two sections.
+    /// Whether it uses the compact layout (founder, December 18): the description close under the name, and its figures as
+    /// one table (the dashboard's card and the portfolio's Summary).
     /// </summary>
     [Parameter] public bool Compact { get; set; }
 
@@ -131,7 +124,7 @@
     /// <summary>Decimal places for its value: whole dollars on the dashboard, to the penny on its own page.</summary>
     [Parameter] public int Places { get; set; }
 
-    /// <summary>The Five Year History's figures (the dashboard's card and the portfolio's Summary); null shows the Actual figures alone, in one row.</summary>
+    /// <summary>The Five Year History's figures, on the portfolio's Summary; null on the dashboard (founder, December 18: Actual alone).</summary>
     [Parameter] public IReadOnlyList<CardFigure>? History { get; set; }
 
     /// <summary>
