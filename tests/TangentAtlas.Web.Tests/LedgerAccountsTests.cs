@@ -6,6 +6,7 @@ namespace TangentAtlas.Web.Tests;
 
 using System.Net;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Logging;
 using TangentAtlas.Web.Ledger;
 
 public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixture<SignedInLedgerSiteFactory>
@@ -185,9 +186,15 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
     {
         factory.Ledger.IsMember = true;
         factory.Ledger.AlsoInAnotherTenant = true;
+        var logged = factory.Logs.Entries.Count;
         try
         {
             var html = WebUtility.HtmlDecode(await this.client.GetStringAsync("/dashboard", TestContext.Current.CancellationToken));
+
+            // The person has no user row in the second tenant, so the ledger answers 404 to their favorites there: the site
+            // shows the tenant without favorites, and says why in the log.
+            var noFavorites = Assert.Single(factory.Logs.Since(logged), entry => entry.Level == LogLevel.Warning && entry.Message.Contains("no favorites shown there", StringComparison.Ordinal));
+            Assert.StartsWith("The ledger answered 404 to v1/tenants/", noFavorites.Message, StringComparison.Ordinal);
 
             // The other tenant's account is in no portfolio: a member at the top level.
             Assert.Matches(@"<span class=""ta-member-kind""><svg class=""ta-icon ta-node-icon""[^>]*aria-label=""Account""[\s\S]*?</svg></span>\s*<span class=""ta-member-name"">Smith Trust</span>", html);
