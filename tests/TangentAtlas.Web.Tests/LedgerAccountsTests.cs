@@ -5,8 +5,8 @@
 namespace TangentAtlas.Web.Tests;
 
 using System.Net;
-using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Logging;
 using TangentAtlas.Web.Ledger;
 
 public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixture<SignedInLedgerSiteFactory>
