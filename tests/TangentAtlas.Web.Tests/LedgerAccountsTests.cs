@@ -42,7 +42,7 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         Assert.DoesNotContain("aria-label=\"Joe 10: Stocks 88%, Cash 12%\"", html);
         Assert.Contains("<span class=\"ta-stat-title\">Actual</span>", html);
         Assert.Matches(@"<tr class=""ta-perf-bar""><td></td>\s*<td colspan=""5""><div class=""ta-temperature"" role=""img"" aria-label=""Stocks \d+%, reserve \d+%""", html);
-        Assert.Matches(@">Five Year History</span>", html);
+        Assert.DoesNotContain("Five Year History", html);   // the dashboard shows Actual alone (founder, December 18)
         Assert.DoesNotContain("Since October 15, 2026", html);   // no "since" line (founder, November 27)
         Assert.Contains("class=\"ta-holdings-name ta-card-link\" href=\"portfolios/4a6f6531-3020-7061-7065-7200000000a2\"", html);   // the whole card opens it
         Assert.Matches(@"title=""Return""><span class=""ta-plan-value"">4\.9%", html);   // under a year: not annualized

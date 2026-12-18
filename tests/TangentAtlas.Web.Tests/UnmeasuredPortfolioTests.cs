@@ -28,6 +28,6 @@ public class UnmeasuredPortfolioTests(SignedInLedgerSiteFactory factory) : IClas
 
         Assert.DoesNotContain("Not measured yet", html);                    // the figures' dashes say so
         Assert.DoesNotContain("<p class=\"ta-caption\">Since", html);
-        Assert.Matches(@"\$1\.00M grew to</span><span class=""ta-plan-value"">\$1\.05M", html);   // compact (founder, December 11)
+        Assert.Matches(@"title=""\$1\.00M grew to""><span class=""ta-plan-value"">\$1\.05M", html);   // compact (founder, December 11)
     }
 }
