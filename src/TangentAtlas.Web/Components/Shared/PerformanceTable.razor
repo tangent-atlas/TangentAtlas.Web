@@ -1,0 +1,55 @@
+@* A portfolio's performance, Actual and Five Year History, as one table (founder, December 17: a summary of a summary, so
+   tighter): each row's name on the left with its thin temperature bar under it (stocks hot, the reserve cold), then its
+   five figures under one row of headings that both rows share.  The same on the dashboard's Portfolio card and the
+   portfolio page's Summary.  A figure's own words (Actual's "Return" before a year, "Annual return" after) are on hover
+   over it; the history's days are on hover over its name. *@
+<table class="ta-perf">
+    <colgroup>
+        <col class="ta-perf-name-col" />
+        @for (var column = 0; column < Columns; column++)
+        {
+            <col class="@(column == Columns - 1 ? "ta-perf-last-col" : null)" />
+        }
+    </colgroup>
+    <thead>
+        <tr>
+            <td></td>
+            @for (var column = 0; column < Columns; column++)
+            {
+                <th scope="col">@Heading(column)</th>
+            }
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var row in Rows)
+        {
+            <tr class="@(row.Changed ? "ta-stat-changed" : null)" aria-live="@(row.Live ? "polite" : null)">
+                <th scope="row">
+                    <span class="ta-stat-title" title="@row.Hover">@row.Title</span>
+                    @if (row.Stocks is { } stocks)
+                    {
+                        <TemperatureBar Stocks="stocks" />
+                    }
+                </th>
+                @foreach (var figure in row.Figures)
+                {
+                    <td title="@figure.Label"><span class="ta-plan-value">@figure.Value</span></td>
+                }
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    /// <summary>The rows, Actual first.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<PerformanceRow> Rows { get; set; } = [];
+
+    private int Columns => Rows.Count == 0 ? 0 : Rows.Max(row => row.Figures.Count);
+
+    /// <summary>A column's heading: the words its rows share, or "Return" where one is annualized and another isn't.</summary>
+    private string Heading(int column)
+    {
+        var labels = Rows.Where(row => column < row.Figures.Count).Select(row => row.Figures[column].Label).Distinct(StringComparer.Ordinal).ToArray();
+        return labels.Length == 1 ? labels[0] : labels.All(label => label.EndsWith("eturn", StringComparison.Ordinal)) ? "Return" : labels[0];
+    }
+}

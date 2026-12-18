@@ -78,9 +78,14 @@
         @* Two sections (founder, December 1), each its own headings and figures at the same size: Actual, the portfolio's
            own record, and Five Year History, what the dials' settings would have done (green while a turn isn't committed).
            No copy after the headings: the dials say what the history is of.  The same on the dashboard's card and the
-           portfolio's Summary (founder, December 17), by the one component, PerformanceSection. *@
-        <PerformanceSection Title="Actual" Figures="PortfolioCards.Figures(Portfolio)" Stocks="@(ShowTemperature ? PortfolioCards.StockPercent(Portfolio) : null)" />
-        <PerformanceSection Title="Five Year History" Figures="@(History ?? FiveYearHistory.Empty)" Stocks="@(ShowTemperature ? PortfolioCards.InvestedPercent(HistoryStocks) : null)" Hover="@HistoryPeriod" Changed="HistoryChanged" Live="true" />
+           portfolio's Summary (founder, December 17), by the one component, PerformanceTable: one table, the names on the
+           left with their bars, the figures under shared headings. *@
+        var rows = new PerformanceRow[]
+        {
+            new("Actual", PortfolioCards.Figures(Portfolio), ShowTemperature ? PortfolioCards.StockPercent(Portfolio) : null),
+            new("Five Year History", History ?? FiveYearHistory.Empty, ShowTemperature ? PortfolioCards.InvestedPercent(HistoryStocks) : null, HistoryPeriod, HistoryChanged, Live: true),
+        };
+        <PerformanceTable Rows="rows" />
     }
 </div>
 

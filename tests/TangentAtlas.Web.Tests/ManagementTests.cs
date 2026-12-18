@@ -390,8 +390,8 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
         // index's; target weights seek the weights given in the model), but what its weights mean.
         Assert.DoesNotContain("role=\"slider\"", html, StringComparison.Ordinal);
         Assert.Contains("Type the weights in the details.", html, StringComparison.Ordinal);
-        var actual = html.IndexOf("<h3 class=\"ta-stat-title\">Actual</h3>", StringComparison.Ordinal);
-        var history = System.Text.RegularExpressions.Regex.Match(html, @"<h3 class=""ta-stat-title""( title=""[^""]*"")?>Five Year History</h3>");
+        var actual = html.IndexOf("<span class=\"ta-stat-title\">Actual</span>", StringComparison.Ordinal);
+        var history = System.Text.RegularExpressions.Regex.Match(html, @"<span class=""ta-stat-title""( title=""[^""]*"")?>Five Year History</span>");
         Assert.True(actual > 0 && history.Success && history.Index > actual);
 
         // Its days on hover over the heading, when there are figures (founder, December 8).
@@ -402,8 +402,8 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
 
         // The dashboard's card: the same two sections (founder, December 17).
         var dashboard = await client.GetStringAsync("/dashboard", cancellationToken);
-        Assert.Contains("<h3 class=\"ta-stat-title\">Actual</h3>", dashboard, StringComparison.Ordinal);
-        Assert.Matches(@"<h3 class=""ta-stat-title""( title=""[^""]*"")?>Five Year History</h3>", dashboard);
+        Assert.Contains("<span class=\"ta-stat-title\">Actual</span>", dashboard, StringComparison.Ordinal);
+        Assert.Matches(@"<span class=""ta-stat-title""( title=""[^""]*"")?>Five Year History</span>", dashboard);
     }
 
     private static ManagementContext Context(ModelDto? governing = null, bool owns = true, IndexModelDto? index = null, string? parent = null) =>

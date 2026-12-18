@@ -3777,6 +3777,55 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
     .ta-stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+/* The performance table (PerformanceTable.razor; founder, December 17): a summary of a summary, so tighter than two
+   sections.  The rows' names on the left, each with its thin temperature bar under it; the figures in the columns the
+   two rows share, under one row of headings (the figures' labels, small and grey, as before). */
+.ta-perf {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+
+    .ta-perf .ta-perf-name-col { width: 21%; }
+    .ta-perf .ta-perf-last-col { width: 20%; }
+
+    .ta-perf th,
+    .ta-perf td {
+        padding: 0 12px 0 0;
+        text-align: left;
+        vertical-align: middle;
+        font-weight: normal;
+    }
+
+    .ta-perf thead th {
+        padding-bottom: 2px;
+        font-size: 13px;
+        color: var(--ta-text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .ta-perf tbody th,
+    .ta-perf tbody td { padding-top: 6px; padding-bottom: 6px; }
+
+    .ta-perf tbody tr + tr th,
+    .ta-perf tbody tr + tr td { border-top: 1px solid var(--ta-border); }
+
+    .ta-perf tbody th { padding-right: 24px; }
+
+    .ta-perf .ta-stat-title { display: block; margin: 0; font-size: 14px; line-height: 1.3; }
+    .ta-perf .ta-temperature { height: 6px; margin: 5px 0 0; }
+    .ta-portfolio-card .ta-perf .ta-plan-value { font-size: 22px; line-height: 1.2; white-space: nowrap; }
+    .ta-perf td:nth-child(4) .ta-plan-value { font-weight: 600; }   /* the Sharpe ratio, the score */
+
+@media (max-width: 640px) {
+    .ta-perf .ta-perf-name-col { width: 30%; }
+    .ta-perf thead th { font-size: 11px; }
+    .ta-portfolio-card .ta-perf .ta-plan-value { font-size: 16px; }
+    .ta-perf th, .ta-perf td { padding-right: 6px; }
+}
+
 /* The New account page's steps (December 2): the kinds as a list, then the brokers as tiles with their logos. */
 .ta-choice-list {
     list-style: none;

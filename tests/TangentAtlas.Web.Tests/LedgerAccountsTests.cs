@@ -39,14 +39,14 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         // in place of the tall bar of asset classes.
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "ta-portfolio-card\""));
         Assert.DoesNotContain("aria-label=\"Joe 10: Stocks 88%, Cash 12%\"", html);
-        Assert.Matches(@"<h3 class=""ta-stat-title"">Actual</h3>\s*<div class=""ta-temperature"" role=""img"" aria-label=""Stocks \d+%, reserve \d+%""", html);
-        Assert.Matches(@">Five Year History</h3>", html);
+        Assert.Matches(@"<span class=""ta-stat-title"">Actual</span>\s*<div class=""ta-temperature"" role=""img"" aria-label=""Stocks \d+%, reserve \d+%""", html);
+        Assert.Matches(@">Five Year History</span>", html);
         Assert.DoesNotContain("Since October 15, 2026", html);   // no "since" line (founder, November 27)
         Assert.Contains("class=\"ta-holdings-name ta-card-link\" href=\"portfolios/4a6f6531-3020-7061-7065-7200000000a2\"", html);   // the whole card opens it
-        Assert.Matches(@"Return</span><span class=""ta-plan-value"">4\.9%", html);   // under a year: not annualized
-        Assert.Matches(@"Sharpe ratio</span><span class=""ta-plan-value"">2\.19", html);
-        Assert.Matches(@"Worst drop</span><span class=""ta-plan-value"">−4\.1%", html);
-        Assert.Matches(@"\$1\.00M grew to</span><span class=""ta-plan-value"">\$1\.05M", html);
+        Assert.Matches(@"title=""Return""><span class=""ta-plan-value"">4\.9%", html);   // under a year: not annualized
+        Assert.Matches(@"title=""Sharpe ratio""><span class=""ta-plan-value"">2\.19", html);
+        Assert.Matches(@"title=""Worst drop""><span class=""ta-plan-value"">−4\.1%", html);
+        Assert.Matches(@"title=""\$1\.00M grew to""><span class=""ta-plan-value"">\$1\.05M", html);
 
         // Gone for now: the status bar, the greeting, the accounts grouped by type, the tree.
         Assert.DoesNotContain("ta-status-bar", html);
