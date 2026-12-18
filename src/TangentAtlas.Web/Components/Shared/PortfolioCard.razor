@@ -75,35 +75,12 @@
     }
     else
     {
-        @* On its own page (founder, December 1): two sections, each its own headings and figures at the same size: Actual,
-           the portfolio's own record, and Five Year History, what the dials' settings would have done (green while a turn
-           isn't committed).  No copy after the headings: the dials say what the history is of. *@
-        <section class="ta-stat-section" aria-label="Actual">
-            <h3 class="ta-stat-title">Actual</h3>
-            @if (ShowTemperature && PortfolioCards.StockPercent(Portfolio) is { } actual)
-            {
-                <TemperatureBar Stocks="actual" />
-            }
-            <div class="ta-stat-row">
-                @foreach (var figure in PortfolioCards.Figures(Portfolio))
-                {
-                    <div class="ta-plan-stat"><span>@figure.Label</span><span class="ta-plan-value">@figure.Value</span></div>
-                }
-            </div>
-        </section>
-        <section class="ta-stat-section@(HistoryChanged ? " ta-stat-changed" : "")" aria-label="Five Year History">
-            <h3 class="ta-stat-title" title="@HistoryPeriod">Five Year History</h3>
-            @if (ShowTemperature && PortfolioCards.InvestedPercent(HistoryStocks) is { } invested)
-            {
-                <TemperatureBar Stocks="invested" />
-            }
-            <div class="ta-stat-row" aria-live="polite">
-                @foreach (var figure in History)
-                {
-                    <div class="ta-plan-stat"><span>@figure.Label</span><span class="ta-plan-value">@figure.Value</span></div>
-                }
-            </div>
-        </section>
+        @* Two sections (founder, December 1), each its own headings and figures at the same size: Actual, the portfolio's
+           own record, and Five Year History, what the dials' settings would have done (green while a turn isn't committed).
+           No copy after the headings: the dials say what the history is of.  The same on the dashboard's card and the
+           portfolio's Summary (founder, December 17), by the one component, PerformanceSection. *@
+        <PerformanceSection Title="Actual" Figures="PortfolioCards.Figures(Portfolio)" Stocks="@(ShowTemperature ? PortfolioCards.StockPercent(Portfolio) : null)" />
+        <PerformanceSection Title="Five Year History" Figures="@(History ?? FiveYearHistory.Empty)" Stocks="@(ShowTemperature ? PortfolioCards.InvestedPercent(HistoryStocks) : null)" Hover="@HistoryPeriod" Changed="HistoryChanged" Live="true" />
     }
 </div>
 
@@ -134,7 +111,7 @@
     /// <summary>Decimal places for its value: whole dollars on the dashboard, to the penny on its own page.</summary>
     [Parameter] public int Places { get; set; }
 
-    /// <summary>The Five Year History's figures, on the portfolio's own page; null on the dashboard (one row, as before).</summary>
+    /// <summary>The Five Year History's figures (the dashboard's card and the portfolio's Summary); null shows the Actual figures alone, in one row.</summary>
     [Parameter] public IReadOnlyList<CardFigure>? History { get; set; }
 
     /// <summary>

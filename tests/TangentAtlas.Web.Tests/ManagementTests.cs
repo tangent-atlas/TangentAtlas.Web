@@ -400,7 +400,10 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
             Assert.Matches(@" title=""[A-Z][a-z]+ \d{1,2}, \d{4} – [A-Z][a-z]+ \d{1,2}, \d{4}""", System.Net.WebUtility.HtmlDecode(history.Groups[1].Value));
         }
 
-        Assert.DoesNotContain("<h3 class=\"ta-stat-title\"", await client.GetStringAsync("/dashboard", cancellationToken), StringComparison.Ordinal);   // the dashboard's card: one row, as before
+        // The dashboard's card: the same two sections (founder, December 17).
+        var dashboard = await client.GetStringAsync("/dashboard", cancellationToken);
+        Assert.Contains("<h3 class=\"ta-stat-title\">Actual</h3>", dashboard, StringComparison.Ordinal);
+        Assert.Matches(@"<h3 class=""ta-stat-title""( title=""[^""]*"")?>Five Year History</h3>", dashboard);
     }
 
     private static ManagementContext Context(ModelDto? governing = null, bool owns = true, IndexModelDto? index = null, string? parent = null) =>
