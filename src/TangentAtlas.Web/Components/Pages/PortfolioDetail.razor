@@ -782,17 +782,17 @@
             return $"Five Year History: its market history couldn't be loaded ({failed.TrimEnd('.')}).";
         }
 
-        if (Chosen != ManagedAs.PersonalIndex || indexData is null || ReserveTicker(portfolio) is not { } reserve)
+        if (Chosen != ManagedAs.PersonalIndex || indexData is null)
         {
             return null;
         }
 
-        if (indexData.Missing.TryGetValue(reserve, out var missing))
+        if (ReserveTicker(portfolio) is { } reserve && indexData.Missing.TryGetValue(reserve, out var missing))
         {
             return $"Five Year History: {reserve}'s history couldn't be had ({missing.TrimEnd('.')}).";
         }
 
-        History(portfolio);   // worked out once per setting (memoized)
+        History(portfolio);   // worked out once per setting (memoized); its problem said with or without a reserve asset
         return indexProblem is { } problem ? $"Five Year History: {problem}" : null;
     }
 

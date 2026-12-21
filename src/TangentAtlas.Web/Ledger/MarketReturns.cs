@@ -37,9 +37,9 @@ public sealed class MarketReturns(TimeProvider clock)
 
     private readonly ConcurrentDictionary<string, (DateTimeOffset At, TickerReturns Returns)> tickers = new(StringComparer.OrdinalIgnoreCase);
 
-    private (DateTimeOffset At, DateOnly From, DateOnly Through, double[][] Rates)? period;
-
     private readonly Lock gate = new();
+
+    private (DateTimeOffset At, DateOnly From, DateOnly Through, double[][] Rates)? period;
 
     private int fetches;
 
