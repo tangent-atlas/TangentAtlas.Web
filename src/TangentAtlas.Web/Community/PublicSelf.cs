@@ -6,9 +6,10 @@ namespace TangentAtlas.Web.Community;
 
 using System.Security.Claims;
 using TangentAtlas.Web.Ledger;
+using TangentAtlas.Web.People;
 
 /// <summary>
-/// How the signed-in person appears to others, shared by the parts of one connection that show it: the picture in the top
+/// The signed-in person, shared by the parts of one connection that show them: their picture and what we call them in the top
 /// bar, their settings, and the portfolio they have published.  Read once, then kept as the pages change it.
 /// </summary>
 /// <param name="services">Where the ledger's client is found, when the site has a ledger.</param>
@@ -24,6 +25,9 @@ public sealed class PublicSelf(IServiceProvider services)
 
     /// <summary>Gets the portfolio they have published; null if none, or it hasn't been read.</summary>
     public EntryAnswer? Entry { get; private set; }
+
+    /// <summary>Gets what the site calls them; null to use the name they signed in with.  Others never see it.</summary>
+    public string? DisplayName { get; private set; }
 
     /// <summary>Gets a value indicating whether they have been read, so nothing there means there is nothing.</summary>
     public bool IsLoaded => this.loading is { IsCompletedSuccessfully: true };
@@ -44,6 +48,13 @@ public sealed class PublicSelf(IServiceProvider services)
     public void Set(ProfileAnswer? profile)
     {
         this.Profile = profile;
+        this.Changed?.Invoke();
+    }
+
+    /// <summary>Takes the display name the person has just changed.</summary>
+    public void SetDisplayName(string? displayName)
+    {
+        this.DisplayName = displayName;
         this.Changed?.Invoke();
     }
 
@@ -75,6 +86,15 @@ public sealed class PublicSelf(IServiceProvider services)
         var entry = client.GetEntryAsync(user, CancellationToken.None);
         await Task.WhenAll(profile, entry);
         (this.Profile, this.Entry) = (await profile, await entry);
+        try
+        {
+            this.DisplayName = (await services.GetRequiredService<PersonDetailsClient>().GetAsync(user, CancellationToken.None))?.DisplayName;
+        }
+        catch (LedgerUnavailableException)
+        {
+            // The name they signed in with will do; their settings say what is wrong.
+        }
+
         this.Changed?.Invoke();
     }
 }

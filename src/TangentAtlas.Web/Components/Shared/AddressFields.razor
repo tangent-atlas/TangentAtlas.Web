@@ -1,0 +1,24 @@
+@* A postal address in a form.  What it is filled into is the caller's own. *@
+<ChoiceField Label="Country" Choices="PersonChoices.Countries" @bind-Value="Address.Country" Autocomplete="@Fill("country")" />
+<TextField Label="Street" @bind-Value="Address.Street" Autocomplete="@Fill("address-line1")" />
+<TextField Label="Apartment or unit" @bind-Value="Address.Unit" Autocomplete="@Fill("address-line2")" />
+<TextField Label="City" @bind-Value="Address.City" Autocomplete="@Fill("address-level2")" />
+@if (Address.Country is "USA")
+{
+    <ChoiceField Label="State" Choices="PersonChoices.States" @bind-Value="Address.State" Autocomplete="@Fill("address-level1")" />
+    <TextField Label="ZIP code" @bind-Value="Address.PostalCode" InputMode="numeric" Autocomplete="@Fill("postal-code")" />
+}
+else
+{
+    <TextField Label="State or province" @bind-Value="Address.State" Autocomplete="@Fill("address-level1")" />
+    <TextField Label="Postal code" @bind-Value="Address.PostalCode" Autocomplete="@Fill("postal-code")" />
+}
+
+@code {
+    [Parameter, EditorRequired] public PersonAddressAnswer Address { get; set; } = default!;
+
+    /// <summary>Whose it is, for the browser to fill in ("shipping" for where post goes); null for someone else's.</summary>
+    [Parameter] public string? Whose { get; set; }
+
+    private string Fill(string part) => Whose is null ? "off" : $"{Whose} {part}";
+}

@@ -1,20 +1,29 @@
 @implements IDisposable
 @using TangentAtlas.Web.Community
 @inject PublicSelf Self
-@* The signed-in person in the top bar: their picture, or the initials of the name they signed in with. *@
-@if (Self.Profile is { AvatarId: { } picture } profile)
+@* The signed-in person in the top bar: their picture, or the initials of their display name; or, for its menu, the name
+   itself.  Until they choose one, it is the name they signed in with. *@
+@if (NameOnly)
 {
-    <Avatar ProfileId="profile.ProfileId" Name="@SignInName" AvatarId="picture" Size="40" />
+    @Name
+}
+else if (Self.Profile is { AvatarId: { } picture } profile)
+{
+    <Avatar ProfileId="profile.ProfileId" Name="@Name" AvatarId="picture" Size="40" />
 }
 else
 {
-    @Initials.Of(SignInName)
+    @Initials.Of(Name)
 }
 
 @code {
     [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
 
     [Parameter] public string? SignInName { get; set; }
+
+    [Parameter] public bool NameOnly { get; set; }
+
+    private string? Name => Self.DisplayName ?? SignInName;
 
     public void Dispose() => Self.Changed -= OnChanged;
 

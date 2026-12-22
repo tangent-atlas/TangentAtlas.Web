@@ -1,0 +1,205 @@
+@inject PublicSelf Self
+@inject PersonDetailsClient Client
+@using TangentAtlas.Web.Community
+@* One section of a person's own details (founder, December 22: every field an identity check might need).  All of it is
+   optional here: a broker's application will say what it needs.  A number, once saved, is shown only by its ending. *@
+<form class="ta-form" autocomplete="on" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+    <fieldset class="ta-form-fields" disabled="@(saving || !RendererInfo.IsInteractive)">
+        @switch (Section)
+        {
+            case "profile":
+                <TextField Label="Display name" @bind-Value="draft.DisplayName" Placeholder="@SignInName" Autocomplete="nickname" />
+                <p class="ta-caption">What we call you here. Others don’t see it.</p>
+                break;
+            case "identity":
+                <TextField Label="First name" @bind-Value="draft.FirstName" Autocomplete="given-name" />
+                <TextField Label="Middle name" @bind-Value="draft.MiddleName" Autocomplete="additional-name" />
+                <TextField Label="Last name" @bind-Value="draft.LastName" Autocomplete="family-name" />
+                <TextField Label="Suffix" @bind-Value="draft.Suffix" Placeholder="Jr., III" Autocomplete="honorific-suffix" />
+                <TextField Label="Other names used" @bind-Value="draft.OtherNames" />
+                <p class="ta-caption">Your legal name, as on your ID.</p>
+                <DateField Label="Date of birth" @bind-Value="draft.DateOfBirth" Autocomplete="bday" />
+                <ChoiceField Label="Marital status" Choices="PersonChoices.MaritalStatuses" @bind-Value="draft.MaritalStatus" />
+                <TextField Label="Dependents" Value="@draft.Dependents?.ToString(System.Globalization.CultureInfo.InvariantCulture)" ValueChanged="text => draft.Dependents = int.TryParse(text, out var count) ? count : null" InputMode="numeric" />
+
+                <h2>Citizenship</h2>
+                <ChoiceField Label="Citizen of" Choices="PersonChoices.Countries" @bind-Value="draft.CountryOfCitizenship" />
+                <ChoiceField Label="Born in" Choices="PersonChoices.Countries" @bind-Value="draft.CountryOfBirth" />
+                <ChoiceField Label="U.S. status" Choices="PersonChoices.UnitedStatesStatuses" @bind-Value="draft.UnitedStatesStatus" />
+                @if (draft.UnitedStatesStatus is "Visa")
+                {
+                    <TextField Label="Visa type" @bind-Value="draft.VisaType" Placeholder="H-1B" />
+                    <DateField Label="Visa expires" @bind-Value="draft.VisaExpiresOn" />
+                }
+
+                <h2>Taxpayer number</h2>
+                <ChoiceField Label="Pays tax in" Choices="PersonChoices.Countries" @bind-Value="draft.CountryOfTaxResidence" />
+                <ChoiceField Label="Type" Choices="PersonChoices.TaxIdTypes" @bind-Value="draft.TaxIdType" />
+                @if (draft.TaxIdType is not null)
+                {
+                    <TextField Label="Number" @bind-Value="draft.TaxId" Placeholder="@Ending(draft.TaxIdType == Details.TaxIdType ? draft.TaxIdEnding : null)" InputMode="@(draft.TaxIdType is "Foreign" ? null : "numeric")" />
+                }
+
+                <h2>Government ID</h2>
+                <ChoiceField Label="ID type" Choices="PersonChoices.DocumentTypes" @bind-Value="draft.DocumentType" />
+                @if (draft.DocumentType is not null)
+                {
+                    <TextField Label="ID number" @bind-Value="draft.DocumentNumber" Placeholder="@Ending(draft.DocumentType == Details.DocumentType ? draft.DocumentNumberEnding : null)" />
+                    <ChoiceField Label="Issued by" Choices="PersonChoices.Countries" @bind-Value="draft.DocumentCountry" />
+                    @if (draft.DocumentType is "DriversLicense" or "StateId")
+                    {
+                        <ChoiceField Label="State" Choices="PersonChoices.States" @bind-Value="draft.DocumentState" />
+                    }
+                    <DateField Label="Issued on" @bind-Value="draft.DocumentIssuedOn" />
+                    <DateField Label="Expires on" @bind-Value="draft.DocumentExpiresOn" />
+                }
+                break;
+            case "contact":
+                <dl class="ta-settings-facts"><div><dt>Email</dt><dd>@Email</dd></div></dl>
+                <TextField Label="Phone" Type="tel" @bind-Value="draft.Phone" Autocomplete="tel" />
+                <h2>Home address</h2>
+                <AddressFields Address="Home" Whose="home" />
+                <label class="ta-check">
+                    <input type="checkbox" checked="@(draft.MailingAddress is not null)" @onchange="change => draft.MailingAddress = change.Value is true ? Blank() : null" />
+                    <span>My mail goes somewhere else</span>
+                </label>
+                @if (draft.MailingAddress is { } mailing)
+                {
+                    <h2>Mailing address</h2>
+                    <AddressFields Address="mailing" Whose="shipping" />
+                }
+                break;
+            case "employment":
+                <ChoiceField Label="Employment" Choices="PersonChoices.EmploymentStatuses" @bind-Value="draft.EmploymentStatus" />
+                @if (draft.EmploymentStatus is "Employed" or "SelfEmployed")
+                {
+                    <TextField Label="Occupation" @bind-Value="draft.Occupation" Autocomplete="organization-title" />
+                    <TextField Label="Industry" @bind-Value="draft.Industry" />
+                    <TextField Label="@(draft.EmploymentStatus is "Employed" ? "Employer" : "Business name")" @bind-Value="draft.Employer" Autocomplete="organization" />
+                    <h2>@(draft.EmploymentStatus is "Employed" ? "Employer’s address" : "Business address")</h2>
+                    <AddressFields Address="Employer" Whose="work" />
+                }
+                break;
+            case "finances":
+                <p class="ta-caption">Brokers ask for these. They don’t change how your portfolios are managed.</p>
+                <ChoiceField Label="Annual income" Choices="PersonChoices.Amounts" @bind-Value="draft.AnnualIncome" />
+                <ChoiceField Label="Liquid net worth" Choices="PersonChoices.Amounts" @bind-Value="draft.LiquidNetWorth" />
+                <ChoiceField Label="Total net worth" Choices="PersonChoices.Amounts" @bind-Value="draft.TotalNetWorth" />
+                <ChoiceField Label="Main source of funds" Choices="PersonChoices.SourcesOfFunds" @bind-Value="draft.SourceOfFunds" />
+                <h2>Investing</h2>
+                <ChoiceField Label="Experience with stocks" Choices="PersonChoices.Experience" @bind-Value="draft.StockExperience" />
+                <ChoiceField Label="Experience with options" Choices="PersonChoices.Experience" @bind-Value="draft.OptionExperience" />
+                <ChoiceField Label="Objective" Choices="PersonChoices.Objectives" @bind-Value="draft.InvestmentObjective" />
+                <ChoiceField Label="Time horizon" Choices="PersonChoices.Horizons" @bind-Value="draft.TimeHorizon" />
+                <ChoiceField Label="Risk tolerance" Choices="PersonChoices.RiskTolerances" @bind-Value="draft.RiskTolerance" />
+                <ChoiceField Label="Need for cash" Choices="PersonChoices.LiquidityNeeds" @bind-Value="draft.LiquidityNeed" />
+                break;
+            case "disclosures":
+                <QuestionField Question="Is the money you invest your own, and not held for someone else?" @bind-Value="draft.IsForThemselves" />
+                <QuestionField Question="Do you, or does anyone you live with, work for a broker, a stock exchange or FINRA?" @bind-Value="draft.IsBrokerAffiliated" />
+                @if (draft.IsBrokerAffiliated is true)
+                {
+                    <TextField Label="Which firm" @bind-Value="draft.AffiliatedFirm" />
+                }
+                <QuestionField Question="Are you a director, an officer or a 10% owner of a publicly traded company?" @bind-Value="draft.IsControlPerson" />
+                @if (draft.IsControlPerson is true)
+                {
+                    <TextField Label="Which company" @bind-Value="draft.ControlledCompany" />
+                }
+                <QuestionField Question="Do you hold, or have you held, a senior public office in any country?" @bind-Value="draft.IsPoliticallyExposed" />
+                <QuestionField Question="Does, or did, anyone in your immediate family?" @bind-Value="draft.IsFamilyPoliticallyExposed" />
+                @if (draft.IsPoliticallyExposed is true || draft.IsFamilyPoliticallyExposed is true)
+                {
+                    <TextField Label="Who, and which office" @bind-Value="draft.PoliticalOffice" />
+                }
+                break;
+            case "trusted-contact":
+                <p class="ta-caption">Someone 18 or older a broker may call if it can’t reach you, or fears someone is taking advantage of you. They can’t trade or see your accounts.</p>
+                <TextField Label="First name" @bind-Value="draft.TrustedContactFirstName" />
+                <TextField Label="Last name" @bind-Value="draft.TrustedContactLastName" />
+                <TextField Label="Relationship" @bind-Value="draft.TrustedContactRelationship" />
+                <TextField Label="Phone" Type="tel" @bind-Value="draft.TrustedContactPhone" />
+                <TextField Label="Email" Type="email" @bind-Value="draft.TrustedContactEmail" />
+                <h2>Address</h2>
+                <AddressFields Address="TrustedContact" />
+                break;
+        }
+        @if (problem is not null)
+        {
+            <p class="ta-problems" role="alert">@problem</p>
+        }
+        <div class="ta-form-actions">
+            <button type="submit" class="ta-btn ta-btn-primary">@(saving ? "Saving…" : "Save")</button>
+            @if (saved)
+            {
+                <span class="ta-hint" role="status">Saved.</span>
+            }
+        </div>
+    </fieldset>
+</form>
+
+@code {
+    private PersonDetailsAnswer draft = new();
+    private string? problem;
+    private bool saving, saved;
+
+    /// <summary>Which section: its place in the address.</summary>
+    [Parameter, EditorRequired] public string Section { get; set; } = "";
+
+    /// <summary>The details as kept.</summary>
+    [Parameter, EditorRequired] public PersonDetailsAnswer Details { get; set; } = default!;
+
+    [Parameter] public EventCallback<PersonDetailsAnswer> DetailsChanged { get; set; }
+
+    [Parameter] public string? SignInName { get; set; }
+
+    [Parameter] public string? Email { get; set; }
+
+    [CascadingParameter] private Task<AuthenticationState>? SignIn { get; set; }
+
+    private PersonAddressAnswer Home => draft.HomeAddress ??= Blank();
+
+    private PersonAddressAnswer Employer => draft.EmployerAddress ??= Blank();
+
+    private PersonAddressAnswer TrustedContact => draft.TrustedContactAddress ??= Blank();
+
+    protected override void OnInitialized() => draft = CopyOf(Details);
+
+    private static PersonAddressAnswer Blank() => new() { Country = "USA" };
+
+    private static string? Ending(string? ending) => ending is null ? null : $"Ends in {ending}";
+
+    /// <summary>A copy to change, so what isn't saved is forgotten with the form.</summary>
+    private static PersonDetailsAnswer CopyOf(PersonDetailsAnswer details) => details with
+    {
+        HomeAddress = details.HomeAddress is { } home ? home with { } : null,
+        MailingAddress = details.MailingAddress is { } mailing ? mailing with { } : null,
+        EmployerAddress = details.EmployerAddress is { } employer ? employer with { } : null,
+        TrustedContactAddress = details.TrustedContactAddress is { } trusted ? trusted with { } : null,
+    };
+
+    private async Task SaveAsync()
+    {
+        if (saving || SignIn is null)
+        {
+            return;
+        }
+
+        (saving, saved, problem) = (true, false, null);
+        try
+        {
+            var kept = await Client.SaveAsync((await SignIn).User, draft, CancellationToken.None);
+            (draft, saved) = (CopyOf(kept), true);
+            Self.SetDisplayName(kept.DisplayName);
+            await DetailsChanged.InvokeAsync(kept);
+        }
+        catch (LedgerWriteException exception)
+        {
+            problem = exception.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

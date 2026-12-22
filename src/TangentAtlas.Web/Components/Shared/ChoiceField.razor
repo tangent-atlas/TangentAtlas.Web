@@ -1,0 +1,23 @@
+@* One answer from a list, or none. *@
+<label class="ta-field">
+    <span>@Label</span>
+    <select class="ta-input" aria-label="@Label" autocomplete="@Autocomplete" @onchange="change => ValueChanged.InvokeAsync(change.Value is string { Length: > 0 } chosen ? chosen : null)">
+        <option value="" selected="@(Value is null)"></option>
+        @foreach (var choice in Choices)
+        {
+            <option value="@choice.Value" selected="@(choice.Value == Value)">@choice.Label</option>
+        }
+    </select>
+</label>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter, EditorRequired] public IReadOnlyList<Choice> Choices { get; set; } = [];
+
+    [Parameter] public string? Value { get; set; }
+
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+
+    [Parameter] public string Autocomplete { get; set; } = "off";
+}

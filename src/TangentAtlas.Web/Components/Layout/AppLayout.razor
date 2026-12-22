@@ -40,15 +40,14 @@
                 <Authorized>
                     @{ var person = SignedInPerson.From(context.User); }
                     <details class="ta-app-person">
-                        <summary title="@person?.DisplayName"><PersonMark SignInName="@person?.DisplayName" /></summary>
+                        <summary title="Your account"><PersonMark SignInName="@person?.DisplayName" /></summary>
                         <div class="ta-app-person-menu">
-                            <div class="ta-app-person-name">@person?.DisplayName</div>
+                            <div class="ta-app-person-name"><PersonMark SignInName="@person?.DisplayName" NameOnly="true" /></div>
                             @if (person?.Email is { } email && email != person.DisplayName)
                             {
                                 <div class="ta-app-person-email">@email</div>
                             }
                             <a href="settings">Settings</a>
-                            <a href="/">Tangent Atlas home page</a>
                             <form method="post" action="/account/signout">
                                 <AntiforgeryToken />
                                 <button type="submit">Sign out</button>

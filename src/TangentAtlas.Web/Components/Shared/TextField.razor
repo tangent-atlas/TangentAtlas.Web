@@ -1,0 +1,22 @@
+@* One line of text in a form: its label, then its box. *@
+<label class="ta-field">
+    <span>@Label</span>
+    <input class="ta-input" type="@Type" inputmode="@InputMode" autocomplete="@Autocomplete" placeholder="@Placeholder" maxlength="100" value="@Value" @onchange="change => ValueChanged.InvokeAsync((string?)change.Value)" />
+</label>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter] public string? Value { get; set; }
+
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+
+    [Parameter] public string Type { get; set; } = "text";
+
+    [Parameter] public string? InputMode { get; set; }
+
+    /// <summary>What the browser may fill it with; "off" for what it should never keep.</summary>
+    [Parameter] public string Autocomplete { get; set; } = "off";
+
+    [Parameter] public string? Placeholder { get; set; }
+}

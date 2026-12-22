@@ -4232,7 +4232,20 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 .ta-switch:focus-visible { outline: 2px solid var(--ta-green-dark); outline-offset: 2px; }
 
 /* The person's own settings: their picture and its cropping. */
-.ta-profile { max-width: 760px; }
+.ta-form-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.ta-form-fields h2 { margin: 24px 0 0; padding-top: 24px; border-top: 1px solid var(--ta-border); font-size: 15px; font-weight: 500; }
+.ta-form-fields .ta-field { grid-template-columns: 184px 1fr; margin: 12px 0; }
+.ta-form-fields .ta-field .ta-input { width: 100%; max-width: 344px; }
+.ta-form-fields .ta-caption { margin: 8px 0; }
+.ta-form-fields .ta-settings-facts { margin-bottom: 12px; }
+.ta-check { display: flex; align-items: center; gap: 12px; margin-top: 24px; font-size: 14px; }
+.ta-check input, .ta-question input { width: 16px; height: 16px; margin: 0; accent-color: var(--ta-green-dark); }
+.ta-profile-picture + .ta-form { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--ta-border); }
+@media (max-width: 720px) { .ta-settings-nav a { flex: none; } }
+@media (max-width: 520px) { .ta-settings-facts div { grid-template-columns: 1fr; gap: 4px; } .ta-form-fields .ta-field { grid-template-columns: 1fr; } .ta-form-fields .ta-field .ta-input { max-width: none; } }
+.ta-question { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; padding: 16px 0; border: 0; font-size: 14px; }
+.ta-question legend { padding: 0; font-weight: 400; font-size: 14px; }
+.ta-question label { display: flex; align-items: center; gap: 8px; }
 .ta-profile-picture { display: flex; flex-wrap: wrap; gap: 32px; margin-top: 24px; }
 .ta-crop { position: relative; width: 256px; height: 256px; }
 .ta-crop canvas { display: block; border-radius: 12px; cursor: grab; touch-action: none; }

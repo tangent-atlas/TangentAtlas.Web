@@ -12,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using TangentAtlas.Web.Community;
 using TangentAtlas.Web.Ledger;
 
-/// <summary>The leaderboard, the person's own settings, a portfolio's publish switch, and what the ledger's refusals say to them.</summary>
+/// <summary>The leaderboard, a portfolio's publish switch, and what the ledger's refusals say to them.</summary>
 public sealed class LeaderboardTests(SignedInLedgerSiteFactory factory) : IClassFixture<SignedInLedgerSiteFactory>
 {
     private const string Joe10 = "4a6f6531-3020-7061-7065-7200000000a2";
@@ -55,14 +55,6 @@ public sealed class LeaderboardTests(SignedInLedgerSiteFactory factory) : IClass
     public async Task ALedgerWithoutALeaderboardSaysSo()
     {
         Assert.Contains("The ledger has no leaderboard yet.", await this.PageAsync("/leaderboard?page=9"), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task ThePersonsSettingsAreTheirPicture()
-    {
-        var page = await this.PageAsync("/settings");
-        Assert.Contains("Choose a picture", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("Display name", page, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -4,12 +4,8 @@
 // <author>Donald Airey</author>
 namespace TangentAtlas.Web.Community;
 
-using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
-using System.Text.Json;
-using Microsoft.AspNetCore.Authentication.OpenIdConnect;
-using Microsoft.Identity.Web;
 using TangentAtlas.Web.Ledger;
 
 /// <summary>
@@ -20,15 +16,13 @@ using TangentAtlas.Web.Ledger;
 /// <param name="httpClients">Makes the client that reaches the ledger.</param>
 /// <param name="scopes">Where the person's tokens are found.</param>
 /// <param name="options">The ledger's settings.</param>
-public sealed class CommunityClient(IHttpClientFactory httpClients, IServiceScopeFactory scopes, LedgerOptions options)
+public sealed class CommunityClient(IHttpClientFactory httpClients, IServiceScopeFactory scopes, LedgerOptions options) : PersonalClient(httpClients, scopes, options)
 {
     /// <summary>The most bytes the ledger takes in a picture.</summary>
     public const int LargestPicture = 300 * 1024;
 
     /// <summary>Which version of the publish switch's words the person agreed to; change it when they change.</summary>
     public const string Wording = "2026-12-22";
-
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>The person's public profile; null if they have none.</summary>
     public Task<ProfileAnswer?> GetProfileAsync(ClaimsPrincipal user, CancellationToken cancellationToken) =>
@@ -76,85 +70,5 @@ public sealed class CommunityClient(IHttpClientFactory httpClients, IServiceScop
     public async Task RemoveEntryAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
     {
         using var response = await this.ChangeAsync(user, HttpMethod.Delete, "v1/me/leaderboard-entry", null, "It wasn't removed from the leaderboard.", cancellationToken);
-    }
-
-    /// <summary>The ledger's own words for the person, when it refuses what they asked (its problem's detail).</summary>
-    private static async Task<string?> ReasonAsync(HttpResponseMessage response, CancellationToken cancellationToken)
-    {
-        if (response.StatusCode is not (HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity))
-        {
-            return null;   // not written for the person
-        }
-
-        try
-        {
-            using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
-            return problem.RootElement.TryGetProperty("detail", out var detail) ? detail.GetString() : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private async Task<T?> ReadAsync<T>(ClaimsPrincipal user, string path, CancellationToken cancellationToken)
-        where T : class
-    {
-        using var response = await this.SendAsync(user, HttpMethod.Get, path, null, cancellationToken);
-        if (response.StatusCode == HttpStatusCode.NotFound)
-        {
-            return null;
-        }
-
-        return response.IsSuccessStatusCode
-            ? await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken)
-            : throw new LedgerUnavailableException($"The ledger answered {(int)response.StatusCode} to {path}.");
-    }
-
-    private async Task<T> WriteAsync<T>(ClaimsPrincipal user, HttpMethod method, string path, HttpContent content, string failure, CancellationToken cancellationToken)
-    {
-        using var response = await this.ChangeAsync(user, method, path, content, failure, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken) ?? throw new LedgerWriteException(failure);
-    }
-
-    private async Task<HttpResponseMessage> ChangeAsync(ClaimsPrincipal user, HttpMethod method, string path, HttpContent? content, string failure, CancellationToken cancellationToken)
-    {
-        HttpResponseMessage response;
-        try
-        {
-            response = await this.SendAsync(user, method, path, content, cancellationToken);
-        }
-        catch (LedgerUnavailableException exception)
-        {
-            throw new LedgerWriteException($"{failure} Try again in a minute.", exception);
-        }
-
-        if (response.IsSuccessStatusCode)
-        {
-            return response;
-        }
-
-        using (response)
-        {
-            throw new LedgerWriteException(await ReasonAsync(response, cancellationToken) ?? failure);
-        }
-    }
-
-    private async Task<HttpResponseMessage> SendAsync(ClaimsPrincipal user, HttpMethod method, string path, HttpContent? content, CancellationToken cancellationToken)
-    {
-        using var request = new HttpRequestMessage(method, path) { Content = content };
-        AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
-        await using var scope = scopes.CreateAsyncScope();
-        try
-        {
-            var token = await scope.ServiceProvider.GetRequiredService<ITokenAcquisition>().GetAccessTokenForUserAsync(options.Scopes, authenticationScheme: OpenIdConnectDefaults.AuthenticationScheme, user: user);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            return await httpClients.CreateClient(LiveLedgers.HttpClientName).SendAsync(request, cancellationToken);
-        }
-        catch (Exception exception) when (exception is HttpRequestException or MicrosoftIdentityWebChallengeUserException or Microsoft.Identity.Client.MsalUiRequiredException
-            || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested))
-        {
-            throw new LedgerUnavailableException("The leaderboard can't be reached right now.", exception);
-        }
     }
 }

@@ -1,0 +1,18 @@
+@* A date in a form. *@
+<label class="ta-field">
+    <span>@Label</span>
+    <input class="ta-input" type="date" autocomplete="@Autocomplete" min="1900-01-01" value="@Value?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)" @onchange="ChangeAsync" />
+</label>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter] public DateOnly? Value { get; set; }
+
+    [Parameter] public EventCallback<DateOnly?> ValueChanged { get; set; }
+
+    [Parameter] public string Autocomplete { get; set; } = "off";
+
+    private Task ChangeAsync(ChangeEventArgs change) =>
+        ValueChanged.InvokeAsync(DateOnly.TryParseExact((string?)change.Value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date) ? date : null);
+}
