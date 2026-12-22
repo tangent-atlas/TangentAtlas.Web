@@ -3,6 +3,7 @@
 // </copyright>
 // <author>Donald Airey</author>
 using System.Reflection;
+using TangentAtlas.Web.Community;
 using TangentAtlas.Web.Components;
 using TangentAtlas.Web.Identity;
 using TangentAtlas.Web.Ledger;
@@ -61,6 +62,7 @@ var commit = typeof(Program).Assembly.GetCustomAttribute<System.Reflection.Assem
 app.MapGet("/version", () => commit);
 app.MapAccountEndpoints();
 app.MapPictures();
+app.MapAvatars();
 app.MapContentsView();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

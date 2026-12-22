@@ -1,0 +1,133 @@
+@page "/leaderboard"
+@attribute [Authorize]
+@layout TangentAtlas.Web.Components.Layout.AppLayout
+@inherits LedgerPage
+@using TangentAtlas.Web.Community
+@* The leaderboard, and only that (founder, December 22): the portfolios people have published, best Sharpe ratio first, with
+   "--" where there is no number yet.  Publishing, and taking a portfolio down, are on the portfolio's own ⋯ menu.  The
+   person's own row is marked, and follows the table when it is on another page. *@
+<PageTitle>Leaderboard · Tangent Atlas</PageTitle>
+<SectionContent SectionName="app-title">Leaderboard</SectionContent>
+
+<div class="ta-dashboard-main">
+    @if ((LedgerProblem ?? problem) is { } message)
+    {
+        <div class="ta-status" role="status"><span class="ta-chip ta-chip-warning">Ledger</span><span>@message</span></div>
+    }
+    else if (board is { Count: 0 })
+    {
+        <section class="ta-card"><p class="ta-board-empty">Nobody has published a portfolio yet.</p></section>
+    }
+    else if (board is not null)
+    {
+        <section class="ta-card ta-board-card">
+            <div class="ta-board-scroll">
+                <table class="ta-board">
+                    <caption class="ta-visually-hidden">@Caption</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Rank</th>
+                            <th scope="col">Who</th>
+                            <th scope="col">Sharpe ratio</th>
+                            <th scope="col">Return</th>
+                            <th scope="col">Volatility</th>
+                            <th scope="col">Worst drop</th>
+                            <th scope="col">Days</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in board.Rows)
+                        {
+                            @Row(row)
+                        }
+                    </tbody>
+                    @if (board.Yours is { } yours && board.Rows.All(row => row.ProfileId != yours.ProfileId))
+                    {
+                        <tfoot>@Row(yours)</tfoot>
+                    }
+                </table>
+            </div>
+        </section>
+        @if (Pages > 1)
+        {
+            <nav class="ta-board-pages" aria-label="Leaderboard pages">
+                @if (Page > 1)
+                {
+                    <a class="ta-btn ta-btn-outline" href="@($"leaderboard?page={Page - 1}")">Previous</a>
+                }
+                <span>@($"Page {Page} of {Pages}")</span>
+                @if (Page < Pages)
+                {
+                    <a class="ta-btn ta-btn-outline" href="@($"leaderboard?page={Page + 1}")">Next</a>
+                }
+            </nav>
+        }
+    }
+</div>
+
+@code {
+    private const int PageSize = 100;
+
+    private BoardAnswer? board;
+    private string? problem;
+    private int shown;
+
+    [SupplyParameterFromQuery(Name = "page")] public int? Asked { get; set; }
+
+    [CascadingParameter] private Task<AuthenticationState>? SignIn { get; set; }
+
+    [Inject] private IServiceProvider Provider { get; set; } = default!;
+
+    private int Page => Math.Clamp(Asked ?? 1, 1, 1_000_000);
+
+    private int Pages => ((board?.Count ?? 0) + PageSize - 1) / PageSize;
+
+    private string Caption => board?.Date is { } date ? $"Leaderboard, measured at the close of {date.ToString("dddd, MMMM d, yyyy", English)}" : "Leaderboard";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (shown == Page || Lease is null || SignIn is null || Provider.GetService<CommunityClient>() is not { } client)
+        {
+            return;
+        }
+
+        shown = Page;
+        try
+        {
+            (board, problem) = (await client.GetBoardAsync((await SignIn).User, Page, CancellationToken.None), null);
+        }
+        catch (LedgerUnavailableException exception)
+        {
+            (board, problem, shown) = (null, exception.Message, 0);
+        }
+    }
+
+    private RenderFragment Row(BoardRowAnswer row) => __builder =>
+    {
+        var isYours = row.ProfileId == board?.Yours?.ProfileId;
+        <tr @key="row.ProfileId" class="@(isYours ? "ta-board-yours" : null)">
+            <td>
+                <span class="ta-board-rank">@BoardFigures.Rank(row.Rank)</span>
+                @if (row.Moved is { } moved and not 0)
+                {
+                    var words = $"{(moved > 0 ? "Up" : "Down")} {Math.Abs(moved)} since last week";
+                    <span class="@(moved > 0 ? "ta-board-up" : "ta-board-down")" role="img" aria-label="@words" title="@words">@(moved > 0 ? "▲" : "▼") @Math.Abs(moved)</span>
+                }
+            </td>
+            <th scope="row">
+                <span class="ta-board-who">
+                    <Avatar ProfileId="row.ProfileId" Name="@row.DisplayName" AvatarId="row.AvatarId" />
+                    <span>
+                        <span class="ta-board-name">@row.DisplayName@if (isYours) {<span class="ta-board-you">You</span>}</span>
+                        <span class="ta-board-portfolio">@row.PublicName</span>
+                    </span>
+                </span>
+            </th>
+            <td class="ta-board-score">@BoardFigures.Score(row.SharpeRatio)</td>
+            <td>@BoardFigures.Return(row.TotalReturn)</td>
+            <td>@BoardFigures.Volatility(row.Volatility)</td>
+            <td>@BoardFigures.WorstDrop(row.MaximumDrawdown)</td>
+            <td>@row.Days</td>
+        </tr>
+    };
+}

@@ -18,6 +18,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16" /><rect x="5.5" y="12" width="3" height="6" rx="0.5" /><rect x="10.5" y="8" width="3" height="10" rx="0.5" /><rect x="15.5" y="4" width="3" height="14" rx="0.5" /></svg>
             <span class="ta-rail-text">Investments</span>
         </NavLink>
+        <NavLink href="leaderboard" class="ta-rail-link" Match="NavLinkMatch.Prefix" title="Leaderboard">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0z" /><path d="M7 5.5H4v1.5a3.5 3.5 0 0 0 3.5 3.5M17 5.5h3v1.5a3.5 3.5 0 0 1-3.5 3.5M12 14v3.5M8.5 20h7" /></svg>
+            <span class="ta-rail-text">Leaderboard</span>
+        </NavLink>
         <NavLink href="compliance" class="ta-rail-link" Match="NavLinkMatch.Prefix" title="Compliance">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></svg>
             <span class="ta-rail-text">Compliance</span>
@@ -36,13 +40,14 @@
                 <Authorized>
                     @{ var person = SignedInPerson.From(context.User); }
                     <details class="ta-app-person">
-                        <summary title="@person?.DisplayName">@Initials(person?.DisplayName)</summary>
+                        <summary title="@person?.DisplayName"><PersonMark SignInName="@person?.DisplayName" /></summary>
                         <div class="ta-app-person-menu">
                             <div class="ta-app-person-name">@person?.DisplayName</div>
                             @if (person?.Email is { } email && email != person.DisplayName)
                             {
                                 <div class="ta-app-person-email">@email</div>
                             }
+                            <a href="profile">Your profile</a>
                             <a href="/">Tangent Atlas home page</a>
                             <form method="post" action="/account/signout">
                                 <AntiforgeryToken />
@@ -65,16 +70,3 @@
     <a href="." class="reload">Reload</a>
     <span class="dismiss">🗙</span>
 </div>
-
-@code {
-    private static string Initials(string? name)
-    {
-        var words = (name ?? "").Split([' ', '@', '.'], StringSplitOptions.RemoveEmptyEntries);
-        return words.Length switch
-        {
-            0 => "?",
-            1 => words[0][..1].ToUpperInvariant(),
-            _ => (words[0][..1] + words[1][..1]).ToUpperInvariant(),
-        };
-    }
-}

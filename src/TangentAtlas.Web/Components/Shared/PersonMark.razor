@@ -1,0 +1,41 @@
+@implements IDisposable
+@using TangentAtlas.Web.Community
+@inject PublicSelf Self
+@* The signed-in person in the top bar: how others see them once they have a public profile, otherwise the initials of the name
+   they signed in with. *@
+@if (Self.Profile is { } profile)
+{
+    <Avatar ProfileId="profile.ProfileId" Name="@profile.DisplayName" AvatarId="profile.AvatarId" Size="40" />
+}
+else
+{
+    @Initials.Of(SignInName)
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [Parameter] public string? SignInName { get; set; }
+
+    public void Dispose() => Self.Changed -= OnChanged;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Self.Changed += OnChanged;
+        if (AuthenticationState is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await Self.LoadAsync((await AuthenticationState).User);
+        }
+        catch (LedgerUnavailableException)
+        {
+            // The initials stay; a page that needs the profile says what is wrong.
+        }
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+}
