@@ -184,6 +184,12 @@
                 </span>
             </div>
 
+            @* Why the signs are on when nothing failed: a rebalance is coming.  Not while the page holds changes: the signs are then theirs. *@
+            @if (Changes == 0 && Workspace.RebalanceNote(portfolio.Model, groups.SelectMany(group => group.Lines), DateTimeOffset.UtcNow) is { } rebalance)
+            {
+                <p class="ta-hint">@rebalance</p>
+            }
+
             <div class="ta-class-scroll">
             @if (view == TileView.Icons)
             {
