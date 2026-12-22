@@ -171,10 +171,10 @@ public class PersonalIndexTests
         WorkspaceLine[] waiting = [line with { Status = HoldingStatus.OutOfBalance }];
         WorkspaceLine[] settled = [line with { Status = null }];
 
-        Assert.Equal("Rebalances tomorrow at the close.", Workspace.RebalanceNote(model, waiting, evening));
-        Assert.Equal("Rebalances tomorrow at the close.", Workspace.RebalanceNote(model, waiting, lateEvening));
-        Assert.Equal("Rebalances today at the close.", Workspace.RebalanceNote(model, waiting, evening.AddHours(20)));   // 1:10 pm on the day
-        Assert.Equal("Rebalances on Monday, December 28 at the close.", Workspace.RebalanceNote(model with { RebalanceDay = new DateOnly(2026, 12, 28) }, waiting, evening));
+        Assert.Equal("Trades tomorrow at the close.", Workspace.RebalanceNote(model, waiting, evening));
+        Assert.Equal("Trades tomorrow at the close.", Workspace.RebalanceNote(model, waiting, lateEvening));
+        Assert.Equal("Trades today at the close.", Workspace.RebalanceNote(model, waiting, evening.AddHours(20)));   // 1:10 pm on the day
+        Assert.Equal("Trades on Monday, December 28 at the close.", Workspace.RebalanceNote(model with { RebalanceDay = new DateOnly(2026, 12, 28) }, waiting, evening));
         Assert.Null(Workspace.RebalanceNote(model, waiting, evening.AddDays(1)));   // its close has passed
         Assert.Null(Workspace.RebalanceNote(model, settled, evening));   // nothing waits for it
         Assert.Null(Workspace.RebalanceNote(model with { RebalanceDay = null }, waiting, evening));

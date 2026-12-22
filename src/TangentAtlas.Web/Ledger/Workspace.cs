@@ -80,9 +80,9 @@ public static class Workspace
     }
 
     /// <summary>
-    /// When the portfolio rebalances next, in words, while a rebalance is due (December 21: the thermostat measured again at the
+    /// When the portfolio trades next, in words, while its rebalance day is due (December 21: the thermostat measured again at the
     /// close, the ledger rewrote the weights for the next day's run, and the holdings' out-of-sync signs looked like a run that
-    /// had failed).  It says when and not why: the page can't tell a new measure from a new ranking or a committed change.
+    /// had failed).  The rebalancer never stops, so it says when it trades (founder, December 21), and not why: the page can't tell a new measure from a new ranking or a committed change.
     /// </summary>
     /// <param name="model">The model; none never rebalances.</param>
     /// <param name="lines">Every line on the page, as committed.</param>
@@ -103,7 +103,7 @@ public static class Workspace
             1 => "tomorrow",
             _ => "on " + day.ToString("dddd, MMMM d", CultureInfo.GetCultureInfo("en-US")),
         };
-        return $"Rebalances {when} at the close.";
+        return $"Trades {when} at the close.";
     }
 
     /// <summary>
