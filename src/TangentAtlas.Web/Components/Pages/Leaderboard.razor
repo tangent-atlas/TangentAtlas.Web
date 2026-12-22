@@ -4,7 +4,7 @@
 @inherits LedgerPage
 @using TangentAtlas.Web.Community
 @* The leaderboard, and only that (founder, December 22): the portfolios people have published, best Sharpe ratio first, with
-   "--" where there is no number yet.  Publishing, and taking a portfolio down, are on the portfolio's own ⋯ menu.  The
+   "--" where there is no number yet.  Publishing, and taking a portfolio down, are in the portfolio's own settings and on its ⋯ menu.  The
    person's own row is marked, and follows the table when it is on another page. *@
 <PageTitle>Leaderboard · Tangent Atlas</PageTitle>
 <SectionContent SectionName="app-title">Leaderboard</SectionContent>
@@ -27,7 +27,7 @@
                     <thead>
                         <tr>
                             <th scope="col">Rank</th>
-                            <th scope="col">Who</th>
+                            <th scope="col">Portfolio</th>
                             <th scope="col">Sharpe ratio</th>
                             <th scope="col">Return</th>
                             <th scope="col">Volatility</th>
@@ -116,11 +116,8 @@
             </td>
             <th scope="row">
                 <span class="ta-board-who">
-                    <Avatar ProfileId="row.ProfileId" Name="@row.DisplayName" AvatarId="row.AvatarId" />
-                    <span>
-                        <span class="ta-board-name">@row.DisplayName@if (isYours) {<span class="ta-board-you">You</span>}</span>
-                        <span class="ta-board-portfolio">@row.PublicName</span>
-                    </span>
+                    <Avatar ProfileId="row.ProfileId" Name="@row.PublicName" AvatarId="row.AvatarId" />
+                    <span class="ta-board-name">@row.PublicName@if (isYours) {<span class="ta-board-you">You</span>}</span>
                 </span>
             </th>
             <td class="ta-board-score">@BoardFigures.Score(row.SharpeRatio)</td>

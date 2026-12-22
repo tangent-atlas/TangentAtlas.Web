@@ -1238,7 +1238,7 @@ h1:focus {
    ===================== */
 
 .ta-app {
-    --ta-rail: 64px;
+    --ta-rail: 88px;
     --ta-rail-open: 232px;
     --ta-app-bg: #f4f5f3;
     display: flex;
@@ -1328,13 +1328,12 @@ h1:focus {
     font-weight: 500;
 }
 
-.ta-rail-text {
-    opacity: 0;
-    transition: opacity 0.1s ease;
-}
-
-.ta-app:has(.ta-rail-toggle:checked) .ta-rail-text {
-    opacity: 1;
+/* Closed, each function's name is under its icon: an icon alone went unnoticed (founder, December 22). */
+@media (min-width: 761px) {
+    .ta-app:has(.ta-rail-toggle:not(:checked)) .ta-rail { padding: 12px 4px; }
+    .ta-app:has(.ta-rail-toggle:not(:checked)) .ta-rail-brand { justify-content: center; }
+    .ta-app:has(.ta-rail-toggle:not(:checked)) .ta-rail-wordmark { display: none; }
+    .ta-app:has(.ta-rail-toggle:not(:checked)) .ta-rail-link { flex-direction: column; justify-content: center; gap: 4px; height: 56px; padding: 0; font-size: 12px; line-height: 16px; }
 }
 
 .ta-rail-toggle:focus-visible ~ .ta-rail .ta-rail-brand {
@@ -1448,10 +1447,6 @@ h1:focus {
         width: var(--ta-rail-open);
         transform: translateX(-100%);
         transition: transform 0.15s ease;
-    }
-
-    .ta-rail-text {
-        opacity: 1;
     }
 
     .ta-app:has(.ta-rail-toggle:checked) .ta-rail {
@@ -4206,7 +4201,6 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 .ta-board-down { color: #8a4b08; }
 .ta-board-who { display: flex; align-items: center; gap: 12px; }
 .ta-board-name { display: flex; align-items: center; gap: 8px; font-weight: 500; }
-.ta-board-portfolio { display: block; font-size: 13px; color: var(--ta-text-muted); }
 .ta-board-score, .ta-board td.ta-board-score { font: 600 17px var(--ta-figures); font-variant-numeric: tabular-nums; }
 .ta-board-you { margin: -4px 0; font-size: 12px; font-weight: 500; line-height: 16px; padding: 4px 8px; border-radius: 100px; color: #fff; background: var(--ta-green-dark); }
 .ta-board-pages { display: flex; align-items: center; justify-content: center; gap: 16px; font-size: 14px; }
@@ -4225,36 +4219,29 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 /* The mark on a published portfolio's own page. */
 .ta-public-link { font-size: 12px; font-weight: 500; line-height: 16px; padding: 4px 8px; border-radius: 100px; color: var(--ta-green-dark); background: var(--ta-green-light); text-decoration: none; }
 
-/* A dialog over the page (PublishDialog). */
-.ta-dialog { width: min(560px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: 16px; box-sizing: border-box; color: var(--ta-text); box-shadow: 0 16px 48px rgba(0, 0, 0, 0.2); }
-.ta-dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
-.ta-dialog-form { display: flex; flex-direction: column; gap: 20px; padding: 32px; }
-.ta-dialog-form h2 { margin: 0; font: 400 28px/1.2 var(--ta-serif); overflow-wrap: anywhere; }
-.ta-dialog-form p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ta-text-body); }
-.ta-dialog-form p.ta-problem { color: var(--ta-moved-down); }
-.ta-dialog-field { display: flex; flex-direction: column; gap: 8px; font-size: 14px; font-weight: 500; }
-.ta-dialog-field[hidden] { display: none; }
-.ta-dialog-field .ta-input { width: 100%; padding: 12px; font-size: 16px; font-weight: 400; }
-.ta-dialog-field .ta-input:disabled { color: var(--ta-text-muted); background: var(--ta-bg-secondary); }
-.ta-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
-.ta-dialog-actions .ta-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-.ta-publish-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px; border: 1px solid var(--ta-border); border-radius: 12px; background: var(--ta-bg-secondary); }
-.ta-publish-heading { flex: 0 0 100%; font-size: 13px; color: var(--ta-text-muted); }
-.ta-publish-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.ta-publish-score { text-align: right; }
+/* A portfolio's switch for the leaderboard, in its settings. */
+.ta-publish { display: flex; flex-direction: column; gap: 8px; margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--ta-border); }
+.ta-publish p { margin: 0; }
+.ta-publish-switch { display: flex; align-items: center; gap: 12px; align-self: flex-start; font-size: 15px; font-weight: 500; cursor: pointer; }
+.ta-publish-switch:has(:disabled) { cursor: not-allowed; }
+.ta-switch { appearance: none; position: relative; flex: none; width: 40px; height: 24px; margin: 0; border-radius: 12px; background: var(--ta-text-muted); cursor: inherit; transition: background 0.15s ease; }
+.ta-switch::before { content: ""; position: absolute; top: 4px; left: 4px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.15s ease; }
+.ta-switch:checked { background: var(--ta-green-dark); }
+.ta-switch:checked::before { transform: translateX(16px); }
+.ta-switch:disabled { opacity: 0.5; }
+.ta-switch:focus-visible { outline: 2px solid var(--ta-green-dark); outline-offset: 2px; }
 
-/* Your profile: the name, then the picture and its cropping. */
+/* The person's own settings: their picture and its cropping. */
 .ta-profile { max-width: 760px; }
-.ta-profile-name { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: 16px; }
-.ta-profile-name .ta-dialog-field { width: 100%; max-width: 400px; }
-.ta-profile-name .ta-hint { margin: 0; }
-.ta-profile-picture { display: flex; flex-wrap: wrap; gap: 32px; margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--ta-border); }
+.ta-profile-picture { display: flex; flex-wrap: wrap; gap: 32px; margin-top: 24px; }
 .ta-crop { position: relative; width: 256px; height: 256px; }
 .ta-crop canvas { display: block; border-radius: 12px; cursor: grab; touch-action: none; }
 .ta-crop canvas[hidden] { display: none; }
 .ta-crop:has(canvas:not([hidden]))::after { content: ""; position: absolute; inset: 0; border-radius: 12px; pointer-events: none; background: radial-gradient(circle closest-side, transparent 98%, var(--ta-green-dark) 98.5%, var(--ta-green-dark) 99.5%, rgba(255, 255, 255, 0.6) 100%); }
 .ta-crop-tools { flex: 1 1 280px; display: flex; flex-direction: column; gap: 16px; }
-.ta-crop-tools h2 { margin: 0; font-size: 15px; font-weight: 500; }
+.ta-crop-field { display: flex; flex-direction: column; gap: 8px; font-size: 14px; font-weight: 500; }
+.ta-crop-field[hidden] { display: none; }
 .ta-crop-tools input[type="range"] { width: 100%; accent-color: var(--ta-green-dark); }
-.ta-crop-tools .ta-dialog-actions { justify-content: flex-start; }
+.ta-crop-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.ta-crop-actions .ta-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .ta-crop-choose:focus-within { outline: 2px solid var(--ta-green-dark); outline-offset: 2px; }

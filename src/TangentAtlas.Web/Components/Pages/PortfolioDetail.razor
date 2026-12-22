@@ -148,36 +148,18 @@
                     {
                         <a class="ta-public-link" href="leaderboard">Public</a>
                     }
-                    @if (takingDown)
-                    {
-                        <div class="ta-member-confirm" role="group" aria-label="@($"Remove {portfolio.Name} from the leaderboard?")">
-                            <button type="button" class="ta-btn ta-btn-small ta-btn-danger" disabled="@saving" @onclick="TakeDownAsync">Remove and delete its score</button>
-                            <button type="button" class="ta-btn ta-btn-small ta-btn-outline" @onclick="() => takingDown = false">Cancel</button>
-                        </div>
-                    }
-                    else
-                    {
                     <MemberMenu Name="@portfolio.Name" SettingsHref="@($"portfolios/{portfolio.PortfolioId}/settings")" Busy="@(saving || !RendererInfo.IsInteractive)" OnDelete="DeleteSelfAsync"
                                 Problem="@(inside > 0 ? $"It has {inside} member{(inside == 1 ? "" : "s")} in it: move or delete {(inside == 1 ? "it" : "them")} first." : null)">
                         <More>
-                            @if (IsPublic)
+                            @if (Self.IsLoaded && (IsPublic || portfolio.BrokerCurrencies.Contains(Currencies.PlayMoney)))
                             {
-                                <button type="button" role="menuitem" class="ta-menu-with-icon" @onclick="() => takingDown = true"><Icon Name="leaderboard" />Remove from leaderboard</button>
-                            }
-                            else if (Self.IsLoaded && portfolio.BrokerCurrencies.Contains(Currencies.PlayMoney))
-                            {
-                                <button type="button" role="menuitem" class="ta-menu-with-icon" @onclick="() => publishing = true"><Icon Name="leaderboard" />Publish to leaderboard</button>
+                                <button type="button" role="menuitem" class="ta-menu-with-icon" @onclick="TogglePublicAsync"><Icon Name="leaderboard" />@PublishLabel</button>
                             }
                         </More>
                     </MemberMenu>
-                    }
                 </Tools>
             </PortfolioCard>
         </section>
-        @if (publishing && Lease?.NewPortfolioContextOf(PortfolioId) is { } household)
-        {
-            <PublishDialog TenantId="household.TenantId" PortfolioId="PortfolioId" Name="@portfolio.Name" OnClose="() => publishing = false" />
-        }
 
         var sections = Arranged(groups);
         var accepts = dragging is { Count: > 0 };
@@ -1162,15 +1144,15 @@
         }
     }
 
-    /// <summary>Deletes (closes) this portfolio from its own card's ⋯, then leaves for the page above it.</summary>
     /// <summary>Whether this is the portfolio the person has published to the leaderboard.</summary>
     private bool IsPublic => Self.Entry?.PortfolioId == PortfolioId;
 
-    private bool publishing, takingDown;
+    /// <summary>What the ⋯ menu's item does, naming the published portfolio it would replace.</summary>
+    private string PublishLabel => IsPublic ? "Remove from leaderboard"
+        : Self.Entry is { } other ? $"Publish instead of {LedgerProjection.FindPortfolio(Ledger, other.PortfolioId)?.Name ?? other.PublicName}"
+        : "Publish to leaderboard";
 
     [CascadingParameter] private Task<AuthenticationState>? SignIn { get; set; }
-
-    [Inject] private IServiceProvider Provider { get; set; } = default!;
 
     protected override async Task OnInitializedAsync()
     {
@@ -1190,14 +1172,19 @@
         }
     }
 
-    /// <summary>Takes this portfolio off the leaderboard, with everything measured for it.</summary>
-    private async Task TakeDownAsync()
+    /// <summary>Publishes this portfolio, or takes it off the leaderboard: the switch in its settings, from its ⋯ menu.</summary>
+    private async Task TogglePublicAsync()
     {
+        if (saving || SignIn is null || Lease?.NewPortfolioContextOf(PortfolioId) is not { } household)
+        {
+            return;
+        }
+
         (saving, saveProblem) = (true, null);
         try
         {
-            await Provider.GetRequiredService<CommunityClient>().RemoveEntryAsync((await SignIn!).User, CancellationToken.None);
-            Self.Set((EntryAnswer?)null);
+            var user = (await SignIn).User;
+            await (IsPublic ? Self.UnpublishAsync(user) : Self.PublishAsync(user, household.TenantId, PortfolioId));
         }
         catch (LedgerWriteException exception)
         {
@@ -1205,10 +1192,11 @@
         }
         finally
         {
-            (saving, takingDown) = (false, false);
+            saving = false;
         }
     }
 
+    /// <summary>Deletes (closes) this portfolio from its own card's ⋯, then leaves for the page above it.</summary>
     private async Task DeleteSelfAsync()
     {
         var up = LedgerProjection.TrailTo(Ledger, PortfolioId) is { Count: > 0 } trail ? trail[^1].Href : "dashboard";

@@ -1,10 +1,10 @@
 @inherits LayoutComponentBase
-@* The signed-in frame: a rail of the application's functions on the left, which expands to show their names (the
+@* The signed-in frame: a rail of the application's functions on the left, each named under its icon, which expands (the
    Blazor template's NavMenu toggler: a checkbox and its label, no script), and a top bar with the page's title and the
    person's menu.  The pages that explain the product use MainLayout instead. *@
 
 <div class="ta-app">
-    <input type="checkbox" id="ta-rail-toggle" class="ta-rail-toggle" aria-label="Show the menu's names" />
+    <input type="checkbox" id="ta-rail-toggle" class="ta-rail-toggle" aria-label="Expand the menu" />
     <nav class="ta-rail" aria-label="Application">
         <label for="ta-rail-toggle" class="ta-rail-brand" title="Expand or collapse the menu">
             <img src="images/logo-mark.png" alt="" class="ta-rail-mark" />
@@ -47,7 +47,7 @@
                             {
                                 <div class="ta-app-person-email">@email</div>
                             }
-                            <a href="profile">Your profile</a>
+                            <a href="settings">Settings</a>
                             <a href="/">Tangent Atlas home page</a>
                             <form method="post" action="/account/signout">
                                 <AntiforgeryToken />

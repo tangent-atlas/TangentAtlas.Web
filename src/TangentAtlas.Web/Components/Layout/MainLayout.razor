@@ -11,6 +11,7 @@
                 <AuthorizeView>
                     <Authorized>
                         @* The signed-in pages' own links go here, as they are added. *@
+                        <NavLink href="leaderboard" class="ta-nav-link" Match="NavLinkMatch.Prefix">Leaderboard</NavLink>
                         <a href="/dashboard" class="ta-btn ta-btn-outline">Dashboard</a>
                         <form method="post" action="/account/signout" class="ta-inline-form">
                             <AntiforgeryToken />

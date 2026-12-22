@@ -1,0 +1,95 @@
+@implements IDisposable
+@using TangentAtlas.Web.Community
+@inject PublicSelf Self
+@* Whether a portfolio is on the leaderboard: a switch in its settings (founder, December 22), in force at once.  The words
+   under it are what the person agrees to by turning it on: change CommunityClient.Wording with them. *@
+@{ var isPublic = Self.Entry?.PortfolioId == Portfolio.PortfolioId; }
+<div class="ta-publish">
+    <label class="ta-publish-switch">
+        <input type="checkbox" role="switch" class="ta-switch" checked="@isPublic" aria-describedby="publish-caption"
+               disabled="@(busy || !Self.IsLoaded || !(isPublic || CanPublish) || !RendererInfo.IsInteractive)" @onchange="ChangeAsync" @key="attempt" />
+        <span>Publish to leaderboard</span>
+    </label>
+    <p id="publish-caption" class="ta-caption">
+        @if (isPublic || CanPublish)
+        {
+            @("Others see its name, your picture and its results, never its value, holdings or trades. ")
+            @(isPublic ? "Turning this off deletes its score."
+                : Replaced is { } other ? $"You can publish one portfolio: this replaces {other}, and deletes its score."
+                : "You can publish one portfolio.")
+        }
+        else
+        {
+            @("Only a portfolio with a Play Money account can be published.")
+        }
+    </p>
+    @if ((problem ?? unavailable) is { } message)
+    {
+        <p class="ta-problems" role="alert">@message</p>
+    }
+</div>
+
+@code {
+    private string? problem, unavailable;
+    private bool busy;
+
+    /// <summary>Counts the changes: each draws the switch anew, so one that was refused goes back to where it was.</summary>
+    private int attempt;
+
+    [Parameter, EditorRequired] public PortfolioView Portfolio { get; set; } = default!;
+
+    [Parameter, EditorRequired] public LiveLedgerLease Lease { get; set; } = default!;
+
+    /// <summary>The name of the portfolio this one would replace; null if none is published.</summary>
+    [Parameter] public string? Replaced { get; set; }
+
+    [CascadingParameter] private Task<AuthenticationState>? SignIn { get; set; }
+
+    private bool CanPublish => Portfolio.BrokerCurrencies.Contains(Currencies.PlayMoney);
+
+    public void Dispose() => Self.Changed -= OnChanged;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Self.Changed += OnChanged;
+        if (SignIn is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await Self.LoadAsync((await SignIn).User);
+        }
+        catch (LedgerUnavailableException exception)
+        {
+            unavailable = exception.Message;
+        }
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task ChangeAsync(ChangeEventArgs change)
+    {
+        if (busy || SignIn is null || Lease.NewPortfolioContextOf(Portfolio.PortfolioId) is not { } household)
+        {
+            return;
+        }
+
+        (busy, problem) = (true, null);
+        try
+        {
+            var user = (await SignIn).User;
+            await (change.Value is true ? Self.PublishAsync(user, household.TenantId, Portfolio.PortfolioId) : Self.UnpublishAsync(user));
+        }
+        catch (LedgerWriteException exception)
+        {
+            problem = exception.Message;
+        }
+        finally
+        {
+            busy = false;
+            attempt++;
+        }
+    }
+}

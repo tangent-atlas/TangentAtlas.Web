@@ -9,7 +9,7 @@ using TangentAtlas.Web.Ledger;
 
 /// <summary>
 /// How the signed-in person appears to others, shared by the parts of one connection that show it: the picture in the top
-/// bar, their profile, and the portfolio they have published.  Read once, then kept as the pages change it.
+/// bar, their settings, and the portfolio they have published.  Read once, then kept as the pages change it.
 /// </summary>
 /// <param name="services">Where the ledger's client is found, when the site has a ledger.</param>
 public sealed class PublicSelf(IServiceProvider services)
@@ -47,10 +47,20 @@ public sealed class PublicSelf(IServiceProvider services)
         this.Changed?.Invoke();
     }
 
-    /// <summary>Takes a portfolio they have just published, or null for one taken down.</summary>
-    public void Set(EntryAnswer? entry)
+    /// <summary>Publishes a portfolio, in place of any they had published.</summary>
+    /// <exception cref="LedgerWriteException">The ledger didn't; the message says why.</exception>
+    public async Task PublishAsync(ClaimsPrincipal user, Guid tenantId, Guid portfolioId)
     {
-        this.Entry = entry;
+        this.Entry = await services.GetRequiredService<CommunityClient>().PublishAsync(user, tenantId, portfolioId, CancellationToken.None);
+        this.Changed?.Invoke();
+    }
+
+    /// <summary>Takes their portfolio off the leaderboard, with everything measured for it.</summary>
+    /// <exception cref="LedgerWriteException">The ledger didn't.</exception>
+    public async Task UnpublishAsync(ClaimsPrincipal user)
+    {
+        await services.GetRequiredService<CommunityClient>().RemoveEntryAsync(user, CancellationToken.None);
+        this.Entry = null;
         this.Changed?.Invoke();
     }
 

@@ -1,11 +1,10 @@
 @implements IDisposable
 @using TangentAtlas.Web.Community
 @inject PublicSelf Self
-@* The signed-in person in the top bar: how others see them once they have a public profile, otherwise the initials of the name
-   they signed in with. *@
-@if (Self.Profile is { } profile)
+@* The signed-in person in the top bar: their picture, or the initials of the name they signed in with. *@
+@if (Self.Profile is { AvatarId: { } picture } profile)
 {
-    <Avatar ProfileId="profile.ProfileId" Name="@profile.DisplayName" AvatarId="profile.AvatarId" Size="40" />
+    <Avatar ProfileId="profile.ProfileId" Name="@SignInName" AvatarId="picture" Size="40" />
 }
 else
 {

@@ -13,7 +13,7 @@ using Microsoft.Identity.Web;
 using TangentAtlas.Web.Ledger;
 
 /// <summary>
-/// What people choose to show one another, read and changed in the ledger as the person: their public name and picture, the
+/// What people choose to show one another, read and changed in the ledger as the person: their picture, the
 /// portfolio they have published, and the leaderboard.  It is outside their households, so it isn't part of their live
 /// ledger, and it is asked for each time.
 /// </summary>
@@ -25,7 +25,7 @@ public sealed class CommunityClient(IHttpClientFactory httpClients, IServiceScop
     /// <summary>The most bytes the ledger takes in a picture.</summary>
     public const int LargestPicture = 300 * 1024;
 
-    /// <summary>Which version of the publish dialog's words the person agreed to; change it when they change.</summary>
+    /// <summary>Which version of the publish switch's words the person agreed to; change it when they change.</summary>
     public const string Wording = "2026-12-22";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -50,12 +50,7 @@ public sealed class CommunityClient(IHttpClientFactory httpClients, IServiceScop
         return response.IsSuccessStatusCode ? await response.Content.ReadAsByteArrayAsync(cancellationToken) : null;
     }
 
-    /// <summary>Sets the person's display name, making their profile the first time.</summary>
-    /// <exception cref="LedgerWriteException">The name is taken or isn't allowed; the message says why.</exception>
-    public Task<ProfileAnswer> SetNameAsync(ClaimsPrincipal user, string displayName, CancellationToken cancellationToken) =>
-        this.WriteAsync<ProfileAnswer>(user, HttpMethod.Put, "v1/me/profile", JsonContent.Create(new { displayName }), "Your name wasn't saved.", cancellationToken);
-
-    /// <summary>Replaces the person's picture.</summary>
+    /// <summary>Replaces the person's picture, making their profile the first time.</summary>
     /// <exception cref="LedgerWriteException">The ledger didn't take it.</exception>
     public Task<ProfileAnswer> SetPictureAsync(ClaimsPrincipal user, byte[] png, CancellationToken cancellationToken)
     {
@@ -73,8 +68,8 @@ public sealed class CommunityClient(IHttpClientFactory httpClients, IServiceScop
 
     /// <summary>Publishes a portfolio, in place of any the person had published.</summary>
     /// <exception cref="LedgerWriteException">The ledger didn't; the message says why.</exception>
-    public Task<EntryAnswer> PublishAsync(ClaimsPrincipal user, Guid tenantId, Guid portfolioId, string publicName, CancellationToken cancellationToken) =>
-        this.WriteAsync<EntryAnswer>(user, HttpMethod.Put, $"v1/tenants/{tenantId}/leaderboard-entry", JsonContent.Create(new { portfolioId, publicName, wording = Wording }), "It wasn't published.", cancellationToken);
+    public Task<EntryAnswer> PublishAsync(ClaimsPrincipal user, Guid tenantId, Guid portfolioId, CancellationToken cancellationToken) =>
+        this.WriteAsync<EntryAnswer>(user, HttpMethod.Put, $"v1/tenants/{tenantId}/leaderboard-entry", JsonContent.Create(new { portfolioId, wording = Wording }), "It wasn't published.", cancellationToken);
 
     /// <summary>Takes the person's portfolio off the leaderboard.</summary>
     /// <exception cref="LedgerWriteException">The ledger didn't.</exception>

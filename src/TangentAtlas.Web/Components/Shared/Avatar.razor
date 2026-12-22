@@ -1,6 +1,6 @@
 @using TangentAtlas.Web.Community
-@* A person as others see them: their picture, or their initials on a colour that is always the same for them.  Decorative:
-   their name is always beside it. *@
+@* A person's picture, or the initials of the name beside it on a colour that is always the same for them.  Decorative: the
+   name says the rest. *@
 @if (AvatarId is { } picture)
 {
     <img class="ta-avatar" src="@($"avatars/{picture}.png")" alt="" width="@Size" height="@Size" />
@@ -16,7 +16,7 @@ else
 
     [Parameter, EditorRequired] public Guid ProfileId { get; set; }
 
-    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public string? Name { get; set; }
 
     [Parameter] public Guid? AvatarId { get; set; }
 

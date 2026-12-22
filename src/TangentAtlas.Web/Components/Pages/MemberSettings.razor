@@ -5,13 +5,16 @@
 @attribute [Authorize]
 @layout TangentAtlas.Web.Components.Layout.AppLayout
 @inherits LedgerPage
+@using TangentAtlas.Web.Community
+@inject PublicSelf Self
 @* A member's Settings (founder, November 29; Simplifi's paradigm): one page for a portfolio, a simulated account and,
    later, a linked one, opened by the gear on its own page.  On the left, its sections; on the right, one section, saved on
    its own.  Which sections there are depends on what it is:
    - General, for every member: its name and description; a portfolio's base currency and primary broker (founder,
      December 2: the brokerage account its model trades through; the base currency is only what its figures are shown
      in) and, for a portfolio with a model of its own, its reserve asset (founder, December 8: set once and forgotten;
-     the thermostat's dials stay on the portfolio's page); an account's type and number.
+     the thermostat's dials stay on the portfolio's page), and whether it is on the leaderboard (founder, December 22), a
+     switch in force at once; an account's type and number.
    - Connection, for an account: where it is held, how it is connected (Play Money is simulated; Schwab and Plaid later,
      with Refresh, Reconnect and "Make manual", and the connection's own settings a level up, since one sign-in covers
      several accounts), and whether it is traded.
@@ -135,6 +138,10 @@
                             }
                         </div>
                     </form>
+                    @if (Portfolio is { } publishable && Lease is not null)
+                    {
+                        <PublishSwitch Portfolio="publishable" Lease="Lease" Replaced="@Replaced" />
+                    }
                 }
                 else if (current == Connection && Account is { } account)
                 {
@@ -181,6 +188,9 @@
     private string? Name => Portfolio?.Name ?? Account?.Name;
 
     private string? Description => Portfolio is { } portfolio ? portfolio.Description : Account?.Description;
+
+    /// <summary>The published portfolio this one would replace, as the household calls it; null if none.</summary>
+    private string? Replaced => Self.Entry is { } entry && entry.PortfolioId != MemberId ? LedgerProjection.FindPortfolio(Ledger, entry.PortfolioId)?.Name ?? entry.PublicName : null;
 
     /// <summary>Its own page's address: what the sections hang off.</summary>
     private string Base => Portfolio is null ? $"accounts/{MemberId}" : $"portfolios/{MemberId}";
