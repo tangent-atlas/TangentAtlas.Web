@@ -24,8 +24,11 @@ public sealed record LedgerView(
     IReadOnlyList<ChartView>? Charts = null,
     IReadOnlyList<AlertView>? Alerts = null)
 {
-    /// <summary>Gets the household's errors, warnings and information, in that order.</summary>
-    public IReadOnlyList<AlertView> AllAlerts => this.Alerts ?? [];
+    /// <summary>Gets the household's errors, warnings and information the person hasn't cleared, in that order.</summary>
+    public IReadOnlyList<AlertView> AllAlerts => [.. (this.Alerts ?? []).Where(alert => !alert.IsCleared)];
+
+    /// <summary>Gets the ones the person cleared that are still true: listed on the compliance page only.</summary>
+    public IReadOnlyList<AlertView> ClearedAlerts => [.. (this.Alerts ?? []).Where(alert => alert.IsCleared)];
 
     /// <summary>Gets the charts at the top level.</summary>
     public IReadOnlyList<ChartView> TopCharts => this.Charts ?? [];

@@ -3570,7 +3570,33 @@ tr.ta-line-restricted td {
 .ta-alert-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
 .ta-alert { display: flex; align-items: center; gap: 16px; }
 .ta-alert .ta-severity { width: 32px; height: 32px; }
-.ta-alert-message { font-size: 16px; color: #000; }
+.ta-alert-message { font-size: 16px; color: #000; flex: 1; min-width: 0; }
+
+/* Clears an alert for the person; above the card's own link. */
+.ta-alert-clear {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    margin-left: auto;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ta-text-muted);
+    cursor: pointer;
+}
+
+    .ta-alert-clear:hover:not(:disabled) { background: rgba(0, 0, 0, 0.06); color: #000; }
+    .ta-alert-clear:focus-visible { outline: 2px solid var(--ta-green-dark); }
+    .ta-alert-clear:disabled { opacity: 0.35; cursor: default; }
+    .ta-alert-clear .ta-icon { width: 18px; height: 18px; }
+
+.ta-alert-problem { font-size: 13px; color: #a32d2d; }
 
 .ta-severity { flex: none; stroke-linecap: round; stroke-linejoin: round; }
 .ta-severity-shape { stroke: none; }
