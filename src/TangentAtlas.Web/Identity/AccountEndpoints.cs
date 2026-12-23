@@ -29,8 +29,14 @@ public static class AccountEndpoints
                     [OpenIdConnectDefaults.AuthenticationScheme])
                 : Results.LocalRedirect("/account/unavailable"));
 
-        account.MapGet("/signup", (IdentityProviderOptions provider) =>
+        // Reached from the sign-up page's form, which requires the person to tick that they have read the beta notice.
+        account.MapGet("/signup", (string? understood, IdentityProviderOptions provider) =>
         {
+            if (understood != "yes")
+            {
+                return Results.LocalRedirect("/signup");
+            }
+
             if (!provider.IsConfigured)
             {
                 return Results.LocalRedirect("/account/unavailable");
