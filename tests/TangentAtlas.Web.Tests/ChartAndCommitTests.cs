@@ -113,6 +113,31 @@ public class ChartAndCommitTests(SignedInLedgerSiteFactory factory) : IClassFixt
         var compliance = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/compliance", cancellationToken));
         Assert.Matches(@">Errors</h2>[\s\S]*?The broker rejected an order to buy Apple\.[\s\S]*?Play Money Brokerage refused the order to buy 40 AAPL\.[\s\S]*?href=""accounts/[^""]+"">Play Money ••0010</a>[\s\S]*?>Warnings</h2>[\s\S]*?>Information</h2>[\s\S]*?Dividends were paid", compliance);
 
+        // Cleared by the person: off the dashboard, so the fourth is shown; the compliance page keeps it, under Cleared.
+        Assert.Contains("aria-label=\"Clear: The broker rejected an order to buy Apple.", dashboard, StringComparison.Ordinal);
+        var error = lease.View!.AllAlerts[0];
+        await lease.SetSettingAsync(error.NodeId, error.ClearedSetting, error.ClearedValue, cancellationToken);
+        dashboard = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/dashboard", cancellationToken));
+        Assert.DoesNotContain("The broker rejected an order", dashboard, StringComparison.Ordinal);
+        Assert.Contains("Dividends were paid", dashboard, StringComparison.Ordinal);
+        compliance = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/compliance", cancellationToken));
+        Assert.DoesNotContain(">Errors</h2>", compliance, StringComparison.Ordinal);
+        Assert.Matches(@">Cleared</h2>[\s\S]*?The broker rejected an order to buy Apple\.", compliance);
+
+        // The ledger raises it again, a new version of the row: it is shown again.
+        factory.Ledger.Publish(Guid.Parse(StandInLedger.Tenant), new AtlasLedger.Model.LedgerSyncChanges
+        {
+            Alert = new() { Rows = [new AlertDto { AlertId = error.AlertId, NodeId = account, Rule = "Demo.Error", Severity = AlertSeverity.Error, Message = error.Message, Detail = "Refused again.", RowVersion = error.RowVersion + 1_000 }] },
+        });
+        deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+        while (lease.View!.AllAlerts.Count < 4 && DateTimeOffset.UtcNow < deadline)
+        {
+            await Task.Delay(50, cancellationToken);
+        }
+
+        Assert.Equal("Refused again.", lease.View.AllAlerts[0].Detail);
+        Assert.Empty(lease.View.ClearedAlerts);
+
         // The cards in the order they're dragged into: the order of the stars.
         await lease.SetFavoriteAsync(account, true, cancellationToken);
         var order = lease.View!.Favorites.Select(starred => starred.NodeId).ToArray();
