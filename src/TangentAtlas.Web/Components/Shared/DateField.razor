@@ -1,6 +1,6 @@
 @* A date in a form. *@
 <label class="ta-field">
-    <span>@Label</span>
+    <span>@Label@if (Optional) { <small> optional</small> }</span>
     <input class="ta-input" type="date" autocomplete="@Autocomplete" min="1900-01-01" value="@Value?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)" @onchange="ChangeAsync" />
 </label>
 
@@ -8,6 +8,9 @@
     [Parameter, EditorRequired] public string Label { get; set; } = "";
 
     [Parameter] public DateOnly? Value { get; set; }
+
+    /// <summary>Whether a broker is likely to accept no answer.</summary>
+    [Parameter] public bool Optional { get; set; }
 
     [Parameter] public EventCallback<DateOnly?> ValueChanged { get; set; }
 

@@ -1,6 +1,6 @@
 @* One line of text in a form: its label, then its box. *@
 <label class="ta-field">
-    <span>@Label</span>
+    <span>@Label@if (Optional) { <small> optional</small> }</span>
     <input class="ta-input" type="@Type" inputmode="@InputMode" autocomplete="@Autocomplete" placeholder="@Placeholder" maxlength="100" value="@Value" @onchange="change => ValueChanged.InvokeAsync((string?)change.Value)" />
 </label>
 
@@ -8,6 +8,9 @@
     [Parameter, EditorRequired] public string Label { get; set; } = "";
 
     [Parameter] public string? Value { get; set; }
+
+    /// <summary>Whether a broker is likely to accept no answer.</summary>
+    [Parameter] public bool Optional { get; set; }
 
     [Parameter] public EventCallback<string?> ValueChanged { get; set; }
 

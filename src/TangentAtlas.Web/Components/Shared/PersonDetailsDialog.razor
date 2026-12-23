@@ -1,0 +1,191 @@
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+@* A broker's identity check, a step at a time (founder, December 23), over the person's profile.  Each step has its own
+   address and is saved on the way out of it, so it can be left and taken up again.  Nothing here stops an unfinished step:
+   the review says what is still needed.  Nothing is sent to anyone. *@
+<dialog class="ta-steps" aria-labelledby="step-heading" @ref="dialog">
+    <ol class="ta-steps-list" aria-label="Steps">
+        @foreach (var (index, step) in PersonDetailsSteps.All.Index())
+        {
+            <li>
+                <button type="button" aria-current="@(step == current ? "step" : null)" @onclick="() => GoAsync(step.Slug)">
+                    @if (step.IsDone(Details))
+                    {
+                        <span class="ta-steps-mark is-done" role="img" aria-label="Done">✓</span>
+                    }
+                    else
+                    {
+                        <span class="ta-steps-mark">@(index + 1)</span>
+                    }
+                    <span>@step.Label</span>
+                    @if (step.IsOptional(Details))
+                    {
+                        <small>optional</small>
+                    }
+                </button>
+            </li>
+        }
+        <li>
+            <button type="button" aria-current="@(current is null ? "step" : null)" @onclick="() => GoAsync(Review)">
+                <span class="ta-steps-mark">@Count</span>
+                <span>Review</span>
+            </button>
+        </li>
+    </ol>
+    <div class="ta-steps-body">
+        <div class="ta-steps-top">
+            <progress max="@Count" value="@(position + 1)" aria-hidden="true"></progress>
+            <div>
+                <span class="ta-caption">Step @(position + 1) of @Count</span>
+                <h1 id="step-heading" tabindex="-1" @ref="heading">@(current?.Label ?? "Review")</h1>
+            </div>
+            <button type="button" class="ta-icon-btn" data-close aria-label="Save and close" title="Save and close" @onclick="CloseAsync">×</button>
+        </div>
+        @if (current is not null)
+        {
+            <PersonDetailsForm @key="current" @ref="form" Steps="[current.Slug]" Details="Details" DetailsChanged="DetailsChanged" Email="@Email" Submit="Continue" OnSubmitted="() => Go(position + 1)">
+                <Before>
+                    @if (position > 0)
+                    {
+                        <button type="button" class="ta-btn ta-btn-outline" @onclick="() => GoAsync(PersonDetailsSteps.All[position - 1].Slug)">Back</button>
+                    }
+                </Before>
+            </PersonDetailsForm>
+        }
+        else
+        {
+            <div class="ta-steps-scroll">
+                @foreach (var step in PersonDetailsSteps.All)
+                {
+                    var missing = step.Missing(Details);
+                    <section class="ta-steps-review">
+                        <header>
+                            <h2>@step.Label</h2>
+                            <button type="button" class="ta-btn ta-btn-outline ta-btn-small" aria-label="@($"Edit {step.Label}")" @onclick="() => GoAsync(step.Slug)">Edit</button>
+                        </header>
+                        <dl class="ta-settings-facts">
+                            @foreach (var fact in step.Facts(Details).Where(fact => fact.Answer is not null))
+                            {
+                                <div><dt>@fact.Label</dt><dd>@fact.Answer</dd></div>
+                            }
+                        </dl>
+                        @if (missing.Count > 0)
+                        {
+                            <p class="ta-steps-needed">Still needed: @string.Join(", ", missing)</p>
+                        }
+                    </section>
+                }
+            </div>
+            <div class="ta-form-actions">
+                <button type="button" class="ta-btn ta-btn-outline" @onclick="() => Go(position - 1)">Back</button>
+                <button type="button" class="ta-btn ta-btn-primary" @onclick="CloseAsync">Done</button>
+            </div>
+        }
+    </div>
+</dialog>
+
+@code {
+    /// <summary>The last step's place in the address: everything answered, and what isn't.</summary>
+    public const string Review = "review";
+
+    private static readonly int Count = PersonDetailsSteps.All.Count + 1;
+
+    private ElementReference dialog, heading;
+    private IJSObjectReference? module;
+    private PersonDetailsForm? form;
+    private PersonDetailsStep? current, shown;
+    private int position;
+    private bool isOpen, isLeaving;
+
+    /// <summary>The step's place in the address; one that isn't a step is the first.</summary>
+    [Parameter, EditorRequired] public string Step { get; set; } = "";
+
+    /// <summary>The details as kept.</summary>
+    [Parameter, EditorRequired] public PersonDetailsAnswer Details { get; set; } = default!;
+
+    [Parameter] public EventCallback<PersonDetailsAnswer> DetailsChanged { get; set; }
+
+    [Parameter] public string? Email { get; set; }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (module is not null)
+            {
+                await module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is gone, and the dialog with it.
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        current = Step.Equals(Review, StringComparison.OrdinalIgnoreCase) ? null : PersonDetailsSteps.All.FirstOrDefault(step => step.Slug.Equals(Step, StringComparison.OrdinalIgnoreCase)) ?? PersonDetailsSteps.All[0];
+        position = current is null ? PersonDetailsSteps.All.Count : PersonDetailsSteps.All.Index().First(step => step.Item == current).Index;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (firstRender)
+            {
+                shown = current;
+                module = await JS.InvokeAsync<IJSObjectReference>("import", Assets["./Components/Shared/PersonDetailsDialog.razor.js"]);
+                await module.InvokeVoidAsync("open", dialog);
+                isOpen = true;
+                await heading.FocusAsync();
+            }
+            else if (isOpen && shown != current)
+            {
+                (shown, isLeaving) = (current, false);
+                await heading.FocusAsync();   // so a screen reader says the new step
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page went before the dialog opened.
+        }
+    }
+
+    private void Go(int to) => Navigation.NavigateTo($"settings/details/{(to < PersonDetailsSteps.All.Count ? PersonDetailsSteps.All[to].Slug : Review)}");
+
+    /// <summary>Goes to another step once this one is saved.</summary>
+    private async Task GoAsync(string slug)
+    {
+        if (await SaveAsync())
+        {
+            Navigation.NavigateTo($"settings/details/{slug}");
+        }
+    }
+
+    /// <summary>Saves and closes.  If this step can't be saved it says so, and closes without it when asked again.</summary>
+    private async Task CloseAsync()
+    {
+        if (await SaveAsync() || isLeaving)
+        {
+            try
+            {
+                if (module is not null)
+                {
+                    await module.InvokeVoidAsync("close", dialog);
+                }
+            }
+            catch (JSDisconnectedException)
+            {
+                // The page is gone, and the dialog with it.
+            }
+
+            Navigation.NavigateTo("settings/profile");
+        }
+
+        isLeaving = true;
+    }
+
+    private async Task<bool> SaveAsync() => current is null || form is null || await form.SaveAsync();
+}

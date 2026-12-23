@@ -4258,3 +4258,53 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 .ta-crop-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .ta-crop-actions .ta-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .ta-crop-choose:focus-within { outline: 2px solid var(--ta-green-dark); outline-offset: 2px; }
+
+/* The person's details, a step at a time: how far along on their profile, and the dialog. */
+.ta-field small { color: var(--ta-text-muted); font-size: 12px; }
+.ta-details-progress { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--ta-border); }
+.ta-details-progress h2 { margin: 0; font-size: 15px; font-weight: 500; }
+.ta-details-progress-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-top: 16px; font-size: 14px; }
+.ta-details-progress-row .ta-btn { margin-left: auto; }
+.ta-details-progress progress, .ta-steps-top progress { appearance: none; width: 184px; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--ta-green-light); }
+.ta-details-progress progress::-webkit-progress-bar, .ta-steps-top progress::-webkit-progress-bar { background: var(--ta-green-light); }
+.ta-details-progress progress::-webkit-progress-value, .ta-steps-top progress::-webkit-progress-value { background: var(--ta-green-dark); }
+.ta-details-progress progress::-moz-progress-bar, .ta-steps-top progress::-moz-progress-bar { background: var(--ta-green-dark); }
+html:has(.ta-steps[open]) { overflow: hidden; }
+.ta-steps { width: min(880px, calc(100vw - 32px)); height: min(720px, calc(100dvh - 32px)); max-width: none; max-height: none; padding: 0; border: 0; border-radius: 16px; overflow: hidden; background: var(--ta-bg); color: var(--ta-text); font-family: var(--ta-sans); }
+.ta-steps::backdrop { background: rgba(0, 0, 0, 0.45); }
+.ta-steps[open] { display: grid; grid-template-columns: 248px minmax(0, 1fr); }
+.ta-steps-list { margin: 0; padding: 24px 12px; list-style: none; overflow-y: auto; background: var(--ta-bg-secondary); border-right: 1px solid var(--ta-border); }
+.ta-steps-list button { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ta-text-muted); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.ta-steps-list button:hover { color: var(--ta-text); }
+.ta-steps-list button[aria-current] { background: var(--ta-green-light); color: var(--ta-text); font-weight: 500; }
+.ta-steps-list button:focus-visible { outline: 2px solid var(--ta-green-dark); outline-offset: -2px; }
+.ta-steps-list small { font-size: 12px; font-weight: 400; }
+.ta-steps-mark { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--ta-border-strong); border-radius: 50%; font-size: 12px; }
+.ta-steps-mark.is-done { border-color: var(--ta-green-dark); background: var(--ta-green-dark); color: #fff; }
+.ta-steps-body { display: flex; flex-direction: column; min-height: 0; }
+.ta-steps-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 24px 0 32px; }
+.ta-steps-top h1 { margin: 0; font-family: var(--ta-sans); font-size: 20px; font-weight: 500; }
+.ta-steps-top h1:focus { outline: none; }
+.ta-steps-top progress { display: none; }
+.ta-steps .ta-form { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 0; }
+.ta-steps .ta-form-fields { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ta-steps .ta-steps-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 32px 24px; }
+.ta-steps .ta-form-actions { justify-content: space-between; margin: 0; padding: 16px 32px; border-top: 1px solid var(--ta-border); }
+.ta-steps .ta-form-actions .ta-btn-primary { margin-left: auto; }
+.ta-steps .ta-problems { margin: 0; padding: 12px 32px; border-radius: 0; }
+.ta-steps-review { padding: 16px 0; border-bottom: 1px solid var(--ta-border); }
+.ta-steps-review:last-child { border-bottom: 0; }
+.ta-steps-review header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.ta-steps-review h2 { margin: 0; font-size: 15px; font-weight: 500; }
+.ta-steps-review dd { overflow-wrap: anywhere; }
+.ta-steps-needed { margin: 8px 0 0; color: var(--ta-moved-down); font-size: 14px; }
+@media (max-width: 720px) {
+    .ta-steps { width: 100vw; height: 100dvh; border-radius: 0; }
+    .ta-steps[open] { grid-template-columns: 1fr; }
+    .ta-steps-list { display: none; }
+    .ta-steps-top { position: relative; padding: 24px 16px 12px; }
+    .ta-steps-top progress { display: block; position: absolute; inset: 0 0 auto; width: 100%; height: 4px; border-radius: 0; }
+    .ta-steps .ta-steps-scroll { padding: 4px 16px 24px; }
+    .ta-steps .ta-form-actions { padding: 12px 16px; }
+    .ta-steps .ta-problems { padding: 12px 16px; }
+}

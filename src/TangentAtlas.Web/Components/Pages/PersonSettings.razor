@@ -1,5 +1,6 @@
 @page "/settings"
 @page "/settings/{Section}"
+@page "/settings/details/{Step}"
 @attribute [Authorize]
 @layout TangentAtlas.Web.Components.Layout.AppLayout
 @inherits LedgerPage
@@ -7,7 +8,9 @@
 @inject PublicSelf Self
 @* The person's own settings (founder, December 22): their picture and what we call them, then everything an identity check
    might ask, apart from both.  Laid out as a member's settings are.  Whether a portfolio is published, and what it is called,
-   are the portfolio's own.  A ledger that doesn't keep people's details leaves only the picture. *@
+   are the portfolio's own.  A ledger that doesn't keep people's details leaves only the picture.
+   The details are first collected a step at a time, in a dialog over Profile (founder, December 23); the sections are for
+   changing them afterwards. *@
 <PageTitle>Settings · Tangent Atlas</PageTitle>
 <SectionContent SectionName="app-title">Settings</SectionContent>
 
@@ -34,26 +37,44 @@
                 }
                 @if (details is not null)
                 {
-                    <PersonDetailsForm @key="current" Section="@current.Slug" @bind-Details="details" SignInName="@Person?.DisplayName" Email="@Person?.Email" />
+                    <PersonDetailsForm @key="current" Steps="@current.Steps" @bind-Details="details" SignInName="@Person?.DisplayName" Email="@Person?.Email" />
+                    @if (current == Sections[0])
+                    {
+                        var needed = PersonDetailsSteps.All.Where(step => !step.IsOptional(details)).ToList();
+                        var done = needed.Count(step => step.IsDone(details));
+                        <div class="ta-details-progress">
+                            <h2>Your details for a broker</h2>
+                            <p class="ta-caption">What a broker is likely to ask before it opens an account.</p>
+                            <div class="ta-details-progress-row">
+                                <progress max="@needed.Count" value="@done" aria-label="Steps done"></progress>
+                                <span>@done of @needed.Count steps</span>
+                                <a class="ta-btn ta-btn-primary" href="@($"settings/details/{needed.Find(step => !step.IsDone(details))?.Slug ?? PersonDetailsDialog.Review}")">@(done == 0 ? "Start" : done < needed.Count ? "Continue" : "Review")</a>
+                            </div>
+                        </div>
+                    }
                 }
             </section>
         </div>
+        @if (details is not null && Step is not null)
+        {
+            <PersonDetailsDialog Step="@Step" @bind-Details="details" Email="@Person?.Email" />
+        }
     }
 </div>
 
 @code {
-    /// <summary>A section: its place in the address, and its name.</summary>
-    private sealed record SettingsSection(string Slug, string Label);
+    /// <summary>A section: its place in the address, its name, and the steps whose questions it has.</summary>
+    private sealed record SettingsSection(string Slug, string Label, params string[] Steps);
 
     private static readonly SettingsSection[] Sections =
     [
-        new("profile", "Profile"),
-        new("identity", "Name and identity"),
-        new("contact", "Contact"),
-        new("employment", "Employment"),
-        new("finances", "Finances"),
-        new("disclosures", "Disclosures"),
-        new("trusted-contact", "Trusted contact"),
+        new("profile", "Profile", "profile"),
+        new("identity", "Name and identity", "name", "citizenship", "government-id"),
+        new("contact", "Contact", "contact"),
+        new("employment", "Employment", "employment"),
+        new("finances", "Finances", "finances", "investing"),
+        new("disclosures", "Disclosures", "disclosures"),
+        new("trusted-contact", "Trusted contact", "trusted-contact"),
     ];
 
     private PersonDetailsAnswer? details;
@@ -62,6 +83,9 @@
 
     /// <summary>The section in the address; Profile when none is named.</summary>
     [Parameter] public string? Section { get; set; }
+
+    /// <summary>The step of the dialog in the address; null when it is closed.</summary>
+    [Parameter] public string? Step { get; set; }
 
     [CascadingParameter] private Task<AuthenticationState>? SignIn { get; set; }
 

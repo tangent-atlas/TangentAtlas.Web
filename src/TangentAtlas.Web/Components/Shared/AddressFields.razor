@@ -1,7 +1,7 @@
 @* A postal address in a form.  What it is filled into is the caller's own. *@
 <ChoiceField Label="Country" Choices="PersonChoices.Countries" @bind-Value="Address.Country" Autocomplete="@Fill("country")" />
 <TextField Label="Street" @bind-Value="Address.Street" Autocomplete="@Fill("address-line1")" />
-<TextField Label="Apartment or unit" @bind-Value="Address.Unit" Autocomplete="@Fill("address-line2")" />
+<TextField Label="Apartment or unit" Optional @bind-Value="Address.Unit" Autocomplete="@Fill("address-line2")" />
 <TextField Label="City" @bind-Value="Address.City" Autocomplete="@Fill("address-level2")" />
 @if (Address.Country is "USA")
 {

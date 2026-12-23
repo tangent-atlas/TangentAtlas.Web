@@ -38,6 +38,43 @@ public sealed class PersonSettingsTests(SignedInLedgerSiteFactory factory) : ICl
         Assert.Contains(shown, page, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("name", "Step 1 of 10", "value=\"Patricia\"")]
+    [InlineData("contact", "Step 2 of 10", "value=\"1 Main St\"")]
+    [InlineData("citizenship", "Step 3 of 10", "Ends in 9999")]
+    [InlineData("government-id", "Step 4 of 10", "ID type")]
+    [InlineData("employment", "Step 5 of 10", "Self-employed")]
+    [InlineData("finances", "Step 6 of 10", "Main source of funds")]
+    [InlineData("investing", "Step 7 of 10", "Risk tolerance")]
+    [InlineData("disclosures", "Step 8 of 10", "publicly traded company")]
+    [InlineData("trusted-contact", "Step 9 of 10", "Relationship")]
+    [InlineData("review", "Step 10 of 10", "Still needed: Date of birth")]
+    [InlineData("nonsense", "Step 1 of 10", "First name")]
+    public async Task TheDialogAsksAStepAtATime(string step, string position, string shown)
+    {
+        factory.Ledger.Community["me/details"] = Details;
+        var page = await this.PageAsync($"/settings/details/{step}");
+        var dialog = page[page.IndexOf("<dialog class=\"ta-steps\"", StringComparison.Ordinal)..];
+        Assert.Contains(position, dialog, StringComparison.Ordinal);
+        Assert.Contains(shown, dialog, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ALedgerThatKeepsNoDetailsHasNoDialog()
+    {
+        factory.Ledger.Community.Remove("me/details");
+        Assert.DoesNotContain("ta-steps", await this.PageAsync("/settings/details/name"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheProfileSaysHowFarAlongTheyAre()
+    {
+        factory.Ledger.Community["me/details"] = """{"version":1,"firstName":"Patricia","lastName":"Example","dateOfBirth":"1980-02-29"}""";
+        var page = await this.PageAsync("/settings");
+        Assert.Contains("1 of 7 steps", page, StringComparison.Ordinal);
+        Assert.Contains("settings/details/contact", page, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task TheMenuHasTheirDisplayName()
     {
