@@ -1238,7 +1238,7 @@ h1:focus {
    ===================== */
 
 .ta-app {
-    --ta-rail: 64px;
+    --ta-rail: 88px;
     --ta-rail-open: 232px;
     --ta-app-bg: #f4f5f3;
     display: flex;
@@ -1328,13 +1328,12 @@ h1:focus {
     font-weight: 500;
 }
 
-.ta-rail-text {
-    opacity: 0;
-    transition: opacity 0.1s ease;
-}
-
-.ta-app:has(.ta-rail-toggle:checked) .ta-rail-text {
-    opacity: 1;
+/* Closed, each function's name is under its icon: an icon alone went unnoticed (founder, December 22). */
+@media (min-width: 761px) {
+    .ta-app:has(.ta-rail-toggle:not(:checked)) .ta-rail { padding: 12px 4px; }
+    .ta-app:has(.ta-rail-toggle:not(:checked)) .ta-rail-brand { justify-content: center; }
+    .ta-app:has(.ta-rail-toggle:not(:checked)) .ta-rail-wordmark { display: none; }
+    .ta-app:has(.ta-rail-toggle:not(:checked)) .ta-rail-link { flex-direction: column; justify-content: center; gap: 4px; height: 56px; padding: 0; font-size: 12px; line-height: 16px; }
 }
 
 .ta-rail-toggle:focus-visible ~ .ta-rail .ta-rail-brand {
@@ -1448,10 +1447,6 @@ h1:focus {
         width: var(--ta-rail-open);
         transform: translateX(-100%);
         transition: transform 0.15s ease;
-    }
-
-    .ta-rail-text {
-        opacity: 1;
     }
 
     .ta-app:has(.ta-rail-toggle:checked) .ta-rail {
@@ -3524,7 +3519,33 @@ tr.ta-line-restricted td {
 .ta-alert-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
 .ta-alert { display: flex; align-items: center; gap: 16px; }
 .ta-alert .ta-severity { width: 32px; height: 32px; }
-.ta-alert-message { font-size: 16px; color: #000; }
+.ta-alert-message { font-size: 16px; color: #000; flex: 1; min-width: 0; }
+
+/* Clears an alert for the person; above the card's own link. */
+.ta-alert-clear {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    margin-left: auto;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ta-text-muted);
+    cursor: pointer;
+}
+
+    .ta-alert-clear:hover:not(:disabled) { background: rgba(0, 0, 0, 0.06); color: #000; }
+    .ta-alert-clear:focus-visible { outline: 2px solid var(--ta-green-dark); }
+    .ta-alert-clear:disabled { opacity: 0.35; cursor: default; }
+    .ta-alert-clear .ta-icon { width: 18px; height: 18px; }
+
+.ta-alert-problem { font-size: 13px; color: #a32d2d; }
 
 .ta-severity { flex: none; stroke-linecap: round; stroke-linejoin: round; }
 .ta-severity-shape { stroke: none; }
@@ -4171,3 +4192,141 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 }
 
     .ta-holding-add .ta-btn { display: inline-flex; align-items: center; gap: 8px; }
+
+/* A person as others see them (Avatar): their picture, or their initials. */
+.ta-avatar { flex: none; display: block; border-radius: 50%; object-fit: cover; }
+.ta-avatar-letters { display: grid; place-items: center; color: #fff; font-weight: 500; line-height: 1; }
+
+/* The leaderboard (founder, December 22): one card, nothing else. */
+.ta-board-card { padding: 0; overflow: hidden; }
+.ta-board-empty { margin: 0; }
+.ta-board-scroll { overflow-x: auto; }
+
+.ta-board { width: 100%; min-width: 760px; border-collapse: separate; border-spacing: 0; }
+
+    .ta-board th,
+    .ta-board td {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--ta-border);
+        text-align: right;
+        vertical-align: middle;
+        font-weight: 400;
+    }
+
+    .ta-board td { font-family: var(--ta-figures); font-variant-numeric: tabular-nums; }
+    .ta-board thead th { font-size: 13px; font-weight: 500; color: var(--ta-text-muted); white-space: nowrap; }
+    .ta-board th:nth-child(1), .ta-board td:nth-child(1) { width: 11%; padding-left: 24px; text-align: left; white-space: nowrap; }
+    .ta-board th:nth-child(2) { width: 33%; text-align: left; }
+    .ta-board th:last-child, .ta-board td:last-child { padding-right: 24px; }
+    .ta-board > :last-child > tr:last-child > * { border-bottom: 0; }
+    .ta-board .ta-board-yours > * { background: var(--ta-green-light); }
+    .ta-board tfoot > tr > * { border-top: 4px double var(--ta-border-strong); }
+
+.ta-board-rank { display: inline-block; min-width: 24px; font: 600 18px var(--ta-figures); }
+.ta-board-up, .ta-board-down { font-size: 13px; color: var(--ta-green-dark); }
+.ta-board-down { color: #8a4b08; }
+.ta-board-who { display: flex; align-items: center; gap: 12px; }
+.ta-board-name { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.ta-board-score, .ta-board td.ta-board-score { font: 600 17px var(--ta-figures); font-variant-numeric: tabular-nums; }
+.ta-board-you { margin: -4px 0; font-size: 12px; font-weight: 500; line-height: 16px; padding: 4px 8px; border-radius: 100px; color: #fff; background: var(--ta-green-dark); }
+.ta-board-pages { display: flex; align-items: center; justify-content: center; gap: 16px; font-size: 14px; }
+
+/* On a phone the rank, the person and the score are in view; the rest is a swipe away. */
+@media (max-width: 640px) {
+    .ta-board { min-width: 632px; }
+    .ta-board th, .ta-board td { padding: 12px 8px; white-space: nowrap; }
+    .ta-board th:nth-child(1), .ta-board td:nth-child(1) { width: 56px; padding-left: 16px; }
+    .ta-board th:nth-child(2) { width: 168px; white-space: normal; }
+    .ta-board-who { gap: 8px; }
+    .ta-board-name { flex-wrap: wrap; column-gap: 8px; row-gap: 4px; }
+    .ta-board-you { margin: 0; }
+}
+
+/* The mark on a published portfolio's own page. */
+.ta-public-link { font-size: 12px; font-weight: 500; line-height: 16px; padding: 4px 8px; border-radius: 100px; color: var(--ta-green-dark); background: var(--ta-green-light); text-decoration: none; }
+
+/* A portfolio's switch for the leaderboard, in its settings. */
+.ta-publish { display: flex; flex-direction: column; gap: 8px; margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--ta-border); }
+.ta-publish p { margin: 0; }
+.ta-publish-switch { display: flex; align-items: center; gap: 12px; align-self: flex-start; font-size: 15px; font-weight: 500; cursor: pointer; }
+.ta-publish-switch:has(:disabled) { cursor: not-allowed; }
+.ta-switch { appearance: none; position: relative; flex: none; width: 40px; height: 24px; margin: 0; border-radius: 12px; background: var(--ta-text-muted); cursor: inherit; transition: background 0.15s ease; }
+.ta-switch::before { content: ""; position: absolute; top: 4px; left: 4px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.15s ease; }
+.ta-switch:checked { background: var(--ta-green-dark); }
+.ta-switch:checked::before { transform: translateX(16px); }
+.ta-switch:disabled { opacity: 0.5; }
+.ta-switch:focus-visible { outline: 2px solid var(--ta-green-dark); outline-offset: 2px; }
+
+/* The person's own settings: their picture and its cropping. */
+.ta-form-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.ta-form-fields h2 { margin: 24px 0 0; padding-top: 24px; border-top: 1px solid var(--ta-border); font-size: 15px; font-weight: 500; }
+.ta-form-fields .ta-field { grid-template-columns: 184px 1fr; margin: 12px 0; }
+.ta-form-fields .ta-field .ta-input { width: 100%; max-width: 344px; }
+.ta-form-fields .ta-caption { margin: 8px 0; }
+.ta-form-fields .ta-settings-facts { margin-bottom: 12px; }
+.ta-form .ta-check, .ta-form-fields .ta-check { display: flex; align-items: center; gap: 12px; margin-top: 24px; font-size: 14px; }
+.ta-form .ta-check input, .ta-form-fields .ta-check input, .ta-question input { width: 16px; height: 16px; margin: 0; accent-color: var(--ta-green-dark); }
+.ta-profile-picture + .ta-form { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--ta-border); }
+@media (max-width: 720px) { .ta-settings-nav a { flex: none; } }
+@media (max-width: 520px) { .ta-settings-facts div { grid-template-columns: 1fr; gap: 4px; } .ta-form-fields .ta-field { grid-template-columns: 1fr; } .ta-form-fields .ta-field .ta-input { max-width: none; } }
+.ta-question { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; padding: 16px 0; border: 0; font-size: 14px; }
+.ta-question legend { padding: 0; font-weight: 400; font-size: 14px; }
+.ta-question label { display: flex; align-items: center; gap: 8px; }
+.ta-profile-picture { display: flex; flex-wrap: wrap; gap: 32px; margin-top: 24px; }
+.ta-crop { position: relative; width: 256px; height: 256px; }
+.ta-crop canvas { display: block; border-radius: 12px; cursor: grab; touch-action: none; }
+.ta-crop canvas[hidden] { display: none; }
+.ta-crop:has(canvas:not([hidden]))::after { content: ""; position: absolute; inset: 0; border-radius: 12px; pointer-events: none; background: radial-gradient(circle closest-side, transparent 98%, var(--ta-green-dark) 98.5%, var(--ta-green-dark) 99.5%, rgba(255, 255, 255, 0.6) 100%); }
+.ta-crop-tools { flex: 1 1 280px; display: flex; flex-direction: column; gap: 16px; }
+.ta-crop-field { display: flex; flex-direction: column; gap: 8px; font-size: 14px; font-weight: 500; }
+.ta-crop-field[hidden] { display: none; }
+.ta-crop-tools input[type="range"] { width: 100%; accent-color: var(--ta-green-dark); }
+.ta-crop-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.ta-crop-actions .ta-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.ta-crop-choose:focus-within { outline: 2px solid var(--ta-green-dark); outline-offset: 2px; }
+
+/* The person's details, a step at a time, in a dialog. */
+.ta-field small { color: var(--ta-text-muted); font-size: 12px; }
+.ta-steps-top progress { appearance: none; width: 184px; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--ta-green-light); }
+.ta-steps-top progress::-webkit-progress-bar { background: var(--ta-green-light); }
+.ta-steps-top progress::-webkit-progress-value { background: var(--ta-green-dark); }
+.ta-steps-top progress::-moz-progress-bar { background: var(--ta-green-dark); }
+html:has(.ta-steps[open]) { overflow: hidden; }
+.ta-steps { width: min(880px, calc(100vw - 32px)); height: min(720px, calc(100dvh - 32px)); max-width: none; max-height: none; padding: 0; border: 0; border-radius: 16px; overflow: hidden; background: var(--ta-bg); color: var(--ta-text); font-family: var(--ta-sans); }
+.ta-steps::backdrop { background: rgba(0, 0, 0, 0.45); }
+.ta-steps[open] { display: grid; grid-template-columns: 248px minmax(0, 1fr); }
+.ta-steps-list { margin: 0; padding: 24px 12px; list-style: none; overflow-y: auto; background: var(--ta-bg-secondary); border-right: 1px solid var(--ta-border); }
+.ta-steps-list button { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ta-text-muted); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.ta-steps-list button:hover { color: var(--ta-text); }
+.ta-steps-list button[aria-current] { background: var(--ta-green-light); color: var(--ta-text); font-weight: 500; }
+.ta-steps-list button:focus-visible { outline: 2px solid var(--ta-green-dark); outline-offset: -2px; }
+.ta-steps-list small { font-size: 12px; font-weight: 400; }
+.ta-steps-mark { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--ta-border-strong); border-radius: 50%; font-size: 12px; }
+.ta-steps-mark.is-done { border-color: var(--ta-green-dark); background: var(--ta-green-dark); color: #fff; }
+.ta-steps-body { display: flex; flex-direction: column; min-height: 0; }
+.ta-steps-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 24px 24px 0 32px; }
+.ta-steps-top h1 { margin: 0; font-family: var(--ta-sans); font-size: 20px; font-weight: 500; }
+.ta-steps-top h1:focus { outline: none; }
+.ta-steps-top progress { display: none; }
+.ta-steps .ta-form { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 0; }
+.ta-steps .ta-form-fields { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ta-steps .ta-steps-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 32px 24px; }
+.ta-steps .ta-form-actions { justify-content: space-between; margin: 0; padding: 16px 32px; border-top: 1px solid var(--ta-border); }
+.ta-steps .ta-form-actions .ta-btn-primary { margin-left: auto; }
+.ta-steps .ta-problems { margin: 0; padding: 12px 32px; border-radius: 0; }
+.ta-steps-review { padding: 16px 0; border-bottom: 1px solid var(--ta-border); }
+.ta-steps-review:last-child { border-bottom: 0; }
+.ta-steps-review header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.ta-steps-review h2 { margin: 0; font-size: 15px; font-weight: 500; }
+.ta-steps-review dd { overflow-wrap: anywhere; }
+.ta-steps-needed { margin: 8px 0 0; color: var(--ta-moved-down); font-size: 14px; }
+@media (max-width: 720px) {
+    .ta-steps { width: 100vw; height: 100dvh; border-radius: 0; }
+    .ta-steps[open] { grid-template-columns: 1fr; }
+    .ta-steps-list { display: none; }
+    .ta-steps-top { position: relative; padding: 24px 16px 12px; }
+    .ta-steps-top progress { display: block; position: absolute; inset: 0 0 auto; width: 100%; height: 4px; border-radius: 0; }
+    .ta-steps .ta-steps-scroll { padding: 4px 16px 24px; }
+    .ta-steps .ta-form-actions { padding: 12px 16px; }
+    .ta-steps .ta-problems { padding: 12px 16px; }
+}

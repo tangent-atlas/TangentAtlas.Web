@@ -1,0 +1,101 @@
+@page "/settings"
+@page "/settings/{Section}"
+@page "/settings/details/{Step}"
+@attribute [Authorize]
+@layout TangentAtlas.Web.Components.Layout.AppLayout
+@inherits LedgerPage
+@using TangentAtlas.Web.Community
+@inject PublicSelf Self
+@* The person's own settings (founder, December 22): their picture and the name others see, then everything an identity check
+   might ask, apart from both.  Laid out as a member's settings are.  Whether a portfolio is published, and what it is called,
+   are the portfolio's own.  A ledger that doesn't keep people's details leaves only the picture.
+   The dialog that asks for the details a step at a time has an address and no link to it: it is for when a person must give
+   them, before trading at a real broker (founder, December 23). *@
+<PageTitle>Settings · Tangent Atlas</PageTitle>
+<SectionContent SectionName="app-title">Settings</SectionContent>
+
+<div class="ta-dashboard-main">
+    @if ((LedgerProblem ?? problem) is { } message)
+    {
+        <div class="ta-status" role="status"><span class="ta-chip ta-chip-warning">Ledger</span><span>@message</span></div>
+    }
+    else if (isRead)
+    {
+        var current = details is null ? Sections[0] : Sections.FirstOrDefault(section => section.Slug.Equals(Section, StringComparison.OrdinalIgnoreCase)) ?? Sections[0];
+        <div class="ta-settings">
+            <nav class="ta-settings-nav" aria-label="Settings">
+                @foreach (var section in details is null ? Sections.Take(1) : Sections)
+                {
+                    <a href="@($"settings/{section.Slug}")" aria-current="@(section == current ? "page" : null)">@section.Label</a>
+                }
+            </nav>
+            <section class="ta-card ta-settings-section" aria-labelledby="section-heading">
+                <h1 id="section-heading" class="ta-card-title">@current.Label</h1>
+                @if (current == Sections[0])
+                {
+                    <PersonPicture Name="@(Self.DisplayName ?? Person?.DisplayName)" />
+                    <DisplayNameForm />
+                }
+                else if (details is not null)
+                {
+                    <PersonDetailsForm @key="current" Steps="@current.Steps" @bind-Details="details" Email="@Person?.Email" />
+                }
+            </section>
+        </div>
+        @if (details is not null && Step is not null)
+        {
+            <PersonDetailsDialog Step="@Step" @bind-Details="details" Email="@Person?.Email" />
+        }
+    }
+</div>
+
+@code {
+    /// <summary>A section: its place in the address, its name, and the steps whose questions it has.</summary>
+    private sealed record SettingsSection(string Slug, string Label, params string[] Steps);
+
+    private static readonly SettingsSection[] Sections =
+    [
+        new("profile", "Profile"),
+        new("identity", "Name and identity", "name", "citizenship", "government-id"),
+        new("contact", "Contact", "contact"),
+        new("employment", "Employment", "employment"),
+        new("finances", "Finances", "finances", "investing"),
+        new("disclosures", "Disclosures", "disclosures"),
+        new("trusted-contact", "Trusted contact", "trusted-contact"),
+    ];
+
+    private PersonDetailsAnswer? details;
+    private string? problem;
+    private bool isRead;
+
+    /// <summary>The section in the address; Profile when none is named.</summary>
+    [Parameter] public string? Section { get; set; }
+
+    /// <summary>The step of the dialog in the address; null when it is closed.</summary>
+    [Parameter] public string? Step { get; set; }
+
+    [CascadingParameter] private Task<AuthenticationState>? SignIn { get; set; }
+
+    [Inject] private IServiceProvider Provider { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        if (Lease is null || SignIn is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var user = (await SignIn).User;
+            await Self.LoadAsync(user);
+            details = await Provider.GetRequiredService<PersonDetailsClient>().GetAsync(user, CancellationToken.None);
+            isRead = true;
+        }
+        catch (LedgerUnavailableException exception)
+        {
+            problem = exception.Message;
+        }
+    }
+}

@@ -96,6 +96,7 @@ public static class LedgerProjection
 
                 // Its errors and warnings (founder, November 28: cleared before the statistics are looked at), each named by
                 // what it's about and opening its page.
+                var settings = partition.UserSettings.Where(setting => setting.UserId == me).ToDictionary(setting => setting.Name, setting => setting.Value, StringComparer.Ordinal);
                 foreach (var alert in partition.Alerts)
                 {
                     var (subject, href) = alert.Node switch
@@ -108,7 +109,7 @@ public static class LedgerProjection
                     };
                     if (alert.Node.NodeStatus == NodeStatus.Active || alert.Node.NodeType == NodeType.Asset)
                     {
-                        alerts.Add(new AlertView(alert.AlertId, alert.Severity, alert.Message, subject, href, alert.Detail));
+                        alerts.Add(new AlertView(alert.AlertId, alert.Severity, alert.Message, subject, href, alert.Detail, alert.NodeId, alert.RowVersion, settings.GetValueOrDefault(AlertView.ClearedSettingOf(alert.AlertId)) == AlertView.ClearedValueOf(alert.RowVersion)));
                     }
                 }
 

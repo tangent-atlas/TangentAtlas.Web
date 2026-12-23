@@ -5,6 +5,8 @@
 @using AtlasLedger.Model
 @inject MarketReturns Returns
 @inject PortfolioDrafts Drafts
+@inject PublicSelf Self
+@using TangentAtlas.Web.Community
 @* One portfolio, as the workspace (founder, November 27).  On the left, Members (its portfolios and accounts, laid out as
    on the dashboard; "+ New" adds either in it), then Strategy (founder, November 29, as "Managed as"; renamed December 8): how it is managed, one of three
    modes (Manual, Target weights, Personal index; or as the portfolio above it, when one has a mode), each with its own
@@ -142,8 +144,19 @@
             <PortfolioCard Portfolio="portfolio" Title="Summary" Compact="true" ShowTemperature="true" ShowStatus="false" HistoryStocks="HistoryInvested(portfolio)" ShowBar="false" Places="2" History="History(portfolio)" HistoryPeriod="@historyPeriod" HistoryChanged="@(RiskChanged || CompaniesChanged || IndexChanged || ModeChanged || weights.Count > 0 || added.Count + removed.Count > 0)">
                 <Tools>
                     @{ var inside = portfolio.Portfolios.Count + portfolio.Accounts.Count + (portfolio.Charts?.Count ?? 0); }
+                    @if (IsPublic)
+                    {
+                        <a class="ta-public-link" href="leaderboard">Public</a>
+                    }
                     <MemberMenu Name="@portfolio.Name" SettingsHref="@($"portfolios/{portfolio.PortfolioId}/settings")" Busy="@(saving || !RendererInfo.IsInteractive)" OnDelete="DeleteSelfAsync"
-                                Problem="@(inside > 0 ? $"It has {inside} member{(inside == 1 ? "" : "s")} in it: move or delete {(inside == 1 ? "it" : "them")} first." : null)" />
+                                Problem="@(inside > 0 ? $"It has {inside} member{(inside == 1 ? "" : "s")} in it: move or delete {(inside == 1 ? "it" : "them")} first." : null)">
+                        <More>
+                            @if (Self.IsLoaded && (IsPublic || portfolio.BrokerCurrencies.Contains(Currencies.PlayMoney)))
+                            {
+                                <button type="button" role="menuitem" class="ta-menu-with-icon" @onclick="TogglePublicAsync"><Icon Name="leaderboard" />@PublishLabel</button>
+                            }
+                        </More>
+                    </MemberMenu>
                 </Tools>
             </PortfolioCard>
         </section>
@@ -1120,6 +1133,58 @@
         try
         {
             await Lease.CloseAsync(nodeId, CancellationToken.None);
+        }
+        catch (LedgerWriteException exception)
+        {
+            saveProblem = exception.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    /// <summary>Whether this is the portfolio the person has published to the leaderboard.</summary>
+    private bool IsPublic => Self.Entry?.PortfolioId == PortfolioId;
+
+    /// <summary>What the ⋯ menu's item does, naming the published portfolio it would replace.</summary>
+    private string PublishLabel => IsPublic ? "Remove from leaderboard"
+        : Self.Entry is { } other ? $"Publish instead of {LedgerProjection.FindPortfolio(Ledger, other.PortfolioId)?.Name ?? "the one you published"}"
+        : "Publish to leaderboard";
+
+    [CascadingParameter] private Task<AuthenticationState>? SignIn { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await base.OnInitializedAsync();
+        if (Lease is null || SignIn is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await Self.LoadAsync((await SignIn).User);
+        }
+        catch (LedgerUnavailableException)
+        {
+            // The menu leaves the leaderboard out; the portfolio doesn't need it.
+        }
+    }
+
+    /// <summary>Publishes this portfolio, or takes it off the leaderboard: the switch in its settings, from its ⋯ menu.</summary>
+    private async Task TogglePublicAsync()
+    {
+        if (saving || SignIn is null || Lease?.NewPortfolioContextOf(PortfolioId) is not { } household)
+        {
+            return;
+        }
+
+        (saving, saveProblem) = (true, null);
+        try
+        {
+            var user = (await SignIn).User;
+            await (IsPublic ? Self.UnpublishAsync(user) : Self.PublishAsync(user, household.TenantId, PortfolioId));
         }
         catch (LedgerWriteException exception)
         {

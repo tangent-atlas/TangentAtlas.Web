@@ -68,6 +68,12 @@ public sealed class StandInLedger : HttpMessageHandler
     /// <summary>Gets or sets a value indicating whether whether the ledger has measured the Joe 10 portfolio yet (its statistics exist after its first close).</summary>
     public bool IsPortfolioMeasured { get; set; } = true;
 
+    /// <summary>Gets what the ledger answers about public profiles and the leaderboard: a path (after /v1/) and its JSON; any other is 404.</summary>
+    public Dictionary<string, string> Community { get; } = [];
+
+    /// <summary>Gets or sets what the ledger answers to a change to them (a PUT or a DELETE); 404 until set.</summary>
+    public Func<HttpRequestMessage, HttpResponseMessage>? OnCommunityChange { get; set; }
+
     public static PositionDto Holding(Guid account, Guid asset, AssetType type, decimal quantity, string currency = "USD") => new()
     {
         AccountId = account,
@@ -123,6 +129,16 @@ public sealed class StandInLedger : HttpMessageHandler
         if (request.Method == HttpMethod.Post)
         {
             return await this.WriteAsync(request, cancellationToken);
+        }
+
+        if (request.Method == HttpMethod.Put || request.Method == HttpMethod.Delete)
+        {
+            return this.OnCommunityChange?.Invoke(request) ?? new HttpResponseMessage(HttpStatusCode.NotFound);
+        }
+
+        if (this.Community.TryGetValue(path["/v1/".Length..], out var answered))
+        {
+            return Ok(answered);
         }
 
         if (request.RequestUri.AbsolutePath == "/v1/me/tenants")

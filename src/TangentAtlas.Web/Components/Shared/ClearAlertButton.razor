@@ -1,0 +1,47 @@
+@* Clears an alert for the person (Don, December 22, 2026): it leaves their dashboard and lists until what it says changes, or it
+   ends and happens again.  It corrects nothing: the compliance page still lists it, under Cleared, while it is true. *@
+@if (problem is not null)
+{
+    <span class="ta-alert-problem" role="status">@problem</span>
+}
+<button type="button" class="ta-alert-clear" title="Clear" aria-label="@($"Clear: {Alert.Message} {Alert.Subject}")" disabled="@(clearing || Lease is null || !RendererInfo.IsInteractive)" @onclick="ClearAsync">
+    <Icon Name="close" />
+</button>
+
+@code {
+    private bool clearing;
+    private string? problem;
+
+    /// <summary>The alert.</summary>
+    [Parameter, EditorRequired] public AlertView Alert { get; set; } = default!;
+
+    /// <summary>The person's live ledger; the button does nothing without it.</summary>
+    [Parameter] public LiveLedgerLease? Lease { get; set; }
+
+    private async Task ClearAsync()
+    {
+        if (clearing || Lease is not { } lease)
+        {
+            return;
+        }
+
+        clearing = true;
+        problem = null;
+        try
+        {
+            await lease.SetSettingAsync(Alert.NodeId, Alert.ClearedSetting, Alert.ClearedValue, CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is LedgerWriteException or LedgerUnavailableException or HttpRequestException)
+        {
+            problem = "Not cleared. Try again.";
+        }
+        catch (ObjectDisposedException)
+        {
+            // The page closed first.
+        }
+        finally
+        {
+            clearing = false;
+        }
+    }
+}

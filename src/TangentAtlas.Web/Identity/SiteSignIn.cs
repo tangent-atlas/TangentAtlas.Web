@@ -11,7 +11,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Identity.Web;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using TangentAtlas.Web.Community;
 using TangentAtlas.Web.Ledger;
+using TangentAtlas.Web.People;
 
 /// <summary>
 /// Sign-in for the website: OpenID Connect against the external tenant's sign-up-and-sign-in user flow, kept in a cookie.
@@ -46,6 +48,7 @@ public static class SiteSignIn
         services.AddSingleton(provider);
         services.AddSingleton(ledger);
         services.AddScoped<TangentAtlas.Web.Ledger.PortfolioDrafts>();   // a portfolio page's uncommitted changes, per connection
+        services.AddScoped<PublicSelf>();   // the person, as the pages show them, per connection
 
         // The five-year preview's returns, worked out once and shared: registered with or without a ledger, since the
         // dashboard's cards ask for them (founder, December 17), and a page without a ledger simply never fills them.
@@ -100,6 +103,8 @@ public static class SiteSignIn
                 client.Timeout = TimeSpan.FromSeconds(75);
             });
             services.AddSingleton<LiveLedgers>();
+            services.AddSingleton<CommunityClient>();
+            services.AddSingleton<PersonDetailsClient>();
         }
         else
         {

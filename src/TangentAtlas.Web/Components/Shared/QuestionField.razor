@@ -1,0 +1,16 @@
+@* A question answered yes or no, or not yet. *@
+<fieldset class="ta-question">
+    <legend>@Question</legend>
+    <label><input type="radio" name="@name" checked="@(Value is true)" @onchange="() => ValueChanged.InvokeAsync(true)" /> Yes</label>
+    <label><input type="radio" name="@name" checked="@(Value is false)" @onchange="() => ValueChanged.InvokeAsync(false)" /> No</label>
+</fieldset>
+
+@code {
+    private readonly string name = $"question-{Guid.NewGuid():N}";
+
+    [Parameter, EditorRequired] public string Question { get; set; } = "";
+
+    [Parameter] public bool? Value { get; set; }
+
+    [Parameter] public EventCallback<bool?> ValueChanged { get; set; }
+}

@@ -1,0 +1,173 @@
+@implements IAsyncDisposable
+@using TangentAtlas.Web.Community
+@inject IJSRuntime JS
+@inject PublicSelf Self
+@* A person's picture, in their settings.  The browser crops and shrinks it and sends only that, so the original, with whatever
+   it says of where it was taken, never leaves their device. *@
+@{ var picture = Self.Profile?.AvatarId; }
+<div class="ta-profile-picture">
+    <div class="ta-crop">
+        <canvas width="256" height="256" hidden="@(!cropping)" tabindex="0" role="img" aria-label="Your picture. Drag it, or use the arrow keys, to move it." @ref="canvas"></canvas>
+        @if (!cropping)
+        {
+            <Avatar ProfileId="Self.Profile?.ProfileId ?? Guid.Empty" Name="@Name" AvatarId="picture" Size="256" />
+        }
+    </div>
+    <div class="ta-crop-tools">
+        <p class="ta-caption">Others see it beside your name on the leaderboard.</p>
+        <label class="ta-crop-field" hidden="@(!cropping)">
+            <span>Zoom</span>
+            <input type="range" min="1" max="4" step="0.01" value="1" @ref="zoom" />
+        </label>
+        <div class="ta-crop-actions">
+            @if (cropping)
+            {
+                <button type="button" class="ta-btn ta-btn-primary" disabled="@busy" @onclick="SavePictureAsync">Save picture</button>
+            }
+            <label class="ta-btn ta-btn-outline ta-crop-choose">
+                @(cropping || picture is not null ? "Choose another" : "Choose a picture")
+                <input type="file" accept="image/*" class="ta-visually-hidden" disabled="@(busy || !RendererInfo.IsInteractive)" @ref="file" />
+            </label>
+            @if (cropping)
+            {
+                <button type="button" class="ta-btn ta-btn-outline" disabled="@busy" @onclick="() => cropping = false">Cancel</button>
+            }
+            else if (picture is not null)
+            {
+                <button type="button" class="ta-btn ta-btn-outline" disabled="@(busy || !RendererInfo.IsInteractive)" @onclick="RemovePictureAsync">Remove</button>
+            }
+        </div>
+        @if (pictureProblem is not null)
+        {
+            <p class="ta-problem" role="alert">@pictureProblem</p>
+        }
+    </div>
+</div>
+
+@code {
+    private ElementReference canvas, zoom, file;
+    private IJSObjectReference? module, cropper;
+    private DotNetObjectReference<PersonPicture>? self;
+    private string? pictureProblem;
+    private bool busy, cropping;
+
+    [CascadingParameter] private Task<AuthenticationState>? SignIn { get; set; }
+
+    /// <summary>The name whose initials stand in for a picture.</summary>
+    [Parameter] public string? Name { get; set; }
+
+    [Inject] private IServiceProvider Provider { get; set; } = default!;
+
+    private CommunityClient Client => Provider.GetRequiredService<CommunityClient>();
+
+    /// <summary>The browser has a picture to crop.</summary>
+    [JSInvokable]
+    public void Chosen()
+    {
+        (cropping, pictureProblem) = (true, null);
+        StateHasChanged();
+    }
+
+    /// <summary>The browser couldn't use the file.</summary>
+    [JSInvokable]
+    public void Refused(string reason)
+    {
+        pictureProblem = reason;
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (this.cropper is not null)
+            {
+                await this.cropper.DisposeAsync();
+            }
+
+            if (this.module is not null)
+            {
+                await this.module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is gone, and the picture with it.
+        }
+
+        this.self?.Dispose();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        this.self = DotNetObjectReference.Create(this);
+        try
+        {
+            this.module = await JS.InvokeAsync<IJSObjectReference>("import", Assets["./Components/Shared/PersonPicture.razor.js"]);
+            this.cropper = await this.module.InvokeAsync<IJSObjectReference>("attach", this.canvas, this.zoom, this.file, this.self);
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page closed first.
+        }
+    }
+
+    private async Task SavePictureAsync()
+    {
+        pictureProblem = await ChangeAsync(async user =>
+        {
+            using var png = new MemoryStream();
+            try
+            {
+                await using var picture = await this.cropper!.InvokeAsync<IJSStreamReference>("read");
+                await using var stream = await picture.OpenReadStreamAsync(CommunityClient.LargestPicture);
+                await stream.CopyToAsync(png);
+            }
+            catch (Exception exception) when (exception is JSException or ArgumentOutOfRangeException)
+            {
+                throw new LedgerWriteException("That picture couldn't be read. Try another.", exception);
+            }
+
+            Self.Set(await Client.SetPictureAsync(user, png.ToArray(), CancellationToken.None));
+            cropping = false;
+        });
+    }
+
+    private async Task RemovePictureAsync()
+    {
+        pictureProblem = await ChangeAsync(async user =>
+        {
+            await Client.RemovePictureAsync(user, CancellationToken.None);
+            Self.Set(Self.Profile! with { AvatarId = null });
+        });
+    }
+
+    /// <summary>Makes a change, one at a time; the answer is why it wasn't made, if it wasn't.</summary>
+    private async Task<string?> ChangeAsync(Func<System.Security.Claims.ClaimsPrincipal, Task> change)
+    {
+        if (busy || SignIn is null)
+        {
+            return null;
+        }
+
+        busy = true;
+        try
+        {
+            await change((await SignIn).User);
+            return null;
+        }
+        catch (LedgerWriteException exception)
+        {
+            return exception.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

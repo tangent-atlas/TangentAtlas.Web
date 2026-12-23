@@ -9,6 +9,7 @@ else
 {
     <ItemMenu Label="@($"Actions for {Name}")">
         <a role="menuitem" class="ta-menu-with-icon" href="@SettingsHref"><Icon Name="settings" />Settings</a>
+        @More
         <button type="button" role="menuitem" class="ta-menu-danger ta-menu-with-icon" disabled="@(Busy || !OnDelete.HasDelegate)" @onclick="() => confirming = true"><Icon Name="delete" />Delete</button>
     </ItemMenu>
 }
@@ -26,6 +27,9 @@ else
     [Parameter] public string? Problem { get; set; }
 
     [Parameter] public bool Busy { get; set; }
+
+    /// <summary>More to do to it, between Settings and Delete: a portfolio's leaderboard entry.</summary>
+    [Parameter] public RenderFragment? More { get; set; }
 
     /// <summary>Deletes (closes) it, once the person has confirmed; the page then leaves for the one above.</summary>
     [Parameter] public EventCallback OnDelete { get; set; }

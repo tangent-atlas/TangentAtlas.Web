@@ -5,22 +5,22 @@
 @using AtlasLedger.Model
 @* Compliance, first pass (founder, November 28): everything the ledger's rules have raised, errors first, then warnings,
    then information.  Each is its plain sentence, the particulars under it, and what it's about (opening its page).  Each
-   goes away by itself when its rule is satisfied again.  With none, the page is empty, as a bank's alerts are (founder,
+   goes away by itself when its rule is satisfied again; one the person cleared moves to the end, under Cleared, until then.  With none, the page is empty, as a bank's alerts are (founder,
    December 12: no copy that draws the eye and says nothing). *@
 <PageTitle>Compliance · Tangent Atlas</PageTitle>
 <SectionContent SectionName="app-title"><Breadcrumb Current="Compliance" /></SectionContent>
 
-@{ var alerts = Ledger?.AllAlerts ?? []; }
+@{ var alerts = Ledger?.AllAlerts ?? []; var cleared = Ledger?.ClearedAlerts ?? []; }
 <div class="ta-dashboard-main ta-compliance">
     @if (LedgerProblem is not null)
     {
         <div class="ta-status" role="status"><span class="ta-chip ta-chip-warning">Ledger</span><span>@LedgerProblem</span></div>
     }
 
-    @foreach (var group in alerts.GroupBy(alert => alert.Severity))
+    @foreach (var (title, group) in alerts.GroupBy(alert => alert.Severity).Select(group => (Title(group.Key), group.ToArray())).Append(("Cleared", [.. cleared])).Where(section => section.Item2.Length > 0))
     {
-        <section class="ta-card" aria-labelledby="@($"compliance-{group.Key}")">
-            <h2 id="@($"compliance-{group.Key}")" class="ta-card-title">@Title(group.Key)</h2>
+        <section class="ta-card" aria-labelledby="@($"compliance-{title}")">
+            <h2 id="@($"compliance-{title}")" class="ta-card-title">@title</h2>
             <ul class="ta-compliance-list">
                 @foreach (var alert in group)
                 {
@@ -41,6 +41,10 @@
                                 <span class="ta-compliance-subject">@alert.Subject</span>
                             }
                         </div>
+                        @if (!alert.IsCleared)
+                        {
+                            <ClearAlertButton Alert="alert" Lease="Lease" />
+                        }
                     </li>
                 }
             </ul>

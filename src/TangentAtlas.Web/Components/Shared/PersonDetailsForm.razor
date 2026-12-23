@@ -1,0 +1,119 @@
+@inject PersonDetailsClient Client
+@* Some of a person's own details, and the button that saves them (founder, December 22: every field an identity check might
+   need).  All of it is optional here: a broker's application will say what it needs. *@
+<form class="ta-form" autocomplete="on" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+    <fieldset class="ta-form-fields" disabled="@(saving || !RendererInfo.IsInteractive)">
+        <div class="ta-steps-scroll">
+            @foreach (var step in Steps)
+            {
+                @if (step != Steps[0])
+                {
+                    <h2>@PersonDetailsSteps.All.First(one => one.Slug == step).Label</h2>
+                }
+                <PersonDetailsFields Step="@step" Draft="draft" Kept="Details" Email="@Email" />
+            }
+        </div>
+        @if (problem is not null)
+        {
+            <p class="ta-problems" role="alert">@problem</p>
+        }
+        <div class="ta-form-actions">
+            @Before
+            <button type="submit" class="ta-btn ta-btn-primary">@(saving ? "Saving…" : Submit)</button>
+            @if (saved && !OnSubmitted.HasDelegate)
+            {
+                <span class="ta-hint" role="status">Saved.</span>
+            }
+        </div>
+    </fieldset>
+</form>
+
+@code {
+    private PersonDetailsAnswer draft = new();
+    private PersonDetailsAnswer? drafted;
+    private string? problem;
+    private bool saving, saved;
+
+    /// <summary>Which questions it asks, by their steps.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<string> Steps { get; set; } = [];
+
+    /// <summary>The details as kept.</summary>
+    [Parameter, EditorRequired] public PersonDetailsAnswer Details { get; set; } = default!;
+
+    [Parameter] public EventCallback<PersonDetailsAnswer> DetailsChanged { get; set; }
+
+    [Parameter] public string? Email { get; set; }
+
+    /// <summary>What the button says.</summary>
+    [Parameter] public string Submit { get; set; } = "Save";
+
+    /// <summary>What stands before the button.</summary>
+    [Parameter] public RenderFragment? Before { get; set; }
+
+    /// <summary>Raised once the button has saved them, for a form that leads somewhere.</summary>
+    [Parameter] public EventCallback OnSubmitted { get; set; }
+
+    [CascadingParameter] private Task<AuthenticationState>? SignIn { get; set; }
+
+    /// <summary>Starts again from the details whenever they change: another form on the page may have saved them.</summary>
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(drafted, Details))
+        {
+            (drafted, draft) = (Details, CopyOf(Details));
+        }
+    }
+
+    /// <summary>Saves what has been typed, if anything has.</summary>
+    /// <returns>False if it couldn't be; the form says why.</returns>
+    public async Task<bool> SaveAsync()
+    {
+        if (saving || SignIn is null)
+        {
+            return false;
+        }
+
+        (saving, saved, problem) = (true, false, null);
+        StateHasChanged();
+        try
+        {
+            if (CopyOf(draft) != CopyOf(Details))
+            {
+                var kept = await Client.SaveAsync((await SignIn).User, draft, CancellationToken.None);
+                await DetailsChanged.InvokeAsync(kept);
+            }
+
+            return saved = true;
+        }
+        catch (LedgerWriteException exception)
+        {
+            problem = exception.Message;
+            return false;
+        }
+        finally
+        {
+            saving = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (await SaveAsync())
+        {
+            await OnSubmitted.InvokeAsync();
+        }
+    }
+
+    /// <summary>A copy to change, so what isn't saved is forgotten with the form.  An address with only its country is none.</summary>
+    private static PersonDetailsAnswer CopyOf(PersonDetailsAnswer details) => details with
+    {
+        HomeAddress = CopyOf(details.HomeAddress),
+        MailingAddress = CopyOf(details.MailingAddress),
+        EmployerAddress = CopyOf(details.EmployerAddress),
+        TrustedContactAddress = CopyOf(details.TrustedContactAddress),
+    };
+
+    private static PersonAddressAnswer? CopyOf(PersonAddressAnswer? address) =>
+        address is null || address with { Country = null } == new PersonAddressAnswer() ? null : address with { };
+}

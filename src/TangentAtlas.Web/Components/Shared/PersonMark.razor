@@ -1,0 +1,49 @@
+@implements IDisposable
+@using TangentAtlas.Web.Community
+@inject PublicSelf Self
+@* The signed-in person in the top bar: their picture, or the initials of their display name; or, for its menu, the name
+   itself.  Until they choose one, it is the name they signed in with. *@
+@if (NameOnly)
+{
+    @Name
+}
+else if (Self.Profile is { AvatarId: { } picture } profile)
+{
+    <Avatar ProfileId="profile.ProfileId" Name="@Name" AvatarId="picture" Size="40" />
+}
+else
+{
+    @Initials.Of(Name)
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    [Parameter] public string? SignInName { get; set; }
+
+    [Parameter] public bool NameOnly { get; set; }
+
+    private string? Name => Self.DisplayName ?? SignInName;
+
+    public void Dispose() => Self.Changed -= OnChanged;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Self.Changed += OnChanged;
+        if (AuthenticationState is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await Self.LoadAsync((await AuthenticationState).User);
+        }
+        catch (LedgerUnavailableException)
+        {
+            // The initials stay; a page that needs the profile says what is wrong.
+        }
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+}
