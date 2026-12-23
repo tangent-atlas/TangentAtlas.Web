@@ -1,42 +1,42 @@
 @page "/signup"
 <PageTitle>Sign up · Tangent Atlas</PageTitle>
 
-<div class="ta-container ta-page ta-page-narrow">
-    <h1 class="ta-page-title">Create your account</h1>
-    <p class="ta-lead">Tangent Atlas is in beta. Before you sign up, here is where things stand, in plain words.</p>
+@* One thing to do (founder, December 23): what a broker or a bank will ask can wait until the person has an account.
+   DRAFT for counsel's review: the beta line, which stands in for the notice people used to tick. *@
+<div class="ta-container ta-signup">
+    <div class="ta-signup-copy">
+        <h1 class="ta-hero-title">Play money. Real&nbsp;bragging rights.</h1>
+        <p class="ta-hero-lead">Build a portfolio with play money, and see how it ranks.</p>
+        <div class="ta-signup-actions">
+            <a href="/account/signup" class="ta-btn ta-btn-primary ta-btn-large" data-enhance-nav="false">Create your account</a>
+            <a href="/account/signin" data-enhance-nav="false">I already have one</a>
+        </div>
+        <p class="ta-caption">Tangent Atlas is in beta. It’s a tool, not an adviser.</p>
+    </div>
 
-    @* DRAFT for counsel's review (the widened limited-scope opinion): the beta notice. *@
-    <ul class="ta-notice">
-        <li>
-            <span class="ta-notice-title">It's a beta.</span>
-            Some of what our home page describes isn't built yet. Features open in stages, and we'll tell you as each one does.
-        </li>
-        <li>
-            <span class="ta-notice-title">Your money stays where it is.</span>
-            Tangent Atlas never holds your money. It stays at your own bank and your own broker.
-        </li>
-        <li>
-            <span class="ta-notice-title">Nothing moves unless you say so.</span>
-            Tangent Atlas acts only on the rules you set.
-        </li>
-        <li>
-            <span class="ta-notice-title">It's a tool, not an adviser.</span>
-            It carries out your instructions. It doesn't recommend investments or give tax or legal advice.
-        </li>
-        <li>
-            <span class="ta-notice-title">Beta software can make mistakes.</span>
-            Check what you see here against your bank's and your broker's own statements.
-        </li>
-    </ul>
-
-    <form method="get" action="/account/signup" class="ta-signup-form" data-enhance="false">
-        <label class="ta-check">
-            <input type="checkbox" name="understood" value="yes" required />
-            <span>I've read this and understand that Tangent Atlas is in beta.</span>
-        </label>
-        <button type="submit" class="ta-btn ta-btn-primary ta-btn-large">Continue to create your account</button>
-    </form>
-
-    <p class="ta-small">How we handle your information: <a href="/privacy">Privacy</a>.</p>
-    <p class="ta-small">Already have an account? <a href="/account/signin" data-enhance-nav="false">Sign in</a></p>
+    @* Made-up people, and no figures: a picture of the leaderboard, not a claim about anyone's results. *@
+    <div class="ta-signup-board" aria-hidden="true">
+        <ol>
+            @foreach (var (place, name, colour, line) in Board)
+            {
+                <li class="@(colour is null ? "ta-signup-you" : null)">
+                    <span>@place</span>
+                    <span class="ta-avatar ta-avatar-letters" style="@(colour is null ? null : $"background: {colour}")">@(colour is null ? "★" : TangentAtlas.Web.Community.Initials.Of(name))</span>
+                    <span>@name</span>
+                    <svg viewBox="0 0 96 32"><polyline points="@line" /></svg>
+                </li>
+            }
+        </ol>
+    </div>
 </div>
+
+@code {
+    private static readonly (int Place, string Name, string? Colour, string Line)[] Board =
+    [
+        (1, "Quiet Tern", "#2f5f8a", "2,28 18,24 32,26 48,16 62,18 78,8 94,4"),
+        (2, "Marsh Wren", "#7a5a24", "2,26 18,20 32,22 48,18 62,12 78,14 94,6"),
+        (3, "You", null, "2,30 18,26 32,28 48,20 62,16 78,10 94,2"),
+        (4, "Old Compass", "#5f4b8b", "2,22 18,24 32,16 48,20 62,14 78,16 94,10"),
+        (5, "Tall Pines", "#8a3b3b", "2,24 18,18 32,22 48,20 62,22 78,14 94,14"),
+    ];
+}

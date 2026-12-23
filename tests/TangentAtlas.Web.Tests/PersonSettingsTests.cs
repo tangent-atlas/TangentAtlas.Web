@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 /// <summary>The person's own settings: their picture, and the details an identity check asks for.</summary>
 public sealed class PersonSettingsTests(SignedInLedgerSiteFactory factory) : IClassFixture<SignedInLedgerSiteFactory>
 {
-    private const string Details = """{"version":3,"displayName":"Paddy","firstName":"Patricia","lastName":"Example","taxIdType":"Ssn","taxIdEnding":"9999","homeAddress":{"street":"1 Main St","country":"USA"},"isControlPerson":true}""";
+    private const string Details = """{"version":3,"firstName":"Patricia","lastName":"Example","taxIdType":"Ssn","taxIdEnding":"9999","homeAddress":{"street":"1 Main St","country":"USA"},"isControlPerson":true}""";
 
     [Fact]
     public async Task ALedgerThatKeepsNoDetailsLeavesThePicture()
@@ -22,7 +22,6 @@ public sealed class PersonSettingsTests(SignedInLedgerSiteFactory factory) : ICl
     }
 
     [Theory]
-    [InlineData("", "Display name", "value=\"Paddy\"")]
     [InlineData("identity", "Date of birth", "value=\"Patricia\"")]
     [InlineData("identity", "Taxpayer number", "Ends in 9999")]
     [InlineData("contact", "ZIP code", "value=\"1 Main St\"")]
@@ -67,18 +66,13 @@ public sealed class PersonSettingsTests(SignedInLedgerSiteFactory factory) : ICl
     }
 
     [Fact]
-    public async Task TheProfileSaysHowFarAlongTheyAre()
+    public async Task TheProfileAndTheMenuHaveTheirDisplayName()
     {
-        factory.Ledger.Community["me/details"] = """{"version":1,"firstName":"Patricia","lastName":"Example","dateOfBirth":"1980-02-29"}""";
-        var page = await this.PageAsync("/settings");
-        Assert.Contains("1 of 7 steps", page, StringComparison.Ordinal);
-        Assert.Contains("settings/details/contact", page, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task TheMenuHasTheirDisplayName()
-    {
-        factory.Ledger.Community["me/details"] = Details;
+        factory.Ledger.Community["me/profile"] = """{"profileId":"30000000-0000-0000-0000-000000000003","displayName":"Paddy","avatarId":null}""";
+        var profile = await this.PageAsync("/settings");
+        Assert.Contains("value=\"Paddy\"", profile, StringComparison.Ordinal);
+        Assert.Contains("the name others see", profile, StringComparison.Ordinal);
+        Assert.DoesNotContain("broker", profile[profile.IndexOf("<h1", StringComparison.Ordinal)..], StringComparison.OrdinalIgnoreCase);
         var page = await this.PageAsync("/dashboard");
         Assert.Contains("ta-app-person-name\">Paddy", page, StringComparison.Ordinal);
         Assert.DoesNotContain("home page", page, StringComparison.Ordinal);

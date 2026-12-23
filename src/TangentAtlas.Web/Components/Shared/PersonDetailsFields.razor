@@ -2,10 +2,6 @@
    only by its ending. *@
 @switch (Step)
 {
-    case "profile":
-        <TextField Label="Display name" @bind-Value="Draft.DisplayName" Placeholder="@SignInName" Autocomplete="nickname" />
-        <p class="ta-caption">What we call you here. Others don’t see it.</p>
-        break;
     case "name":
         <TextField Label="First name" @bind-Value="Draft.FirstName" Autocomplete="given-name" />
         <TextField Label="Middle name" Optional @bind-Value="Draft.MiddleName" Autocomplete="additional-name" />
@@ -121,7 +117,7 @@
 }
 
 @code {
-    /// <summary>Which step: its slug in <see cref="PersonDetailsSteps"/>, or "profile".</summary>
+    /// <summary>Which step: its slug in <see cref="PersonDetailsSteps"/>.</summary>
     [Parameter, EditorRequired] public string Step { get; set; } = "";
 
     /// <summary>The answers, changed as they are given.</summary>
@@ -129,8 +125,6 @@
 
     /// <summary>The details as kept.</summary>
     [Parameter, EditorRequired] public PersonDetailsAnswer Kept { get; set; } = default!;
-
-    [Parameter] public string? SignInName { get; set; }
 
     [Parameter] public string? Email { get; set; }
 

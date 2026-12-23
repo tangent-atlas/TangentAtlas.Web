@@ -1,6 +1,4 @@
-@inject PublicSelf Self
 @inject PersonDetailsClient Client
-@using TangentAtlas.Web.Community
 @* Some of a person's own details, and the button that saves them (founder, December 22: every field an identity check might
    need).  All of it is optional here: a broker's application will say what it needs. *@
 <form class="ta-form" autocomplete="on" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
@@ -12,7 +10,7 @@
                 {
                     <h2>@PersonDetailsSteps.All.First(one => one.Slug == step).Label</h2>
                 }
-                <PersonDetailsFields Step="@step" Draft="draft" Kept="Details" SignInName="@SignInName" Email="@Email" />
+                <PersonDetailsFields Step="@step" Draft="draft" Kept="Details" Email="@Email" />
             }
         </div>
         @if (problem is not null)
@@ -43,8 +41,6 @@
     [Parameter, EditorRequired] public PersonDetailsAnswer Details { get; set; } = default!;
 
     [Parameter] public EventCallback<PersonDetailsAnswer> DetailsChanged { get; set; }
-
-    [Parameter] public string? SignInName { get; set; }
 
     [Parameter] public string? Email { get; set; }
 
@@ -84,7 +80,6 @@
             if (CopyOf(draft) != CopyOf(Details))
             {
                 var kept = await Client.SaveAsync((await SignIn).User, draft, CancellationToken.None);
-                Self.SetDisplayName(kept.DisplayName);
                 await DetailsChanged.InvokeAsync(kept);
             }
 

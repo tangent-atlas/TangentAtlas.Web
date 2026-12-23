@@ -9,7 +9,7 @@ using System.Security.Claims;
 using TangentAtlas.Web.Ledger;
 
 /// <summary>
-/// What people choose to show one another, read and changed in the ledger as the person: their picture, the
+/// What people choose to show one another, read and changed in the ledger as the person: their name and picture, the
 /// portfolio they have published, and the leaderboard.  It is outside their households, so it isn't part of their live
 /// ledger, and it is asked for each time.
 /// </summary>
@@ -22,7 +22,7 @@ public sealed class CommunityClient(IHttpClientFactory httpClients, IServiceScop
     public const int LargestPicture = 300 * 1024;
 
     /// <summary>Which version of the publish switch's words the person agreed to; change it when they change.</summary>
-    public const string Wording = "2026-12-22";
+    public const string Wording = "2026-12-23";
 
     /// <summary>The person's public profile; null if they have none.</summary>
     public Task<ProfileAnswer?> GetProfileAsync(ClaimsPrincipal user, CancellationToken cancellationToken) =>
@@ -43,6 +43,11 @@ public sealed class CommunityClient(IHttpClientFactory httpClients, IServiceScop
         using var response = await this.SendAsync(user, HttpMethod.Get, $"v1/avatars/{avatarId}", null, cancellationToken);
         return response.IsSuccessStatusCode ? await response.Content.ReadAsByteArrayAsync(cancellationToken) : null;
     }
+
+    /// <summary>Sets the name others see, making the person's profile the first time.</summary>
+    /// <exception cref="LedgerWriteException">The ledger didn't take it; the message says why.</exception>
+    public Task<ProfileAnswer> SetDisplayNameAsync(ClaimsPrincipal user, string displayName, CancellationToken cancellationToken) =>
+        this.WriteAsync<ProfileAnswer>(user, HttpMethod.Put, "v1/me/profile", JsonContent.Create(new { displayName }), "Your display name wasn't saved.", cancellationToken);
 
     /// <summary>Replaces the person's picture, making their profile the first time.</summary>
     /// <exception cref="LedgerWriteException">The ledger didn't take it.</exception>

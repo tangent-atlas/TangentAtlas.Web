@@ -190,7 +190,7 @@
     private string? Description => Portfolio is { } portfolio ? portfolio.Description : Account?.Description;
 
     /// <summary>The published portfolio this one would replace, as the household calls it; null if none.</summary>
-    private string? Replaced => Self.Entry is { } entry && entry.PortfolioId != MemberId ? LedgerProjection.FindPortfolio(Ledger, entry.PortfolioId)?.Name ?? entry.PublicName : null;
+    private string? Replaced => Self.Entry is { } entry && entry.PortfolioId != MemberId ? LedgerProjection.FindPortfolio(Ledger, entry.PortfolioId)?.Name ?? "the one you published" : null;
 
     /// <summary>Its own page's address: what the sections hang off.</summary>
     private string Base => Portfolio is null ? $"accounts/{MemberId}" : $"portfolios/{MemberId}";

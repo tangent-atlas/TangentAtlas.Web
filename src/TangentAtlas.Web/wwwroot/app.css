@@ -455,36 +455,87 @@ h1:focus {
     font-weight: 500;
 }
 
-.ta-notice {
-    list-style: none;
-    margin: 8px 0;
-    padding: 0;
-    border: 1px solid var(--ta-border);
-    border-radius: 16px;
-    background: var(--ta-bg-secondary);
+/* Sign-up: one thing to do, beside a taste of the leaderboard. */
+.ta-signup {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 384px), 1fr));
+    gap: 48px 80px;
+    align-items: center;
+    padding-top: clamp(40px, 9vh, 104px);
+    padding-bottom: 64px;
 }
 
-    .ta-notice li {
-        padding: 16px 24px;
-        font-size: 16px;
-        line-height: 1.6;
-        color: var(--ta-text-body);
-    }
-
-        .ta-notice li + li {
-            border-top: 1px solid var(--ta-border);
-        }
-
-.ta-notice-title {
-    font-weight: 500;
-    color: var(--ta-text);
-}
-
-.ta-signup-form {
+.ta-signup-copy {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: 24px;
+}
+
+    .ta-signup-copy .ta-hero-lead { font-size: 20px; }
+
+.ta-signup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px 24px;
+    margin-top: 8px;
+}
+
+.ta-signup-board {
+    margin: 0;
+    padding: 12px;
+    border-radius: 24px;
+    background: var(--ta-green-light);
+}
+
+    .ta-signup-board ol {
+        display: grid;
+        gap: 8px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    .ta-signup-board li {
+        display: grid;
+        grid-template-columns: 24px 44px 1fr 96px;
+        align-items: center;
+        gap: 16px;
+        padding: 16px 20px;
+        border-radius: 16px;
+        background: var(--ta-bg);
+        font-size: 17px;
+        font-weight: 500;
+    }
+
+    .ta-signup-board .ta-signup-you {
+        background: var(--ta-green-dark);
+        color: #fff;
+        box-shadow: 0 12px 32px rgba(15, 110, 86, 0.28);
+        transform: scale(1.03);
+    }
+
+    .ta-signup-board svg {
+        width: 96px;
+        height: 32px;
+        fill: none;
+        stroke: var(--ta-green);
+        stroke-width: 2.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+
+    .ta-signup-you svg { stroke: #fff; }
+
+    .ta-signup-board .ta-avatar-letters { width: 44px; height: 44px; font-size: 16px; }
+
+    .ta-signup-you .ta-avatar-letters { background: #fff; color: var(--ta-green-dark); }
+
+@media (max-width: 480px) {
+    .ta-signup-board li { grid-template-columns: 16px 36px 1fr 72px; gap: 12px; padding: 12px 16px; font-size: 16px; }
+    .ta-signup-board svg { width: 72px; }
+    .ta-signup-board .ta-avatar-letters { width: 36px; height: 36px; font-size: 14px; }
 }
 
 .ta-check {
@@ -4259,16 +4310,12 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 .ta-crop-actions .ta-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .ta-crop-choose:focus-within { outline: 2px solid var(--ta-green-dark); outline-offset: 2px; }
 
-/* The person's details, a step at a time: how far along on their profile, and the dialog. */
+/* The person's details, a step at a time, in a dialog. */
 .ta-field small { color: var(--ta-text-muted); font-size: 12px; }
-.ta-details-progress { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--ta-border); }
-.ta-details-progress h2 { margin: 0; font-size: 15px; font-weight: 500; }
-.ta-details-progress-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-top: 16px; font-size: 14px; }
-.ta-details-progress-row .ta-btn { margin-left: auto; }
-.ta-details-progress progress, .ta-steps-top progress { appearance: none; width: 184px; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--ta-green-light); }
-.ta-details-progress progress::-webkit-progress-bar, .ta-steps-top progress::-webkit-progress-bar { background: var(--ta-green-light); }
-.ta-details-progress progress::-webkit-progress-value, .ta-steps-top progress::-webkit-progress-value { background: var(--ta-green-dark); }
-.ta-details-progress progress::-moz-progress-bar, .ta-steps-top progress::-moz-progress-bar { background: var(--ta-green-dark); }
+.ta-steps-top progress { appearance: none; width: 184px; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--ta-green-light); }
+.ta-steps-top progress::-webkit-progress-bar { background: var(--ta-green-light); }
+.ta-steps-top progress::-webkit-progress-value { background: var(--ta-green-dark); }
+.ta-steps-top progress::-moz-progress-bar { background: var(--ta-green-dark); }
 html:has(.ta-steps[open]) { overflow: hidden; }
 .ta-steps { width: min(880px, calc(100vw - 32px)); height: min(720px, calc(100dvh - 32px)); max-width: none; max-height: none; padding: 0; border: 0; border-radius: 16px; overflow: hidden; background: var(--ta-bg); color: var(--ta-text); font-family: var(--ta-sans); }
 .ta-steps::backdrop { background: rgba(0, 0, 0, 0.45); }

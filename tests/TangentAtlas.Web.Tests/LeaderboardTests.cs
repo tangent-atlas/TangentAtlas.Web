@@ -16,8 +16,8 @@ using TangentAtlas.Web.Ledger;
 public sealed class LeaderboardTests(SignedInLedgerSiteFactory factory) : IClassFixture<SignedInLedgerSiteFactory>
 {
     private const string Joe10 = "4a6f6531-3020-7061-7065-7200000000a2";
-    private const string Heron = """{"profileId":"10000000-0000-0000-0000-000000000001","avatarId":"20000000-0000-0000-0000-000000000002","publicName":"Green <Heron>","rank":1,"moved":2,"sharpeRatio":2.084,"totalReturn":0.0241,"volatility":0.126,"maximumDrawdown":0.0161,"days":23}""";
-    private const string Kite = """{"profileId":"30000000-0000-0000-0000-000000000003","avatarId":null,"publicName":"Paper Kite","rank":null,"moved":null,"sharpeRatio":null,"totalReturn":null,"volatility":null,"maximumDrawdown":null,"days":0}""";
+    private const string Heron = """{"profileId":"10000000-0000-0000-0000-000000000001","avatarId":"20000000-0000-0000-0000-000000000002","displayName":"Green <Heron>","rank":1,"moved":2,"sharpeRatio":2.084,"totalReturn":0.0241,"volatility":0.126,"maximumDrawdown":0.0161,"days":23}""";
+    private const string Kite = """{"profileId":"30000000-0000-0000-0000-000000000003","avatarId":null,"displayName":"Paper Kite","rank":null,"moved":null,"sharpeRatio":null,"totalReturn":null,"volatility":null,"maximumDrawdown":null,"days":0}""";
 
     private static readonly ClaimsPrincipal Person = new(new ClaimsIdentity(SignedInSiteFactory.Claims, "test"));
 
@@ -58,6 +58,24 @@ public sealed class LeaderboardTests(SignedInLedgerSiteFactory factory) : IClass
     }
 
     [Fact]
+    public async Task SomeoneWhoPublishedWithoutANameIsAskedForOne()
+    {
+        factory.Ledger.Community["leaderboard?page=3"] = $$"""{"date":"2026-12-21","count":1,"rows":[{{Heron}}],"yours":null}""";
+        factory.Ledger.Community["me/leaderboard-entry"] = $$"""{"tenantId":"{{Guid.NewGuid()}}","portfolioId":"{{Joe10}}","publishedAt":"2026-12-22T15:00:00Z"}""";
+        try
+        {
+            Assert.Contains("Choose a display name", await this.PageAsync("/leaderboard?page=3"), StringComparison.Ordinal);
+            factory.Ledger.Community["me/profile"] = """{"profileId":"30000000-0000-0000-0000-000000000003","displayName":"Paper Kite","avatarId":null}""";
+            Assert.DoesNotContain("Choose a display name", await this.PageAsync("/leaderboard?page=3"), StringComparison.Ordinal);
+        }
+        finally
+        {
+            factory.Ledger.Community.Remove("me/leaderboard-entry");
+            factory.Ledger.Community.Remove("me/profile");
+        }
+    }
+
+    [Fact]
     public async Task APortfoliosSettingsHaveThePublishSwitch()
     {
         var page = await this.PageAsync($"/portfolios/{Joe10}/settings");
@@ -76,8 +94,8 @@ public sealed class LeaderboardTests(SignedInLedgerSiteFactory factory) : IClass
     public async Task ARefusalInTheLedgersWordsReachesThePersonAndAnyOtherDoesNot()
     {
         var client = factory.Services.GetRequiredService<CommunityClient>();
-        factory.Ledger.OnCommunityChange = _ => Answer(HttpStatusCode.Conflict, """{"title":"Conflict","detail":"That name can't be shown to others."}""");
-        Assert.Equal("That name can't be shown to others.", (await Assert.ThrowsAsync<LedgerWriteException>(() => client.PublishAsync(Person, Guid.NewGuid(), Guid.NewGuid(), Token))).Message);
+        factory.Ledger.OnCommunityChange = _ => Answer(HttpStatusCode.Conflict, """{"title":"Conflict","detail":"That name is taken."}""");
+        Assert.Equal("That name is taken.", (await Assert.ThrowsAsync<LedgerWriteException>(() => client.PublishAsync(Person, Guid.NewGuid(), Guid.NewGuid(), Token))).Message);
 
         factory.Ledger.OnCommunityChange = _ => Answer(HttpStatusCode.InternalServerError, """{"detail":"SqlException"}""");
         Assert.Equal("It wasn't published.", (await Assert.ThrowsAsync<LedgerWriteException>(() => client.PublishAsync(Person, Guid.NewGuid(), Guid.NewGuid(), Token))).Message);

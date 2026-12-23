@@ -7,6 +7,5 @@ namespace TangentAtlas.Web.Community;
 /// <summary>The portfolio the person has published, as the ledger answers it (<c>v1/me/leaderboard-entry</c>).</summary>
 /// <param name="TenantId">The household it is in.</param>
 /// <param name="PortfolioId">The portfolio.</param>
-/// <param name="PublicName">Its name.</param>
 /// <param name="PublishedAt">When it was published.</param>
-public sealed record EntryAnswer(Guid TenantId, Guid PortfolioId, string PublicName, DateTimeOffset PublishedAt);
+public sealed record EntryAnswer(Guid TenantId, Guid PortfolioId, DateTimeOffset PublishedAt);

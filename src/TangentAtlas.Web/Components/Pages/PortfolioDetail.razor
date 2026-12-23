@@ -1149,7 +1149,7 @@
 
     /// <summary>What the ⋯ menu's item does, naming the published portfolio it would replace.</summary>
     private string PublishLabel => IsPublic ? "Remove from leaderboard"
-        : Self.Entry is { } other ? $"Publish instead of {LedgerProjection.FindPortfolio(Ledger, other.PortfolioId)?.Name ?? other.PublicName}"
+        : Self.Entry is { } other ? $"Publish instead of {LedgerProjection.FindPortfolio(Ledger, other.PortfolioId)?.Name ?? "the one you published"}"
         : "Publish to leaderboard";
 
     [CascadingParameter] private Task<AuthenticationState>? SignIn { get; set; }

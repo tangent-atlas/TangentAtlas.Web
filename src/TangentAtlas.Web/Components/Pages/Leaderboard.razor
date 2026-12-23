@@ -2,8 +2,10 @@
 @attribute [Authorize]
 @layout TangentAtlas.Web.Components.Layout.AppLayout
 @inherits LedgerPage
+@inject PublicSelf Self
 @using TangentAtlas.Web.Community
-@* The leaderboard, and only that (founder, December 22): the portfolios people have published, best Sharpe ratio first, with
+@* The leaderboard, and only that (founder, December 22): one portfolio for each person
+   who has published, under the person's display name (December 23), best Sharpe ratio first, with
    "--" where there is no number yet.  Publishing, and taking a portfolio down, are in the portfolio's own settings and on its ⋯ menu.  The
    person's own row is marked, and follows the table when it is on another page. *@
 <PageTitle>Leaderboard · Tangent Atlas</PageTitle>
@@ -14,7 +16,12 @@
     {
         <div class="ta-status" role="status"><span class="ta-chip ta-chip-warning">Ledger</span><span>@message</span></div>
     }
-    else if (board is { Count: 0 })
+    else if (board is not null && Self is { IsLoaded: true, Entry: not null, DisplayName: null })
+    {
+        <p class="ta-status" role="status"><span><a href="settings/profile">Choose a display name</a> to appear on the leaderboard.</span></p>
+    }
+
+    @if (board is { Count: 0 })
     {
         <section class="ta-card"><p class="ta-board-empty">Nobody has published a portfolio yet.</p></section>
     }
@@ -27,7 +34,7 @@
                     <thead>
                         <tr>
                             <th scope="col">Rank</th>
-                            <th scope="col">Portfolio</th>
+                            <th scope="col">Name</th>
                             <th scope="col">Sharpe ratio</th>
                             <th scope="col">Return</th>
                             <th scope="col">Volatility</th>
@@ -94,7 +101,9 @@
         shown = Page;
         try
         {
-            (board, problem) = (await client.GetBoardAsync((await SignIn).User, Page, CancellationToken.None), null);
+            var user = (await SignIn).User;
+            await Self.LoadAsync(user);
+            (board, problem) = (await client.GetBoardAsync(user, Page, CancellationToken.None), null);
         }
         catch (LedgerUnavailableException exception)
         {
@@ -116,8 +125,8 @@
             </td>
             <th scope="row">
                 <span class="ta-board-who">
-                    <Avatar ProfileId="row.ProfileId" Name="@row.PublicName" AvatarId="row.AvatarId" />
-                    <span class="ta-board-name">@row.PublicName@if (isYours) {<span class="ta-board-you">You</span>}</span>
+                    <Avatar ProfileId="row.ProfileId" Name="@row.DisplayName" AvatarId="row.AvatarId" />
+                    <span class="ta-board-name">@row.DisplayName@if (isYours) {<span class="ta-board-you">You</span>}</span>
                 </span>
             </th>
             <td class="ta-board-score">@BoardFigures.Score(row.SharpeRatio)</td>

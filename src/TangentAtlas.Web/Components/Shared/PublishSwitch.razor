@@ -7,13 +7,18 @@
 <div class="ta-publish">
     <label class="ta-publish-switch">
         <input type="checkbox" role="switch" class="ta-switch" checked="@isPublic" aria-describedby="publish-caption"
-               disabled="@(busy || !Self.IsLoaded || !(isPublic || CanPublish) || !RendererInfo.IsInteractive)" @onchange="ChangeAsync" @key="attempt" />
+               disabled="@(busy || !Self.IsLoaded || !(isPublic || (CanPublish && Self.DisplayName is not null)) || !RendererInfo.IsInteractive)" @onchange="ChangeAsync" @key="attempt" />
         <span>Publish to leaderboard</span>
     </label>
     <p id="publish-caption" class="ta-caption">
-        @if (isPublic || CanPublish)
+        @if (CanPublish && !isPublic && Self is { IsLoaded: true, DisplayName: null })
         {
-            @("Others see its name, your picture and its results, never its value, holdings or trades. ")
+            <a href="settings/profile">Choose a display name</a>
+            @(" first: it is what others see.")
+        }
+        else if (isPublic || CanPublish)
+        {
+            @("Others see your display name, your picture and its results, never its name, value, holdings or trades. ")
             @(isPublic ? "Turning this off deletes its score."
                 : Replaced is { } other ? $"You can publish one portfolio: this replaces {other}, and deletes its score."
                 : "You can publish one portfolio.")

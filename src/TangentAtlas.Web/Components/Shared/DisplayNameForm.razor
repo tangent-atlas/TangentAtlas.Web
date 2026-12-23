@@ -1,0 +1,54 @@
+@using TangentAtlas.Web.Community
+@inject PublicSelf Self
+@* The name others see on the leaderboard (founder, December 23).  The ledger says whether it is free and allowed. *@
+<form class="ta-form" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+    <fieldset class="ta-form-fields" disabled="@(saving || !RendererInfo.IsInteractive)">
+        <TextField Label="Display name" @bind-Value="name" Autocomplete="nickname" />
+        <p class="ta-caption">This is the name others see on the leaderboard.</p>
+        @if (problem is not null)
+        {
+            <p class="ta-problems" role="alert">@problem</p>
+        }
+        <div class="ta-form-actions">
+            <button type="submit" class="ta-btn ta-btn-primary">@(saving ? "Saving…" : "Save")</button>
+            @if (saved)
+            {
+                <span class="ta-hint" role="status">Saved.</span>
+            }
+        </div>
+    </fieldset>
+</form>
+
+@code {
+    private string? name, problem;
+    private bool saving, saved;
+
+    [CascadingParameter] private Task<AuthenticationState>? SignIn { get; set; }
+
+    [Inject] private IServiceProvider Provider { get; set; } = default!;
+
+    protected override void OnInitialized() => name = Self.DisplayName;
+
+    private async Task SaveAsync()
+    {
+        if (saving || SignIn is null)
+        {
+            return;
+        }
+
+        (saving, saved, problem) = (true, false, null);
+        try
+        {
+            Self.Set(await Provider.GetRequiredService<CommunityClient>().SetDisplayNameAsync((await SignIn).User, name ?? string.Empty, CancellationToken.None));
+            (name, saved) = (Self.DisplayName, true);
+        }
+        catch (LedgerWriteException exception)
+        {
+            problem = exception.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}
