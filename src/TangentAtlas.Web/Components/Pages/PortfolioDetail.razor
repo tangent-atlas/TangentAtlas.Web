@@ -360,9 +360,9 @@
     private readonly HashSet<string> removed = new(StringComparer.Ordinal);
     private readonly Dictionary<string, decimal> weights = new(StringComparer.Ordinal);
     private TileView view = TileView.Icons;
-    private string grouping = HoldingsArrangement.Flat;   // the default: by value, icons, no grouping (founder, December 8)
-    private TileSort sort = TileSort.Value;
-    private bool descending = true;
+    private string grouping = HoldingsArrangement.Flat;   // the default: icons, no grouping (founder, December 8)
+    private TileSort sort = TileSort.Rank;   // the default (founder, December 24), first place first; by value where there is no ranking (ShownSort)
+    private bool descending;
     private readonly HashSet<string> closed = new(StringComparer.Ordinal);
     private IReadOnlyList<SecurityChoice>? choices;
     private readonly Dictionary<string, string> names = new(StringComparer.OrdinalIgnoreCase);
@@ -1608,6 +1608,7 @@
 
     private void ChooseOrder(bool isDescending)
     {
+        sort = ShownSort;   // the order reversed is the one shown
         descending = isDescending;
         SaveArrangement();
     }
