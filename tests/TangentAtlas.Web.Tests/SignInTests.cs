@@ -29,7 +29,7 @@ public class SignInTests(ConfiguredSiteFactory factory) : IClassFixture<Configur
     [Fact]
     public async Task SignUpOpensTheUserFlowOnItsSignUpPage()
     {
-        var response = await this.client.GetAsync("/account/signup?understood=yes", TestContext.Current.CancellationToken);
+        var response = await this.client.GetAsync("/account/signup", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         var location = response.Headers.Location!.ToString();
