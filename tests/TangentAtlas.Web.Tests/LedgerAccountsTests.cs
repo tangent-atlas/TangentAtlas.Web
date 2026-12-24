@@ -153,7 +153,7 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         var words = System.Text.RegularExpressions.Regex.Matches(sortMenu, @"role=""menuitemradio"" aria-checked=""(true|false)""[^>]*>([^<]+)</button>")
             .Select(match => (match.Groups[2].Value, match.Groups[1].Value == "true")).ToArray();
         Assert.Equal(
-            [("Value", true), ("Weight", false), ("Ticker", false), ("Name", false), ("Shares", false), ("Descending", true), ("Ascending", false), ("None", true), ("Asset class", false)],
+            [("Ticker", false), ("Name", false), ("Weight", false), ("Shares", false), ("Value", true), ("Descending", true), ("Ascending", false), ("None", true), ("Asset class", false)],
             words);
         Assert.Matches(@"aria-label=""Holdings view""[\s\S]*?aria-checked=""true""[^>]*><svg[\s\S]*?</svg>Icons</button>", html);
         Assert.DoesNotContain("<select class=\"ta-input ta-input-small\" aria-label=\"Group holdings by\"", html, StringComparison.Ordinal);

@@ -258,6 +258,7 @@
             {
                 @* Details, as File Explorer's grouped details: one table, each group a heading row spanning it, its holdings beneath. *@
                 <table class="ta-paper-holdings ta-class-details@(ranks is null ? "" : " ta-details-ranked")">
+                    @* The ranking and the weights first, then the shares, price and value behind them (founder, December 24). *@
                     @* Fixed widths (founder, December 11): a price or a value gaining or losing a digit never moves a column. *@
                     <colgroup>
                         <col class="ta-col-status" />
@@ -266,11 +267,11 @@
                         {
                             <col class="ta-col-rank" />
                         }
+                        <col class="ta-col-current" />
+                        <col class="ta-col-target" />
                         <col class="ta-col-shares" />
                         <col class="ta-col-price" />
                         <col class="ta-col-value" />
-                        <col class="ta-col-current" />
-                        <col class="ta-col-target" />
                         <col class="ta-col-actions" />
                     </colgroup>
                     <thead>
@@ -282,11 +283,11 @@
                             {
                                 <th scope="col" aria-sort="@AriaSort(TileSort.Rank)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Rank)">Rank@(Mark(TileSort.Rank))</button></th>
                             }
+                            <th scope="col" aria-sort="@AriaSort(TileSort.Weight)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Weight)">Current@(Mark(TileSort.Weight))</button></th>
+                            <th scope="col"><span class="ta-sort-btn">Target</span></th>
                             <th scope="col" aria-sort="@AriaSort(TileSort.Shares)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Shares)">Shares@(Mark(TileSort.Shares))</button></th>
                             <th scope="col"><span class="ta-sort-btn">Price</span></th>
                             <th scope="col" aria-sort="@AriaSort(TileSort.Value)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Value)">Value@(Mark(TileSort.Value))</button></th>
-                            <th scope="col" aria-sort="@AriaSort(TileSort.Weight)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Weight)">Current@(Mark(TileSort.Weight))</button></th>
-                            <th scope="col"><span class="ta-sort-btn">Target</span></th>
                             <th scope="col"><span class="ta-visually-hidden">Actions</span></th>
                         </tr>
                     </thead>
@@ -317,6 +318,8 @@
                                         {
                                             <td>@RankOf(line, ranks)</td>
                                         }
+                                        <td>@((line.Weight ?? 0m).ToString("P1", English))</td>
+                                        <td>@TargetCell(line)</td>
                                         @* Cash is a holding like any other (founder, December 11): its shares are its amount, its price one
                                            unit's worth in the portfolio's currency (1.00 in its own). *@
                                         <td title="@line.Quantity.ToString("N0", English)">@Currencies.Compact(line.Quantity)</td>
@@ -336,8 +339,6 @@
                                         @* Whole dollars (founder, December 11): exact, so the column reconciles with the broker's statement and
                                            its rows compare; cents only on prices. *@
                                         <td title="@Figure(line.Value ?? 0m, portfolio.Currency, portfolio.Currency, 0)">@Currencies.Compact(line.Value ?? 0m)</td>
-                                        <td>@((line.Weight ?? 0m).ToString("P1", English))</td>
-                                        <td>@TargetCell(line)</td>
                                         <td class="ta-details-actions">@LineActions(line, "ta-item-menu-margin")</td>
                                     </tr>
                                 }
@@ -1592,9 +1593,12 @@
 
 
 
-    /// <summary>The Sort menu's orders, in File Explorer's words: one each.  Rank only for a personal index, whose stocks have one.</summary>
+    /// <summary>
+    /// The Sort menu's orders, in File Explorer's words: one each, in the order of the Details view's columns (founder,
+    /// December 24; Weight is its Current).  Rank only for a personal index, whose stocks have one.
+    /// </summary>
     private static readonly (TileSort Sort, string Word)[] SortChoices =
-        [(TileSort.Value, "Value"), (TileSort.Weight, "Weight"), (TileSort.Rank, "Rank"), (TileSort.Ticker, "Ticker"), (TileSort.Name, "Name"), (TileSort.Shares, "Shares")];
+        [(TileSort.Ticker, "Ticker"), (TileSort.Name, "Name"), (TileSort.Rank, "Rank"), (TileSort.Weight, "Weight"), (TileSort.Shares, "Shares"), (TileSort.Value, "Value")];
 
     /// <summary>
     /// The Sort menu's groupings: none or by asset class.  By account is built (<see cref="HoldingsArrangement.ByAccount"/>)

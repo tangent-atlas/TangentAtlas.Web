@@ -3611,11 +3611,11 @@ tr.ta-line-restricted td {
 .ta-class-details.ta-details-ranked { min-width: 908px; }
 .ta-class-details .ta-col-status { width: 32px; }
 .ta-class-details .ta-col-rank { width: 76px; }   /* room for the heading with the sort's arrow; the name gives it up */
+.ta-class-details .ta-col-current { width: 84px; }   /* room for 100.0% */
+.ta-class-details .ta-col-target { width: 80px; }
 .ta-class-details .ta-col-shares { width: 72px; }
 .ta-class-details .ta-col-price { width: 88px; }
 .ta-class-details .ta-col-value { width: 116px; }
-.ta-class-details .ta-col-current { width: 84px; }   /* room for 100.0% */
-.ta-class-details .ta-col-target { width: 80px; }
 .ta-class-details .ta-col-actions { width: 40px; }
 .ta-class-details td { overflow: hidden; text-overflow: ellipsis; font-family: var(--ta-figures); font-variant-numeric: tabular-nums; }
 .ta-class-details td.ta-details-actions { overflow: visible; }   /* the row's menu opens out of its cell */
@@ -3633,35 +3633,39 @@ tr.ta-line-restricted td {
     /* On a phone the hidden columns would keep their fixed widths: the table sizes to what it shows instead. */
     .ta-class-details { table-layout: auto; min-width: 0; }
 
-    /* Price and Target are a column further along than on the account page's table. */
+    /* A phone leaves out Target and Price: the other figures show, whatever the account page's table hides. */
     .ta-class-details th:nth-child(3),
     .ta-class-details td:nth-child(3),
-    .ta-class-details th:nth-child(6),
-    .ta-class-details td:nth-child(6) {
+    .ta-class-details th:nth-child(5),
+    .ta-class-details td:nth-child(5),
+    .ta-class-details th:nth-child(7),
+    .ta-class-details td:nth-child(7) {
         display: table-cell;
     }
 
     .ta-class-details th:nth-child(4),
     .ta-class-details td:nth-child(4),
-    .ta-class-details th:nth-child(7),
-    .ta-class-details td:nth-child(7) {
+    .ta-class-details th:nth-child(6),
+    .ta-class-details td:nth-child(6) {
         display: none;
     }
 
     .ta-class-details.ta-details-ranked { min-width: 0; }
 
-    /* With the rank column before Shares, every column after it is one further along. */
+    /* With the rank column after the name, every column after it is one further along. */
     .ta-details-ranked th:nth-child(4),
     .ta-details-ranked td:nth-child(4),
-    .ta-details-ranked th:nth-child(7),
-    .ta-details-ranked td:nth-child(7) {
+    .ta-details-ranked th:nth-child(6),
+    .ta-details-ranked td:nth-child(6),
+    .ta-details-ranked th:nth-child(8),
+    .ta-details-ranked td:nth-child(8) {
         display: table-cell;
     }
 
     .ta-details-ranked th:nth-child(5),
     .ta-details-ranked td:nth-child(5),
-    .ta-details-ranked th:nth-child(8),
-    .ta-details-ranked td:nth-child(8) {
+    .ta-details-ranked th:nth-child(7),
+    .ta-details-ranked td:nth-child(7) {
         display: none;
     }
 }
