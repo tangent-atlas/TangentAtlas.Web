@@ -19,8 +19,11 @@ public sealed class MarketReturns(TimeProvider clock)
     /// <summary>The years a preview covers.</summary>
     public const int Years = 5;
 
-    /// <summary>The ledger requests a load makes at once (each of up to 20 tickers).</summary>
-    public const int ConcurrentRequests = 4;
+    /// <summary>
+    /// The ledger requests a load makes at once (each of up to 20 tickers).  Two: the ledger reads eight of a request's tickers
+    /// at once, and the vendor's allowance a minute is shared with the prices the Brokerage reads.
+    /// </summary>
+    public const int ConcurrentRequests = 2;
 
     /// <summary>
     /// The longest a ticker's returns are kept before the ledger is asked again, closes or not (for the vendor's corrections).
