@@ -161,6 +161,27 @@ public class PersonalIndexTests
     }
 
     [Fact]
+    public void ThePageSaysWhenAPortfolioWithSyncSignsRebalances()
+    {
+        // December 21: the thermostat measured again at the close and set the next day's rebalance; the signs looked like a failed run.
+        var model = Portfolio().Model! with { RebalanceDay = new DateOnly(2026, 12, 22) };
+        var evening = new DateTimeOffset(2026, 12, 21, 22, 10, 0, TimeSpan.Zero);   // 5:10 pm in New York
+        var lateEvening = new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero);   // still the 21st in New York
+        var line = Workspace.Groups(Portfolio(), [], new HashSet<string>()).SelectMany(group => group.Lines).First();
+        WorkspaceLine[] waiting = [line with { Status = HoldingStatus.OutOfBalance }];
+        WorkspaceLine[] settled = [line with { Status = null }];
+
+        Assert.Equal("Trades tomorrow at the close.", Workspace.RebalanceNote(model, waiting, evening));
+        Assert.Equal("Trades tomorrow at the close.", Workspace.RebalanceNote(model, waiting, lateEvening));
+        Assert.Equal("Trades today at the close.", Workspace.RebalanceNote(model, waiting, evening.AddHours(20)));   // 1:10 pm on the day
+        Assert.Equal("Trades on Monday, December 28 at the close.", Workspace.RebalanceNote(model with { RebalanceDay = new DateOnly(2026, 12, 28) }, waiting, evening));
+        Assert.Null(Workspace.RebalanceNote(model, waiting, evening.AddDays(1)));   // its close has passed
+        Assert.Null(Workspace.RebalanceNote(model, settled, evening));   // nothing waits for it
+        Assert.Null(Workspace.RebalanceNote(model with { RebalanceDay = null }, waiting, evening));
+        Assert.Null(Workspace.RebalanceNote(null, waiting, evening));
+    }
+
+    [Fact]
     public void TheCashIsOutOfSyncWhenTheRunTradesInItsCurrency()
     {
         // Founder, December 13: turning the volatility target, the cash shows the sign; every trade is paid from it or into it.
