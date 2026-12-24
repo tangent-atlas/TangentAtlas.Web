@@ -37,6 +37,11 @@
     {
         <p class="ta-portfolio-reminder@(Link ? " ta-portfolio-reminder-short" : "")" title="@(Link ? Portfolio.Description : null)">@Portfolio.Description</p>
     }
+    else if (DescribeHref is { } describe)
+    {
+        @* Its page keeps the description's place, so one never written can be (founder, December 24). *@
+        <p class="ta-portfolio-reminder"><a class="ta-muted" href="@describe">Add a description</a></p>
+    }
     @if (ShowStatus && PortfolioStatus.Of(Portfolio) is { } status)
     {
         <p class="ta-portfolio-status">@status</p>
@@ -97,6 +102,9 @@
 
     /// <summary>A static title in place of the name (the portfolio page's card says "Summary"; the name is on the navigation bar).</summary>
     [Parameter] public string? Title { get; set; }
+
+    /// <summary>Where a portfolio with no description is given one, offered in its place (its own page); null leaves the place out.</summary>
+    [Parameter] public string? DescribeHref { get; set; }
 
     /// <summary>Whether the name opens the portfolio's page.</summary>
     [Parameter] public bool Link { get; set; }

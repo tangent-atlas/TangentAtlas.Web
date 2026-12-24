@@ -567,7 +567,7 @@ public sealed partial class LiveLedgers(
         /// Returns once the person's Replica has it.
         /// </summary>
         /// <exception cref="LedgerWriteException">Not one of their portfolios, a plan with a problem, or the ledger refused it.</exception>
-        public async Task SetManagementAsync(Guid portfolioId, ManagementPlan plan, IReadOnlyList<SecurityChoice> added, IReadOnlyCollection<string> removed, CancellationToken cancellationToken)
+        public async Task SetManagementAsync(Guid portfolioId, ManagementPlan plan, IReadOnlyList<SecurityChoice> added, IReadOnlyCollection<string> removed, CancellationToken cancellationToken, IReadOnlyDictionary<string, decimal>? weights = null)
         {
             ArgumentNullException.ThrowIfNull(plan);
             ArgumentNullException.ThrowIfNull(added);
@@ -618,7 +618,7 @@ public sealed partial class LiveLedgers(
                     throw new LedgerWriteException(problem);
                 }
 
-                rows = Management.Build(plan, context, added, removed, () => Guid.CreateVersion7());
+                rows = Management.Build(plan, context, added, removed, () => Guid.CreateVersion7(), weights);
             }
 
             if (rows.Count == 0)

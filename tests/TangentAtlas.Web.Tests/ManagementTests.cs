@@ -69,6 +69,21 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
     }
 
     [Fact]
+    public void WeightsSetBeforeTargetWeightsAreCommittedGoWithThem()
+    {
+        // Founder, December 24: the weight dial works as soon as Target weights is chosen, for a holding and for one being added.
+        var weights = new Dictionary<string, decimal>(StringComparer.Ordinal) { ["USD|NVDA"] = 0.125m, ["USD|MSFT"] = 0.6m };
+        var rows = Management.Build(new ManagementPlan(ManagedAs.TargetWeights), Context(), [new SecurityChoice("NVDA", "NVIDIA", AssetClass.Stocks, "USD")], [], Guid.NewGuid, weights);
+
+        Assert.Equal(
+            [(Aapl, null), (Msft, 0.6m), (Nvda, (decimal?)0.125m)],
+            rows.Where(row => row.Table == "Weight").Select(Row<WeightDto>).Select(weight => (weight.AssetId, weight.Fraction)).OrderBy(line => line.AssetId == Aapl ? 0 : line.AssetId == Msft ? 1 : 2));
+
+        // Manual trades nothing, so it takes none.
+        Assert.All(Management.Build(new ManagementPlan(ManagedAs.Manual), Context(Thermostat()), [], [], Guid.NewGuid, weights).Where(row => row.Table == "Weight"), row => Assert.Null(Row<WeightDto>(row).Fraction));
+    }
+
+    [Fact]
     public void ANewPersonalIndexStartsAtZeroInPlayMoneyAndLeavesTheOldModelAlone()
     {
         var weights = Thermostat();
@@ -378,7 +393,7 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
     }
 
     [Fact]
-    public async Task ThePortfolioPageHasTheCardsTwoSectionsAndTargetWeightsNoDials()
+    public async Task ThePortfolioPageHasTheCardsTwoSectionsAndTargetWeightsOneDial()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         factory.Ledger.IsMember = true;
@@ -386,10 +401,16 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
 
         var html = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync($"/portfolios/{Joe10}", cancellationToken));
 
-        // The Joe 10 is managed by target weights: no dials (founder, December 2: the volatility dial is the personal
-        // index's; target weights seek the weights given in the model), but what its weights mean.
-        Assert.DoesNotContain("role=\"slider\"", html, StringComparison.Ordinal);
-        Assert.Contains("Type the weights in the details.", html, StringComparison.Ordinal);
+        // The Joe 10 is managed by target weights: one dial, for the weight of the holding selected (founder, December 24),
+        // and off until one is; no volatility dial (founder, December 2: that is the personal index's).
+        var dial = Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, @"role=""slider""[^>]*>").AsEnumerable()).Value;
+        Assert.Contains("aria-label=\"Weight\"", dial, StringComparison.Ordinal);
+        Assert.Contains("aria-disabled=\"true\"", dial, StringComparison.Ordinal);
+        Assert.Contains("Select a holding to set its weight: a share of the whole portfolio, the cash the rest.", html, StringComparison.Ordinal);
+        Assert.Contains("aria-label=\"Select AAPL\"", html, StringComparison.Ordinal);   // a click selects; its menu still opens it
+
+        // With no description, its place offers one (founder, December 24: the description is on the Summary).
+        Assert.Contains($"href=\"portfolios/{Joe10}/settings\">Add a description</a>", html, StringComparison.Ordinal);
         var actual = html.IndexOf("<span class=\"ta-stat-title\">Actual</span>", StringComparison.Ordinal);
         var history = System.Text.RegularExpressions.Regex.Match(html, @"<span class=""ta-stat-title""( title=""[^""]*"")?>Five Year History</span>");
         Assert.True(actual > 0 && history.Success && history.Index > actual);

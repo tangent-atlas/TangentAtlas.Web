@@ -2810,13 +2810,17 @@ a.ta-icon-btn {
 
 /* A target weight typed in the details (target weights): a small box, green while changed and not yet committed. */
 .ta-weight-cell {
+    position: relative;           /* above the row's own click, so the box can be typed in */
+    z-index: 1;
     display: inline-flex;
     align-items: center;
     gap: 4px;
 }
 
 .ta-weight-input {
-    width: 72px;
+    width: 52px;                  /* room beside it for the percent sign, in the Target column */
+    padding-left: 4px;
+    padding-right: 4px;
     text-align: right;
 }
 
@@ -3751,6 +3755,7 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 
 .ta-dial-face {
     display: block;
+    overflow: visible;            /* a mark's percent sign at the side */
     width: 200px;
     height: auto;
     touch-action: none;           /* a drag turns the dial, never scrolls the page */
@@ -3770,6 +3775,7 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 .ta-dial-face:focus-visible .ta-dial-focus { opacity: 0.55; }
 
 .ta-dial-track { fill: none; stroke: #e5e7eb; stroke-width: 8; stroke-linecap: round; }
+.ta-dial-taken { fill: none; stroke: #aeb4bd; stroke-width: 8; stroke-linecap: round; }   /* the other holdings' share */
 .ta-dial-level { fill: none; stroke: var(--ta-green-dark); stroke-width: 8; stroke-linecap: round; }
 .ta-dial-tick { stroke: #c7c9cc; stroke-width: 1; }
 .ta-dial-mark { stroke: var(--ta-text-muted); stroke-width: 1.6; }
@@ -3793,6 +3799,20 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 .ta-dial-disabled .ta-dial-face { cursor: default; opacity: 0.6; }
 .ta-dial-disabled .ta-dial-level,
 .ta-dial-disabled .ta-dial-pointer { stroke: var(--ta-text-muted); }
+
+/* The weight dial's (target weights): what is left, under it. */
+.ta-weight-left { margin-top: 0; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* The holding the weight dial sets (founder, December 24): a click selects it under target weights. */
+.ta-line-select { padding: 0; border: 0; background: none; cursor: pointer; }
+
+.ta-holding-tile.ta-line-selected { border-color: var(--ta-green-dark); box-shadow: 0 0 0 1px var(--ta-green-dark); }
+
+.ta-class-list li.ta-line-selected,
+.ta-class-details tbody tr.ta-line-selected > th,
+.ta-class-details tbody tr.ta-line-selected > td,
+.ta-class-details tbody tr.ta-line-selected:hover > th,
+.ta-class-details tbody tr.ta-line-selected:hover > td { background: #e3f3ed; }
 
 /* The portfolio card on its own page: Actual, then Five Year History, each its own headings, the figures one size. */
 .ta-stat-section { padding-top: 0; }
@@ -3882,7 +3902,7 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
     }
 
     .ta-perf tbody th { padding-right: 24px; }
-    .ta-perf .ta-perf-bar td { padding: 10px 0 16px; }   /* a little air round the bars (founder, December 18) */
+    .ta-perf .ta-perf-bar td { padding: 10px 0 28px; }   /* air round the bars, and more between Actual and Five Year History (founder, December 18 and 24) */
     .ta-perf .ta-perf-bar:last-child td { padding-bottom: 0; }
 
     .ta-perf .ta-stat-title { margin: 0; font-size: 14px; line-height: 1.3; }
