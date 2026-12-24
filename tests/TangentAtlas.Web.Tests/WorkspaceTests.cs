@@ -138,7 +138,7 @@ public class WorkspaceTests
             ],
         };
 
-        var groups = Workspace.Groups(portfolio, [], new HashSet<string>(), classes: new Dictionary<string, AssetClass> { ["TSLA"] = AssetClass.Stocks });
+        var groups = Workspace.Groups(portfolio, [], new HashSet<string>(), classes: new Dictionary<string, AssetClass> { ["TSLA"] = AssetClass.Stocks }, priceOf: (ticker, _) => ticker == "TSLA" ? 410.5m : null);
         var stocks = groups.Single(group => group.Class == AssetClass.Stocks).Lines;
 
         Assert.Equal(["NVDA", "AAPL", "TSLA"], stocks.Select(line => line.Symbol));   // NVDA, restricted but held, keeps its place
@@ -146,6 +146,7 @@ public class WorkspaceTests
         Assert.False(stocks[1].IsRestricted);
         Assert.True(stocks[2].IsRestricted && !stocks[2].CanAllow);                      // a parent's: a hard no here
         Assert.Equal(0m, stocks[2].Value);                                              // restricted and not held
+        Assert.Equal(410.5m, stocks[2].Price);                                          // its price all the same, to follow it by
     }
 
     [Fact]

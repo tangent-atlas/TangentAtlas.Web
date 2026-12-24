@@ -298,7 +298,7 @@
 
     /// <summary>Its line, as the portfolio's own page shows it: the same figures and target.</summary>
     private WorkspaceLine? Line => Portfolio is { } portfolio
-        ? Workspace.Groups(portfolio, [], new HashSet<string>(StringComparer.Ordinal))
+        ? Workspace.Groups(portfolio, [], new HashSet<string>(StringComparer.Ordinal), priceOf: (ticker, currency) => Lease?.LatestPriceOf(PortfolioId, ticker, currency)?.Price)
             .SelectMany(group => group.Lines)
             .Where(line => string.Equals(line.Symbol, Symbol, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(line => Currency is null || string.Equals(line.Currency, Currency, StringComparison.OrdinalIgnoreCase))
