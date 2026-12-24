@@ -161,7 +161,8 @@
             </PortfolioCard>
         </section>
 
-        var sections = Arranged(groups);
+        var ranks = indexStocks ? Ranks() : null;
+        var sections = Arranged(groups, ranks);
         var accepts = dragging is { Count: > 0 };
         @* One card for every holding (founder, December 2; replaces a card per asset class), arranged as File Explorer
            arranges a folder: grouped by asset class (the default) or by a classification scheme, or flat.  Choosing a sort
@@ -256,11 +257,15 @@
             else
             {
                 @* Details, as File Explorer's grouped details: one table, each group a heading row spanning it, its holdings beneath. *@
-                <table class="ta-paper-holdings ta-class-details">
+                <table class="ta-paper-holdings ta-class-details@(ranks is null ? "" : " ta-details-ranked")">
                     @* Fixed widths (founder, December 11): a price or a value gaining or losing a digit never moves a column. *@
                     <colgroup>
                         <col class="ta-col-status" />
                         <col class="ta-col-name" />
+                        @if (ranks is not null)
+                        {
+                            <col class="ta-col-rank" />
+                        }
                         <col class="ta-col-shares" />
                         <col class="ta-col-price" />
                         <col class="ta-col-value" />
@@ -272,6 +277,11 @@
                         <tr>
                             <th scope="col" class="ta-details-status"><span class="ta-visually-hidden">Status</span></th>
                             <th scope="col" aria-sort="@AriaSort(TileSort.Ticker)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Ticker)">Name@(Mark(TileSort.Ticker))</button></th>
+                            @* A personal index's: each company's place in the ranking chosen, Size or Quality (founder, December 24). *@
+                            @if (ranks is not null)
+                            {
+                                <th scope="col" aria-sort="@AriaSort(TileSort.Rank)"><button type="button" class="ta-sort-btn" title="Rank" aria-label="Rank" @onclick="() => SortBy(TileSort.Rank)">#@(Mark(TileSort.Rank))</button></th>
+                            }
                             <th scope="col" aria-sort="@AriaSort(TileSort.Shares)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Shares)">Shares@(Mark(TileSort.Shares))</button></th>
                             <th scope="col"><span class="ta-sort-btn">Price</span></th>
                             <th scope="col" aria-sort="@AriaSort(TileSort.Value)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Value)">Value@(Mark(TileSort.Value))</button></th>
@@ -286,7 +296,7 @@
                             @if (Grouped)
                             {
                                 <tr class="ta-group-row">
-                                    <th scope="rowgroup" colspan="8">@GroupHead(section, portfolio.Currency)</th>
+                                    <th scope="rowgroup" colspan="@(ranks is null ? 8 : 9)">@GroupHead(section, portfolio.Currency)</th>
                                 </tr>
                             }
                             @if (IsOpen(section))
@@ -303,6 +313,10 @@
                                         }@OpenLink(line)</td>
                                         @* One line (founder, December 11): the name is cut at 32 characters, and its hover shows it whole. *@
                                         <th scope="row" title="@line.Name"><span class="ta-details-name"><Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" /><span class="ta-details-name-text"><span class="ta-details-symbol">@line.Symbol</span> <span class="ta-muted">@Shortened(line.Name)</span></span></span></th>
+                                        @if (ranks is not null)
+                                        {
+                                            <td>@RankOf(line, ranks)</td>
+                                        }
                                         @* Cash is a holding like any other (founder, December 11): its shares are its amount, its price one
                                            unit's worth in the portfolio's currency (1.00 in its own). *@
                                         <td title="@line.Quantity.ToString("N0", English)">@Currencies.Compact(line.Quantity)</td>
@@ -1733,6 +1747,10 @@
     private Dictionary<string, int> Ranks() =>
         (LatestRanking?.Companies ?? []).GroupBy(company => NewPortfolios.Normalize(company.Ticker), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Min(company => company.Rank), StringComparer.Ordinal);
 
+    /// <summary>A line's place in the ranking; null for cash, a fund or a company not in it.</summary>
+    private static int? RankOf(WorkspaceLine line, Dictionary<string, int> ranks) =>
+        line.Class == AssetClass.Stocks && ranks.TryGetValue(NewPortfolios.Normalize(line.Symbol), out var rank) ? rank : null;
+
     private string AriaSort(TileSort column) => ShownSort == column ? (ShownDescending ? "descending" : "ascending") : "none";
 
     private bool Grouped => grouping != HoldingsArrangement.Flat;
@@ -1741,18 +1759,15 @@
     /// The Holdings card's groups.  A personal index's stocks show and sort by the weight the dial sets, and grouped by
     /// value or weight they stay in its ranking's order (a restricted company keeps its place).
     /// </summary>
-    private IReadOnlyList<HoldingsSection> Arranged(IReadOnlyList<WorkspaceGroup> groups)
-    {
-        var ranks = indexStocks ? Ranks() : null;
-        return HoldingsArrangement.Arrange(
+    private IReadOnlyList<HoldingsSection> Arranged(IReadOnlyList<WorkspaceGroup> groups, Dictionary<string, int>? ranks) =>
+        HoldingsArrangement.Arrange(
             groups,
             grouping,
             ShownSort,
             ShownDescending,
             indexStocks ? line => line.Class == AssetClass.Stocks && line.Target is { } target ? target : line.Weight : null,
             indexStocks ? AssetClass.Stocks : null,
-            ranks is null ? null : line => line.Class == AssetClass.Stocks && ranks.TryGetValue(NewPortfolios.Normalize(line.Symbol), out var rank) ? rank : null);
-    }
+            ranks is null ? null : line => RankOf(line, ranks));
 
     private bool IsOpen(HoldingsSection section) => !Grouped || !closed.Contains($"{grouping}|{section.Key}");
 

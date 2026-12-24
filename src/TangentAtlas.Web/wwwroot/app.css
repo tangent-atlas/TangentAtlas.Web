@@ -3607,12 +3607,14 @@ tr.ta-line-restricted td {
 /* The Details view's columns have fixed widths (founder, December 11): a price or value gaining or losing a digit never moves
    a column.  Each figure column holds its largest likely figure, with no currency sign, and no more (founder: Current and Target
    sat too far apart).  The name takes what is left, at least room for a ticker and a 32-character name, on one line. */
-.ta-class-details { table-layout: fixed; min-width: 848px; }
+.ta-class-details { table-layout: fixed; min-width: 860px; }
+.ta-class-details.ta-details-ranked { min-width: 908px; }
 .ta-class-details .ta-col-status { width: 32px; }
+.ta-class-details .ta-col-rank { width: 48px; }   /* room for a place in the hundreds, or the sort's arrow */
 .ta-class-details .ta-col-shares { width: 72px; }
 .ta-class-details .ta-col-price { width: 88px; }
 .ta-class-details .ta-col-value { width: 116px; }
-.ta-class-details .ta-col-current { width: 72px; }
+.ta-class-details .ta-col-current { width: 84px; }   /* room for 100.0% */
 .ta-class-details .ta-col-target { width: 80px; }
 .ta-class-details .ta-col-actions { width: 40px; }
 .ta-class-details td { overflow: hidden; text-overflow: ellipsis; font-family: var(--ta-figures); font-variant-numeric: tabular-nums; }
@@ -3643,6 +3645,23 @@ tr.ta-line-restricted td {
     .ta-class-details td:nth-child(4),
     .ta-class-details th:nth-child(7),
     .ta-class-details td:nth-child(7) {
+        display: none;
+    }
+
+    .ta-class-details.ta-details-ranked { min-width: 0; }
+
+    /* With the rank column before Shares, every column after it is one further along. */
+    .ta-details-ranked th:nth-child(4),
+    .ta-details-ranked td:nth-child(4),
+    .ta-details-ranked th:nth-child(7),
+    .ta-details-ranked td:nth-child(7) {
+        display: table-cell;
+    }
+
+    .ta-details-ranked th:nth-child(5),
+    .ta-details-ranked td:nth-child(5),
+    .ta-details-ranked th:nth-child(8),
+    .ta-details-ranked td:nth-child(8) {
         display: none;
     }
 }
