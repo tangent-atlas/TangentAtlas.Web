@@ -4,6 +4,8 @@
 // <author>Donald Airey</author>
 namespace TangentAtlas.Web.Ledger;
 
+using System.Globalization;
+
 /// <summary>How an asset class's tile shows its holdings, as File Explorer's views do.</summary>
 public enum TileView
 {
@@ -77,10 +79,34 @@ public static class Workspace
             return 0m;
         }
 
-        var newYork = TimeZoneInfo.ConvertTime(now, LedgerPageTime.NewYork);
-        var today = DateOnly.FromDateTime(newYork.DateTime);
-        var due = model.RebalanceDay is { } day && (day > today || (day == today && newYork.TimeOfDay < new TimeSpan(16, 0, 0)));
-        return due ? 0m : model.Band;
+        return RebalanceDue(model, now) is null ? model.Band : 0m;
+    }
+
+    /// <summary>
+    /// When the portfolio trades next, in words, while its rebalance day is due (December 21: the thermostat measured again at the
+    /// close, the ledger rewrote the weights for the next day's run, and the holdings' out-of-sync signs looked like a run that
+    /// had failed).  The rebalancer never stops, so it says when it trades (founder, December 21), and not why: the page can't tell a new measure from a new ranking or a committed change.
+    /// </summary>
+    /// <param name="model">The model; none never rebalances.</param>
+    /// <param name="lines">Every line on the page, as committed.</param>
+    /// <param name="now">Now.</param>
+    /// <returns>The note; null when no rebalance is due, or no line waits for one.</returns>
+    public static string? RebalanceNote(ModelView? model, IEnumerable<WorkspaceLine> lines, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        if (model is null || RebalanceDue(model, now) is not { } day || !lines.Any(line => line.Status == HoldingStatus.OutOfBalance))
+        {
+            return null;
+        }
+
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, LedgerPageTime.NewYork).DateTime);
+        var when = (day.DayNumber - today.DayNumber) switch
+        {
+            0 => "today",
+            1 => "tomorrow",
+            _ => "on " + day.ToString("dddd, MMMM d", CultureInfo.GetCultureInfo("en-US")),
+        };
+        return $"Trades {when} at the close.";
     }
 
     /// <summary>
@@ -294,6 +320,14 @@ public static class Workspace
             _ => Order(lines, line => line.Value ?? decimal.MinValue, descending, Comparer<decimal>.Default),
         };
         return ordered.ThenBy(line => line.Symbol, StringComparer.Ordinal).ThenBy(line => line.Name, StringComparer.Ordinal);
+    }
+
+    /// <summary>The model's rebalance day while it is due: to come, or today before the close.</summary>
+    private static DateOnly? RebalanceDue(ModelView model, DateTimeOffset now)
+    {
+        var newYork = TimeZoneInfo.ConvertTime(now, LedgerPageTime.NewYork);
+        var today = DateOnly.FromDateTime(newYork.DateTime);
+        return model.RebalanceDay is { } day && (day > today || (day == today && newYork.TimeOfDay < new TimeSpan(16, 0, 0))) ? day : null;
     }
 
     private static WorkspaceLine SyncedCash(WorkspaceLine line, HashSet<string> trading)
