@@ -175,13 +175,13 @@
                    lists and an arrow.  Group is None or Asset class; groupings not supported yet aren't offered (founder, December 8). *@
                 <span class="ta-class-controls">
                     <ToolMenu Text="Sort" IconName="sort" Label="Sort holdings">
-                        @foreach (var (choice, word) in SortChoices)
+                        @foreach (var (choice, word) in SortChoices.Where(item => item.Sort != TileSort.Rank || indexStocks))
                         {
-                            <button type="button" role="menuitemradio" aria-checked="@(sort == choice ? "true" : "false")" @onclick="() => ChooseSort(choice)">@word</button>
+                            <button type="button" role="menuitemradio" aria-checked="@(ShownSort == choice ? "true" : "false")" @onclick="() => ChooseSort(choice)">@word</button>
                         }
                         <div role="separator"></div>
-                        <button type="button" role="menuitemradio" aria-checked="@(descending ? "true" : "false")" @onclick="() => ChooseOrder(true)">Descending</button>
-                        <button type="button" role="menuitemradio" aria-checked="@(descending ? "false" : "true")" @onclick="() => ChooseOrder(false)">Ascending</button>
+                        <button type="button" role="menuitemradio" aria-checked="@(ShownDescending ? "true" : "false")" @onclick="() => ChooseOrder(true)">Descending</button>
+                        <button type="button" role="menuitemradio" aria-checked="@(ShownDescending ? "false" : "true")" @onclick="() => ChooseOrder(false)">Ascending</button>
                         <div role="separator"></div>
                         @foreach (var (key, word) in GroupChoices)
                         {
@@ -1578,9 +1578,9 @@
 
 
 
-    /// <summary>The Sort menu's orders, in File Explorer's words: one each.</summary>
+    /// <summary>The Sort menu's orders, in File Explorer's words: one each.  Rank only for a personal index, whose stocks have one.</summary>
     private static readonly (TileSort Sort, string Word)[] SortChoices =
-        [(TileSort.Value, "Value"), (TileSort.Weight, "Weight"), (TileSort.Ticker, "Ticker"), (TileSort.Name, "Name"), (TileSort.Shares, "Shares")];
+        [(TileSort.Value, "Value"), (TileSort.Weight, "Weight"), (TileSort.Rank, "Rank"), (TileSort.Ticker, "Ticker"), (TileSort.Name, "Name"), (TileSort.Shares, "Shares")];
 
     /// <summary>
     /// The Sort menu's groupings: none or by asset class.  By account is built (<see cref="HoldingsArrangement.ByAccount"/>)
@@ -1600,7 +1600,7 @@
     /// </summary>
     private void ChooseSort(TileSort chosen)
     {
-        descending = Same(sort, chosen) ? descending : Workspace.StartsDescending(chosen);
+        descending = Same(ShownSort, chosen) ? ShownDescending : Workspace.StartsDescending(chosen);
         sort = chosen;
         grouping = HoldingsArrangement.Flat;
         SaveArrangement();
@@ -1712,7 +1712,7 @@
     /// <summary>A column heading, as in File Explorer: the first click sorts by it (flat, as the Sort menu does), the next reverses it.</summary>
     private void SortBy(TileSort column)
     {
-        descending = Same(sort, column) ? !descending : Workspace.StartsDescending(column);
+        descending = Same(ShownSort, column) ? !ShownDescending : Workspace.StartsDescending(column);
         sort = column;
         grouping = HoldingsArrangement.Flat;
         SaveArrangement();
@@ -1721,9 +1721,18 @@
     /// <summary>Value and weight are one order.</summary>
     private static bool Same(TileSort one, TileSort other) => one == other || (one is TileSort.Value or TileSort.Weight && other is TileSort.Value or TileSort.Weight);
 
-    private string Mark(TileSort column) => sort == column || (column == TileSort.Ticker && sort == TileSort.Name) ? (descending ? " ↓" : " ↑") : "";
+    private string Mark(TileSort column) => ShownSort == column || (column == TileSort.Ticker && ShownSort == TileSort.Name) ? (ShownDescending ? " ↓" : " ↑") : "";
 
-    private string AriaSort(TileSort column) => sort == column ? (descending ? "descending" : "ascending") : "none";
+    /// <summary>The order shown: by value in place of rank while there is no ranking (another method, or not loaded yet).</summary>
+    private TileSort ShownSort => sort == TileSort.Rank && !indexStocks ? TileSort.Value : sort;
+
+    private bool ShownDescending => ShownSort == sort ? descending : Workspace.StartsDescending(ShownSort);
+
+    /// <summary>Each company's place in the ranking in force, by ticker.</summary>
+    private Dictionary<string, int> Ranks() =>
+        (LatestRanking?.Companies ?? []).GroupBy(company => NewPortfolios.Normalize(company.Ticker), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Min(company => company.Rank), StringComparer.Ordinal);
+
+    private string AriaSort(TileSort column) => ShownSort == column ? (ShownDescending ? "descending" : "ascending") : "none";
 
     private bool Grouped => grouping != HoldingsArrangement.Flat;
 
@@ -1731,14 +1740,18 @@
     /// The Holdings card's groups.  A personal index's stocks show and sort by the weight the dial sets, and grouped by
     /// value or weight they stay in its ranking's order (a restricted company keeps its place).
     /// </summary>
-    private IReadOnlyList<HoldingsSection> Arranged(IReadOnlyList<WorkspaceGroup> groups) =>
-        HoldingsArrangement.Arrange(
+    private IReadOnlyList<HoldingsSection> Arranged(IReadOnlyList<WorkspaceGroup> groups)
+    {
+        var ranks = indexStocks ? Ranks() : null;
+        return HoldingsArrangement.Arrange(
             groups,
             grouping,
-            sort,
-            descending,
+            ShownSort,
+            ShownDescending,
             indexStocks ? line => line.Class == AssetClass.Stocks && line.Target is { } target ? target : line.Weight : null,
-            indexStocks ? AssetClass.Stocks : null);
+            indexStocks ? AssetClass.Stocks : null,
+            ranks is null ? null : line => line.Class == AssetClass.Stocks && ranks.TryGetValue(NewPortfolios.Normalize(line.Symbol), out var rank) ? rank : null);
+    }
 
     private bool IsOpen(HoldingsSection section) => !Grouped || !closed.Contains($"{grouping}|{section.Key}");
 

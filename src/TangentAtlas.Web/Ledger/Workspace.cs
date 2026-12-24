@@ -25,6 +25,9 @@ public enum TileSort
     Ticker,
     Name,
     Shares,
+
+    /// <summary>A company's place in the ranking a personal index draws from: selling or restricting it doesn't move it.</summary>
+    Rank,
 }
 
 /// <summary>
