@@ -392,6 +392,7 @@ public sealed class StandInLedger : HttpMessageHandler
         this.Publish(tenantId, new LedgerSyncChanges
         {
             Node = Rows(Of<NodeDto>("Node")),
+            Institution = Rows(Of<InstitutionDto>("Institution")),
             Model = Rows(Of<ModelDto>("Model")),
             IndexModel = Rows(Of<IndexModelDto>("IndexModel")),
             Weight = Rows(Of<WeightDto>("Weight")),
@@ -429,6 +430,7 @@ public sealed class StandInLedger : HttpMessageHandler
                     new NodeDto { NodeId = Guid.Parse("4a6f6531-3020-7061-7065-7200000000a1"), DisplayName = "Household", FullName = "Household", NodeType = NodeType.Household },
                     new NodeDto { NodeId = CurrencyAssets.PlayMoneyId, DisplayName = "PMD", FullName = "Play Money Dollar", NodeType = NodeType.Asset }),
                 Symbol = Rows(new SymbolDto { Scheme = SymbolScheme.Currency, Code = "PMD", Currency = "PMD", NodeId = CurrencyAssets.PlayMoneyId }),
+                Asset = Rows(new AssetDto { AssetId = CurrencyAssets.PlayMoneyId, AssetType = AssetType.Cash, QuantityFactor = 1m, PriceFactor = 1m, QuoteCurrency = "PMD" }),
             };
         }
 

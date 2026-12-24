@@ -49,6 +49,15 @@ interactive page that links to one loads it in full.
   here by the ledger's own formula (`Valuation.MarketValue`) from the quantities and prices it sends.
 - **Deployment.** WebSockets on (TangentAtlas.Platform's `Deploy-CorporateWebsite.ps1`); one instance.
 
+### The concierge
+
+Atlas, at the bottom right of every signed-in page, answers questions about the site and helps someone new build a personal index. It is Claude, called through Anthropic's API (`Concierge/`); what it knows and how it behaves is one text, `ConciergeGuide.cs`, which changes with the site.
+
+- It can do one thing besides talk: set the personal index's dials to numbers the person has named. The person commits them.
+- It is told the open page and the names, worth and strategy of the person's portfolios. It isn't told their name, email address or account numbers. The conversation is kept in memory and ends with the connection.
+- Under Anthropic's terms the panel says it is an AI that can be wrong, it gives no investment advice, and the privacy page says what Anthropic receives. No Anthropic logo or badge: those need their approval.
+- `Concierge:ApiKey` turns it on; without one there is no concierge. In production, TangentAtlas.Platform's `Set-ConciergeKey.ps1` sets it. `Concierge:PersonDailyLimit` (50) and `Concierge:SiteDailyLimit` (500) bound the messages in a day.
+
 ## License
 
 Apache License 2.0; see `LICENSE`. Security reports: see `SECURITY.md`.

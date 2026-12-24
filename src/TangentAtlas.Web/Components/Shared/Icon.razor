@@ -119,6 +119,9 @@
             <path d="M5 12h14" />
             <path d="M12 5v14" />
             break;
+        case "ask":   @* message-circle *@
+            <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" />
+            break;
         case "close":   @* x *@
             <path d="M18 6 6 18" />
             <path d="m6 6 12 12" />
@@ -137,7 +140,7 @@
 </svg>
 
 @code {
-    /// <summary>Which icon: portfolio, account, chart, leaderboard, open, delete, restrict, remove, allow, add, search, settings, error, warning, grip, up, down, sort, view, icons, list, details or chevron-down.</summary>
+    /// <summary>Which icon: portfolio, account, chart, leaderboard, open, delete, restrict, remove, allow, add, ask, close, search, settings, error, warning, grip, up, down, sort, view, icons, list, details or chevron-down.</summary>
     [Parameter, EditorRequired] public string Name { get; set; } = "";
 
     /// <summary>What it says, when it stands alone; null beside a word that says it.</summary>
