@@ -1,10 +1,10 @@
-// The site's menus (the ⋯ item menus and "+ New"): native <details> disclosures.  This closes an open one when a choice is
+// The site's menus (the ⋯ item menus, "+ New" and the signed-in person's menu): native <details> disclosures.  This closes an open one when a choice is
 // made, when the person clicks elsewhere or presses Esc, when what it sits in scrolls, and when another opens; and moves
 // through its items with the arrow keys, as a menu does.  An open menu is placed against the window, not the card, so a
 // scrolling card never cuts it off: below its button, its right edge at the button's; above it, or from its left edge, where
 // there is no room.
 (() => {
-    const menus = 'details.ta-item-menu, details.ta-add-menu';
+    const menus = 'details.ta-item-menu, details.ta-add-menu, details.ta-app-person';
     const choice = '[role="menuitem"], [role="menuitemradio"]';
     const items = (menu) => [...menu.querySelectorAll(`:is(${choice}):not([disabled]):not([aria-disabled="true"])`)];
     const place = (menu) => {
@@ -39,8 +39,8 @@
         for (const open of document.querySelectorAll(`${menus}[open]`)) {
             if (!target || !open.contains(target)) {
                 close(open, false);   // a click elsewhere
-            } else if (target.closest(choice)) {
-                close(open, false);   // a choice made
+            } else if (target.closest(`${choice}, a[href]`)) {
+                close(open, false);   // a choice made, or a link followed (the page around it stays as it was)
             }
         }
     });
