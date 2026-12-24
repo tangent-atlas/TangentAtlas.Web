@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <!-- The generator, at build time only: nothing of it ships, and projects that reference this one (the tests) do not run it. -->
+    <PackageReference Include="Anthropic" Version="13.25.0" />
     <PackageReference Include="Bellerophon" Version="0.7.0" PrivateAssets="all" />
     <PackageReference Include="AtlasLedger.Model" Version="1.4.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="11.0.0" />

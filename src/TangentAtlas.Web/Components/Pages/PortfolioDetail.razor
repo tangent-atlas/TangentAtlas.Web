@@ -480,9 +480,39 @@
         }
     }
 
+    protected override void OnInitialized() => Drafts.Turned += OnTurned;
+
+    /// <summary>The concierge set the dials as the person asked: shown as if they had turned them, and theirs to commit.</summary>
+    private void OnTurned(Guid portfolioId, int? companies, decimal? risk, string? indexCode) => _ = InvokeAsync(async () =>
+    {
+        if (portfolioId != PortfolioId || saving)
+        {
+            return;
+        }
+
+        ChooseMode(new ChangeEventArgs { Value = nameof(ManagedAs.PersonalIndex) });
+        if (companies is { } count)
+        {
+            SetCompanies(count);
+        }
+
+        if (risk is { } percent)
+        {
+            SetRisk(percent);
+        }
+
+        StateHasChanged();
+        if (indexCode is not null)
+        {
+            await RankByAsync(indexCode);
+            StateHasChanged();
+        }
+    });
+
     /// <summary>Leaving the page keeps what wasn't committed, to show again on return.</summary>
     protected override void OnDisposing()
     {
+        Drafts.Turned -= OnTurned;
         if (draftFor is { } portfolioId)
         {
             Drafts.Keep(portfolioId, Draft());
@@ -554,11 +584,14 @@
     /// <summary>A ranking chosen: the tiles, the Five Year History and the summary follow it once its rankings are loaded.</summary>
     private async Task ChooseRanking(ChangeEventArgs change)
     {
-        if (change.Value is not string code || !IsOffered(code))
+        if (change.Value is string code && IsOffered(code))
         {
-            return;
+            await RankByAsync(code);
         }
+    }
 
+    private async Task RankByAsync(string code)
+    {
         chosenIndex = string.Equals(code, CommittedIndexCode, StringComparison.OrdinalIgnoreCase) ? null : code;
         commitProblem = null;
         indexMemo = null;

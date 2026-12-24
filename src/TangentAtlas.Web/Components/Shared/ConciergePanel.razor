@@ -1,0 +1,170 @@
+@inherits LedgerPage
+@inject IServiceProvider Provider
+@inject PortfolioDrafts Drafts
+@inject IJSRuntime JS
+@using TangentAtlas.Web.Concierge
+@implements IAsyncDisposable
+@* The concierge (founder, December 24: "brutally simple"): a button at the bottom right of every signed-in page, and the
+   panel it opens.  Open by itself only for someone new.  It answers in plain text, shown as text, never as markup.  The line
+   under the box is required: Anthropic's usage policy has people told they are talking to an AI, and its commercial terms
+   have them told not to rely on what it says unchecked.  Without a key (ConciergeOptions) there is nothing here at all. *@
+@if (chat is not null && RendererInfo.IsInteractive)
+{
+    @if (!IsOpen)
+    {
+        <button type="button" class="ta-btn ta-btn-primary ta-concierge-open" @onclick="() => chat.IsOpen = true"><Icon Name="ask" />Ask @ConciergeGuide.Name</button>
+    }
+    else
+    {
+        <section class="ta-concierge" aria-labelledby="concierge-heading">
+            <header>
+                <h2 id="concierge-heading">@ConciergeGuide.Name <span>AI concierge</span></h2>
+                <button type="button" class="ta-item-menu-button" aria-label="Close" @onclick="() => chat.IsOpen = false"><Icon Name="close" /></button>
+            </header>
+            <div class="ta-concierge-lines" role="log" aria-live="polite" @ref="log">
+                <p class="ta-concierge-line">@Greeting</p>
+                @foreach (var line in chat.Lines)
+                {
+                    <p class="@(line.IsPerson ? "ta-concierge-line ta-concierge-mine" : "ta-concierge-line")">@line.Text</p>
+                }
+                @if (chat.Writing is { } writing)
+                {
+                    <p class="ta-concierge-line" aria-busy="true">@(writing.Length > 0 ? writing : "…")</p>
+                }
+                else if (chat.Lines.Count == 0)
+                {
+                    <div class="ta-concierge-starts">
+                        @foreach (var start in Starts)
+                        {
+                            <button type="button" class="ta-btn ta-btn-small ta-btn-outline" @onclick="() => AskAsync(start)">@start</button>
+                        }
+                    </div>
+                }
+            </div>
+            <form @onsubmit="() => AskAsync(message)" @onsubmit:preventDefault>
+                <input class="ta-input" aria-label="@($"Ask {ConciergeGuide.Name}")" placeholder="Ask anything about Tangent Atlas" autocomplete="off" maxlength="@ConciergeChat.MaximumLength" @bind="message" @bind:event="oninput" />
+                <button type="submit" class="ta-btn ta-btn-primary" disabled="@(chat.Writing is not null)">Send</button>
+            </form>
+            <p class="ta-concierge-note">@ConciergeGuide.Name is an AI and can be wrong, so check what matters. It explains; it doesn't give investment advice. <a href="privacy#concierge" target="_blank">Privacy</a></p>
+        </section>
+    }
+}
+
+@code {
+    private static readonly string[] Starts = ["Help me get started", "What is a personal index?", "What does volatility mean?"];
+
+    private readonly CancellationTokenSource leaving = new();
+    private ConciergeChat? chat;
+    private ElementReference log;
+    private string message = "";
+    private (int Lines, int Length) scrolled;
+
+    private bool IsOpen => chat?.IsOpen ?? false;
+
+    private string Greeting => wasNew
+        ? $"Welcome. I'm {ConciergeGuide.Name}, your concierge. You have $1,000,000 of play money to invest, and I can walk you through building your own personal index. It takes about two minutes."
+        : $"Hello, I'm {ConciergeGuide.Name}, your concierge. What can I help you with?";
+
+    /// <summary>Whether they had nothing yet when the site was opened: the greeting stays as it was while they build.</summary>
+    private bool wasNew;
+
+    /// <summary>The page they are on, without its query.</summary>
+    private string PagePath => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/');
+
+    protected override async Task OnInitializedAsync()
+    {
+        chat = Provider.GetService<ConciergeChat>();
+        if (chat is null || !RendererInfo.IsInteractive)
+        {
+            return;   // no concierge; or the first, static rendering, which the page itself does
+        }
+
+        await base.OnInitializedAsync();
+        wasNew = ConciergeSituation.IsNew(Ledger);
+        chat.IsOpen ??= wasNew;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Keep the newest line in view as it is written.
+        var now = (chat?.Lines.Count ?? 0, chat?.Writing?.Length ?? 0);
+        if (!IsOpen || now == scrolled)
+        {
+            return;
+        }
+
+        scrolled = now;
+        try
+        {
+            await JS.InvokeVoidAsync("taConcierge.showLast", log);
+        }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or TaskCanceledException)
+        {
+            // They can scroll.
+        }
+    }
+
+    private async Task AskAsync(string asked)
+    {
+        if (chat is null || chat.Writing is not null || Person is null || string.IsNullOrWhiteSpace(asked))
+        {
+            return;
+        }
+
+        message = "";
+        await chat.SendAsync(Person.ObjectId, asked, ConciergeSituation.Describe(PagePath, Ledger), SetDialsAsync, StateHasChanged, leaving.Token);
+    }
+
+    /// <summary>
+    /// Sets the dials as the person asked, on the portfolio whose page is open, or the only one they have, whose page this
+    /// opens.  Uncommitted: Commit Changes is theirs to press.  What it returns is for the model.
+    /// </summary>
+    private async Task<string> SetDialsAsync(DialRequest request)
+    {
+        var open = ConciergeSituation.OpenPortfolio(PagePath, Ledger);
+        var all = ConciergeSituation.All(Ledger?.Portfolios ?? []).ToArray();
+        if ((open ?? (all.Length == 1 ? all[0] : null)) is not { } portfolio)
+        {
+            return all.Length == 0
+                ? "Not set: they have no portfolio yet. They first press Personal index on the Dashboard."
+                : "Not set: they have several portfolios. Ask them to open the one they mean.";
+        }
+
+        if (request.IndexCode is { } code && code != Management.IndexCode && !await IsOfferedAsync(code))
+        {
+            return $"Not set: {request.RankedBy} isn't available yet. Only Size is.";
+        }
+
+        Drafts.Turn(portfolio, request.Companies, request.VolatilityPercent, request.IndexCode);
+        if (open is null)
+        {
+            Navigation.NavigateTo($"portfolios/{portfolio.PortfolioId}");
+        }
+
+        return $"Set on the page of \"{portfolio.Name}\", not saved. They look it over and press Commit Changes.";
+    }
+
+    private async Task<bool> IsOfferedAsync(string code)
+    {
+        if (Lease is null || Ledger?.TenantIds is not { Count: > 0 } tenants)
+        {
+            return false;
+        }
+
+        try
+        {
+            return (await Lease.GetIndexCodesAsync(tenants[0], leaving.Token)).Contains(code, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception exception) when (exception is LedgerUnavailableException or HttpRequestException or TaskCanceledException)
+        {
+            return false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await leaving.CancelAsync();
+        leaving.Dispose();
+        Dispose();   // the ledger's lease (LedgerPage): Blazor calls only DisposeAsync when a component has both
+    }
+}

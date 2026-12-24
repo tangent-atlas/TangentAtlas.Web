@@ -5,6 +5,7 @@
 using System.Reflection;
 using TangentAtlas.Web.Community;
 using TangentAtlas.Web.Components;
+using TangentAtlas.Web.Concierge;
 using TangentAtlas.Web.Identity;
 using TangentAtlas.Web.Ledger;
 using TangentAtlas.Web.Pictures;
@@ -21,6 +22,7 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 builder.Services.AddSiteSignIn(builder.Configuration);
 builder.Services.AddPictures(builder.Configuration);
+builder.Services.AddConcierge(builder.Configuration);
 
 var app = builder.Build();
 
