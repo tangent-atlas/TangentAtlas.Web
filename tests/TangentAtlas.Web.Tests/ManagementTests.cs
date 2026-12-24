@@ -69,6 +69,18 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
     }
 
     [Fact]
+    public void TargetWeightsAfterManualTradeAtTheUsualBand()
+    {
+        // Founder, December 24: a Manual model's band is 0, as it never trades; carried over, every small drift would trade.
+        var manual = Thermostat(ModelKind.Manual);
+        manual.Band = 0m;
+        Assert.Equal(NewPortfolios.Band, Row<ModelDto>(Management.Build(new ManagementPlan(ManagedAs.TargetWeights), Context(manual), [], [], Guid.NewGuid)[0]).Band);
+
+        // Any other model's band is kept.
+        Assert.Equal(0.01m, Row<ModelDto>(Management.Build(new ManagementPlan(ManagedAs.TargetWeights), Context(Thermostat(ModelKind.ConstantWeightIndex)), [], [], Guid.NewGuid)[0]).Band);
+    }
+
+    [Fact]
     public void WeightsSetBeforeTargetWeightsAreCommittedGoWithThem()
     {
         // Founder, December 24: the weight dial works as soon as Target weights is chosen, for a holding and for one being added.
