@@ -185,7 +185,7 @@ public static class PersonChoices
         new("WY", "Wyoming"),
     ];
 
-    /// <summary>The countries (ISO 3166-1), the United States first.</summary>
+    /// <summary>The countries (ISO 3166-1): the United States first, and again in its place in the alphabet, where people look for it.</summary>
     public static readonly IReadOnlyList<Choice> Countries =
     [
         new("USA", "United States"),
@@ -425,6 +425,7 @@ public static class PersonChoices
         new("UKR", "Ukraine"),
         new("ARE", "United Arab Emirates"),
         new("GBR", "United Kingdom"),
+        new("USA", "United States"),
         new("UMI", "United States Minor Outlying Islands"),
         new("URY", "Uruguay"),
         new("UZB", "Uzbekistan"),
