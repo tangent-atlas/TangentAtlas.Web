@@ -39,6 +39,8 @@
             <AlertsCard Alerts="alerts" Lease="Lease" />
         }
 
+        <StartCard Lease="Lease" IsNew="@(Ledger is not null && portfolios.Count + unfiled.Count + charts.Count == 0)" />
+
         @if (favorites.Count > 0)
         {
             <div class="ta-dashboard-cards" @ref="cardList">

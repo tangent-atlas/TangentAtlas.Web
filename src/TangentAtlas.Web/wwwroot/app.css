@@ -3896,6 +3896,15 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
     text-decoration: none;
 }
 
+    button.ta-choice {
+        width: 100%;
+        border: 0;
+        background: none;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+
     .ta-choice:hover, .ta-choice:focus-visible {
         background: var(--ta-bg-secondary);
     }

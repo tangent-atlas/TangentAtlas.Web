@@ -29,11 +29,19 @@ public class NewAccountPlanTests
         var node = Row<NodeDto>(operations, "Node");
         Assert.Equal(("Checking", "Kept for the house fund", NodeType.Account), (node.DisplayName, node.Description, node.NodeType));
         var account = Row<AccountDto>(operations, "Account");
-        Assert.Equal((AccountType.Deposit, true, Broker, "PAPER-100030"), (account.AccountType, account.IsReadOnly, account.InstitutionId, account.ExternalAccountId));
+        Assert.Equal((AccountType.Deposit, true, Broker, NewPortfolios.AccountNumberOf(account.AccountId)), (account.AccountType, account.IsReadOnly, account.InstitutionId, account.ExternalAccountId));
         var edge = Row<EdgeDto>(operations, "Edge");
         Assert.Equal((Joe10, 3, new DateOnly(2026, 11, 24)), (edge.ParentNodeId, edge.Position, edge.Since));
 
         Assert.Equal(25_000m, write.Balance!.Amount);
+    }
+
+    [Fact]
+    public void AnAccountsNumberIsItsOwnWhateverHouseholdItIsIn()
+    {
+        var numbers = Enumerable.Range(0, 1_000).Select(_ => NewPortfolios.AccountNumberOf(Guid.CreateVersion7())).ToArray();
+        Assert.All(numbers, number => Assert.Matches("^PAPER-[0-9]{10}$", number));
+        Assert.Equal(numbers.Length, numbers.Distinct().Count());
     }
 
     [Fact]
@@ -90,7 +98,6 @@ public class NewAccountPlanTests
         [new PortfolioPlace(Household, "Top level", 0), new PortfolioPlace(Joe10, "Joe 10", 1)],
         new Dictionary<Guid, int> { [Household] = 2, [Joe10] = 3 },
         new Dictionary<string, (Guid, AssetType)>(StringComparer.OrdinalIgnoreCase) { ["USD"] = (Dollar, AssetType.Cash) },
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "PAPER-100010", "PAPER-100020" },
         Broker,
         Dollar,
         Guid.NewGuid(),

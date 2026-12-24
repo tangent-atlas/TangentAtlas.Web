@@ -4,6 +4,7 @@
 // <author>Donald Airey</author>
 namespace TangentAtlas.Web.Ledger;
 
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -103,11 +104,8 @@ public static partial class NewPortfolios
 
             var playMoney = partition.FindSymbol(SymbolScheme.Currency, Currencies.PlayMoney, Currencies.PlayMoney)?.NodeId;
             var broker = partition.Institutions.Where(institution => institution.Source == EventSource.Simulator).OrderBy(institution => institution.InstitutionId).FirstOrDefault()?.InstitutionId;
-            var numbers = partition.Symbols.Where(symbol => symbol.Scheme == SymbolScheme.Custodian).Select(symbol => symbol.Code)
-                .Concat(partition.Accounts.Select(account => account.ExternalAccountId).OfType<string>())
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var nextFavorite = myUserId is { } me ? partition.Favorites.Where(favorite => favorite.UserId == me).Select(favorite => favorite.Position).DefaultIfEmpty(-1).Max() + 1 : 0;
-            return new NewPortfolioContext(tenantId, household.NodeId, places, nextPosition, tickers, numbers, broker, playMoney, myUserId, nextFavorite, volatilities, playMoneyListings);
+            return new NewPortfolioContext(tenantId, household.NodeId, places, nextPosition, tickers, broker, playMoney, myUserId, nextFavorite, volatilities, playMoneyListings);
         }
     }
 
@@ -171,6 +169,17 @@ public static partial class NewPortfolios
 
     /// <summary>A ticker as the ledger keeps it: trimmed, in capitals.</summary>
     public static string Normalize(string? ticker) => (ticker ?? string.Empty).Trim().ToUpperInvariant();
+
+    /// <summary>
+    /// A new Play Money account's number: PAPER- and ten digits from the random end of its key.  Every household's accounts are
+    /// at the same Brokerage, which opens a number once, so the next after this household's highest could be a neighbor's.
+    /// </summary>
+    public static string AccountNumberOf(Guid accountId)
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        accountId.TryWriteBytes(bytes, bigEndian: true, out _);
+        return string.Create(CultureInfo.InvariantCulture, $"PAPER-{BinaryPrimitives.ReadUInt64BigEndian(bytes[8..]) % 10_000_000_000:0000000000}");
+    }
 
     /// <summary>What is wrong with a name and a description: a name is required, and both have a limit.</summary>
     internal static void NameProblems(string? name, string? description, List<string> problems)
@@ -248,29 +257,8 @@ public static partial class NewPortfolios
     /// <summary>Whether a ticker is written as the ledger takes one.</summary>
     internal static bool IsTicker(string ticker) => TickerPattern().IsMatch(ticker);
 
-    /// <summary>The next Play Money account number: PAPER- and six digits, after the highest the household has.</summary>
-    internal static string NextAccountNumber(IReadOnlySet<string> taken)
-    {
-        var highest = taken
-            .Select(code => PaperNumber().Match(code))
-            .Where(match => match.Success)
-            .Select(match => int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture))
-            .DefaultIfEmpty(100_000)
-            .Max();
-        var next = (highest / 10 * 10) + 10;
-        while (taken.Contains($"PAPER-{next}"))
-        {
-            next += 10;
-        }
-
-        return $"PAPER-{next}";
-    }
-
     internal static string Clip(string text, int length) => text.Length <= length ? text : text[..length];
 
     [GeneratedRegex("^[A-Z0-9][A-Z0-9.\\-]{0,9}$")]
     private static partial Regex TickerPattern();
-
-    [GeneratedRegex("^PAPER-(\\d{6})$", RegexOptions.IgnoreCase)]
-    private static partial Regex PaperNumber();
 }

@@ -1,0 +1,117 @@
+@* A new person's first choice (founder, December 23): how to invest their play money.  Choosing makes the portfolio, starred
+   so the dashboard shows it, and its Play Money account, and opens it with that choice made and nothing else decided: the
+   companies, the risk and the investments are theirs to pick.  Shown while the household is empty. *@
+@inject NavigationManager Navigation
+@if (IsNew || chosen is not null)
+{
+    <section class="ta-card ta-form" aria-labelledby="start-heading">
+        <h2 id="start-heading" class="ta-card-title">Invest your first @Currencies.Format(Amount, Currencies.PlayMoney)</h2>
+        <p class="ta-card-sub">It's play money. How do you want to invest it?</p>
+        <ul class="ta-choice-list">
+            @foreach (var (mode, what) in Choices)
+            {
+                <li>
+                    <button type="button" class="ta-choice" disabled="@(chosen is not null || Lease is null || !RendererInfo.IsInteractive)" @onclick="() => StartAsync(mode)">
+                        <span class="ta-choice-label">@Management.Label(mode)</span>
+                        <span class="ta-hint-inline">@(chosen == mode && problem is null ? "Opening your account…" : what)</span>
+                        <span class="ta-choice-chevron" aria-hidden="true">›</span>
+                    </button>
+                </li>
+            }
+        </ul>
+        @if (problem is not null)
+        {
+            <ul class="ta-problems" role="alert"><li>@problem</li></ul>
+            <div class="ta-form-actions">
+                <button type="button" class="ta-btn ta-btn-primary" @onclick="ContinueAsync">Try again</button>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>What the account starts with.</summary>
+    private const decimal Amount = 1_000_000m;
+
+    // Not Manual: until there is an order ticket, a portfolio managed by hand can't spend its cash.
+    private static readonly IReadOnlyList<(ManagedAs Mode, string What)> Choices =
+    [
+        (ManagedAs.PersonalIndex, "The top companies, as many as you like, at the risk you choose"),
+        (ManagedAs.TargetWeights, "Your own investments, kept at the weights you give them"),
+    ];
+
+    private ManagedAs? chosen;
+    private string? problem;
+
+    // How far it got, so trying again carries on instead of making a second portfolio or account.
+    private NewPortfolioContext? context;
+    private Guid? portfolioId;
+    private bool managed;
+    private NewAccountWrite? unopened;
+
+    /// <summary>The person's live ledger, to write to.</summary>
+    [Parameter] public LiveLedgerLease? Lease { get; set; }
+
+    /// <summary>Whether the household is empty.</summary>
+    [Parameter, EditorRequired] public bool IsNew { get; set; }
+
+    private Task StartAsync(ManagedAs mode)
+    {
+        if (chosen is not null)
+        {
+            return Task.CompletedTask;
+        }
+
+        chosen = mode;
+        return ContinueAsync();
+    }
+
+    private async Task ContinueAsync()
+    {
+        if (Lease is not { } lease || chosen is not { } mode)
+        {
+            return;
+        }
+
+        problem = null;
+        try
+        {
+            if ((context ??= lease.NewPortfolioContexts().FirstOrDefault()) is not { } household)
+            {
+                throw new LedgerWriteException("Your household isn't ready yet.");
+            }
+
+            portfolioId ??= await lease.CreatePortfolioAsync(new NewPortfolioPlan(household.TenantId, "My portfolio", household.HouseholdId, true, null, Currencies.PlayMoney), CancellationToken.None);
+            // Saved now, not left as a change to commit: the choice is made, and is still made when they come back another day.
+            if (!managed)
+            {
+                await lease.SetManagementAsync(portfolioId.Value, new ManagementPlan(mode, mode == ManagedAs.PersonalIndex ? 0 : null), [], [], CancellationToken.None);
+                managed = true;
+            }
+
+            if (unopened is { } write)
+            {
+                await lease.OpenBalanceAsync(household.TenantId, write, CancellationToken.None);
+            }
+            else
+            {
+                await lease.CreateAccountAsync(new NewAccountPlan(household.TenantId, portfolioId.Value, NewAccountKind.Brokerage, "Play Money", null, Amount), CancellationToken.None);
+            }
+
+            Navigation.NavigateTo($"portfolios/{portfolioId}");
+        }
+        catch (OpeningBalanceException exception)
+        {
+            unopened = exception.Write;
+            problem = exception.Message;
+        }
+        catch (LedgerWriteException exception)
+        {
+            problem = exception.Message;
+        }
+        catch (ObjectDisposedException)
+        {
+            // The page closed first.
+        }
+    }
+}

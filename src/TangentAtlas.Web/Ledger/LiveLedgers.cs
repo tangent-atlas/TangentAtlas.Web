@@ -626,11 +626,12 @@ public sealed partial class LiveLedgers(
                 return;
             }
 
-            var before = Management.Of(shown.Model);
-            var companies = shown.Model?.Companies;
+            // Any of these may be all that changed: a first Manual model is managed as it was, and a turned dial keeps its companies.
+            static (Guid?, int?, decimal?, string?) StateOf(ModelView? model) => (model?.ModelId, model?.Companies, model?.VolatilityTarget, model?.IndexCode);
+            var before = StateOf(shown.Model);
             await this.PostAsync($"v1/tenants/{tenantId}/batch", new LedgerScript(rows), Json, "The ledger didn't take the change", cancellationToken);
             await this.WaitUntilAsync(
-                () => LedgerProjection.FindPortfolio(this.View, portfolioId) is { } now && (Management.Of(now.Model) != before || now.Model?.Companies != companies),
+                () => LedgerProjection.FindPortfolio(this.View, portfolioId) is { } now && StateOf(now.Model) != before,
                 cancellationToken);
         }
 
@@ -1470,6 +1471,7 @@ public sealed partial class LiveLedgers(
         {
             try
             {
+                await this.MakeHouseholdAsync(this.stopping.Token);
                 await this.ReconcileTenantsAsync(this.stopping.Token);
                 this.Answered();
             }
@@ -1638,6 +1640,28 @@ public sealed partial class LiveLedgers(
             }
 
             return (await response.Content.ReadFromJsonAsync<MyUser>(Json, cancellationToken))?.UserId;
+        }
+
+        /// <summary>
+        /// Asks the ledger for a household when the person has none: they have just signed up.  Asked once, as their pages
+        /// start, so someone taken out of a household isn't given another while they watch.  A ledger that gives none (404), or
+        /// not to them (403, 409), leaves them as they were.
+        /// </summary>
+        private async Task MakeHouseholdAsync(CancellationToken cancellationToken)
+        {
+            if ((await this.GetTenantsAsync(cancellationToken)).Count > 0)
+            {
+                return;
+            }
+
+            using var request = new HttpRequestMessage(HttpMethod.Put, "v1/me/household");
+            AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
+            await this.AuthorizeAsync(request, cancellationToken);
+            using var response = await this.http.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode && response.StatusCode is not (System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Conflict))
+            {
+                throw new LedgerUnavailableException($"The ledger answered {(int)response.StatusCode} to v1/me/household.");
+            }
         }
 
         private async Task<IReadOnlyList<Guid>> GetTenantsAsync(CancellationToken cancellationToken)

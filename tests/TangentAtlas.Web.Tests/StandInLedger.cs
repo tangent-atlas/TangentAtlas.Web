@@ -42,6 +42,9 @@ public sealed class StandInLedger : HttpMessageHandler
 
     public bool IsMember { get; set; } = true;
 
+    /// <summary>Gets or sets a value indicating whether the person's household is as the ledger makes it for someone new: empty.</summary>
+    public bool IsNew { get; set; }
+
     /// <summary>Gets or sets a value indicating whether the Joe 10's tenant no longer admits the person: its feed answers 404 (as the ledger does to a non-member).</summary>
     public bool IsRevoked { get; set; }
 
@@ -415,6 +418,17 @@ public sealed class StandInLedger : HttpMessageHandler
             {
                 Node = Rows(new NodeDto { NodeId = Guid.Parse(OtherAccount), DisplayName = "Smith Trust", FullName = "Smith Trust", NodeType = NodeType.Account }),
                 Account = Rows(new AccountDto { AccountId = Guid.Parse(OtherAccount), AccountType = AccountType.Brokerage }),
+            };
+        }
+
+        if (this.IsNew)
+        {
+            return new LedgerSyncChanges
+            {
+                Node = Rows(
+                    new NodeDto { NodeId = Guid.Parse("4a6f6531-3020-7061-7065-7200000000a1"), DisplayName = "Household", FullName = "Household", NodeType = NodeType.Household },
+                    new NodeDto { NodeId = CurrencyAssets.PlayMoneyId, DisplayName = "PMD", FullName = "Play Money Dollar", NodeType = NodeType.Asset }),
+                Symbol = Rows(new SymbolDto { Scheme = SymbolScheme.Currency, Code = "PMD", Currency = "PMD", NodeId = CurrencyAssets.PlayMoneyId }),
             };
         }
 
