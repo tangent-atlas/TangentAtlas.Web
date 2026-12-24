@@ -143,7 +143,7 @@ public static class NewAccounts
             rows.Add(NewPortfolios.InsertRow("Institution", new InstitutionDto { InstitutionId = brokerId, Name = NewPortfolios.PlayMoneyBroker, Source = EventSource.Simulator, SettlementAssetId = settlement }));
         }
 
-        var number = NewPortfolios.NextAccountNumber(context.AccountNumbers);
+        var number = NewPortfolios.AccountNumberOf(accountId);
         rows.Add(NewPortfolios.InsertRow("Node", new NodeDto
         {
             NodeId = accountId,

@@ -82,7 +82,6 @@ public class NewPortfolioPlanTests
         [new PortfolioPlace(Household, "Top level", 0), new PortfolioPlace(Joe10, "Joe 10", 1)],
         new Dictionary<Guid, int> { [Household] = 2, [Joe10] = 3 },
         new Dictionary<string, (Guid, AssetType)>(StringComparer.OrdinalIgnoreCase) { ["AAPL"] = (Aapl, AssetType.Equity), ["USD"] = (Dollar, AssetType.Cash) },
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "PAPER-100010", "PAPER-100020", "BOFA-CHK-4821" },
         broker ?? Broker,
         PlayMoney,
         Me,

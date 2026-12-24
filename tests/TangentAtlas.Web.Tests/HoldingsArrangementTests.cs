@@ -71,6 +71,26 @@ public class HoldingsArrangementTests
     }
 
     [Fact]
+    public void ByRankARestrictedCompanyStaysInItsPlaceAndByValueItFallsLast()
+    {
+        // The ranking: NVDA, AAPL, MSFT.  AAPL is restricted and sold, so it is worth nothing.
+        var nvda = Line("NVDA", AssetClass.Stocks, 500m);
+        var sold = Aapl with { Quantity = 0m, Value = 0m, Weight = 0m, Restriction = new RestrictionView("ticker", "AAPL", Guid.Empty, "My portfolio", false) };
+        IReadOnlyList<WorkspaceGroup> index = [new(AssetClass.Cash, 300m, 0.2m, [Cash]), new(AssetClass.Stocks, 900m, 0.6m, [nvda, Msft, sold]), new(AssetClass.Funds, 200m, 0.2m, [Spy])];
+        int? Rank(WorkspaceLine line) => line.Symbol switch { "NVDA" => 1, "AAPL" => 2, "MSFT" => 3, _ => null };
+        string[] Flat(TileSort sort, bool descending) =>
+            [.. HoldingsArrangement.Arrange(index, HoldingsArrangement.Flat, sort, descending, line => line.Weight, AssetClass.Stocks, Rank)[0].Lines.Select(line => line.Symbol)];
+
+        Assert.Equal(["PMD", "NVDA", "AAPL", "MSFT", "SPY"], Flat(TileSort.Rank, descending: false));
+        Assert.Equal(["PMD", "MSFT", "AAPL", "NVDA", "SPY"], Flat(TileSort.Rank, descending: true));
+        Assert.Equal("AAPL", Flat(TileSort.Value, descending: true)[^1]);
+
+        // Grouped by asset class it keeps its place by value too.
+        var grouped = HoldingsArrangement.Arrange(index, HoldingsArrangement.ByAssetClass, TileSort.Value, descending: true, line => line.Weight, AssetClass.Stocks, Rank);
+        Assert.Equal(["NVDA", "AAPL", "MSFT"], grouped[1].Lines.Select(line => line.Symbol));
+    }
+
+    [Fact]
     public void OnlyGroupingsWithTheirClassificationsLoadedCanBeChosen()
     {
         Assert.True(HoldingsArrangement.IsChoosable(HoldingsArrangement.ByAssetClass));

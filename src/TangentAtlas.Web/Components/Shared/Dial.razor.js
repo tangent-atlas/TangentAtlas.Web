@@ -94,6 +94,10 @@ export function attach(svg, dial) {
     };
 
     const wheel = (event) => {
+        if (svg.getAttribute('aria-disabled') === 'true') {
+            return;                // the page scrolls under a dial that can't be turned
+        }
+
         event.preventDefault();
         const now = performance.now();
         if (now - wheelAt < 60) {

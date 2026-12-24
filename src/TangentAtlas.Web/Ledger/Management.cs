@@ -129,12 +129,14 @@ public static class Management
     /// <param name="added">The securities added on the page: lines with no weight, for target weights.</param>
     /// <param name="removed">The holdings removed on the page, by their key on the page: lines of zero, for target weights.</param>
     /// <param name="newKey">Makes a new key.</param>
+    /// <param name="weights">The weights set on the page, by the line's key on the page, as fractions: for target weights.</param>
     public static IReadOnlyList<LedgerScriptOperation> Build(
         ManagementPlan plan,
         ManagementContext context,
         IEnumerable<SecurityChoice> added,
         IEnumerable<string> removed,
-        Func<Guid> newKey)
+        Func<Guid> newKey,
+        IReadOnlyDictionary<string, decimal>? weights = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(context);
@@ -218,15 +220,15 @@ public static class Management
 
             case ManagedAs.TargetWeights:
                 {
-                    // Everything it holds comes in with no weight, so nothing is bought or sold until the person gives weights;
-                    // what was removed on the page is a zero (sold), what was added a line with no weight.  Fully invested: only a
-                    // personal index has a volatility target.
+                    // Everything it holds comes in at the weight set on the page (founder, December 24), or with none, so it isn't
+                    // bought or sold until the person gives it one; what was removed on the page is a zero (sold).  Fully invested:
+                    // only a personal index has a volatility target.
                     var model = NewModel(context, ModelKind.FixedWeights, newKey);
                     rows.Add(NewPortfolios.InsertRow("Model", model));
                     var gone = removed.ToHashSet(StringComparer.Ordinal);
                     var kept = context.Holdings.Where(holding => !gone.Contains(Workspace.KeyOf(holding))).Concat(added);
                     var empty = new ModelView(model.Name, ModelKind.FixedWeights, model.CashRule, null, null, [], false, model.ModelId);
-                    rows.AddRange(ModelChanges.Build(empty, kept, gone, context.Listings, newKey));
+                    rows.AddRange(ModelChanges.Build(empty, kept, gone, context.Listings, newKey, weights));
                     rows.Add(PointAt(context.Portfolio, model.ModelId));
                     break;
                 }
@@ -248,7 +250,8 @@ public static class Management
     /// <summary>A new model of its own, named for the portfolio: fully invested, or keeping a fixed amount of cash if the model
     /// that governs it now keeps one.  The thermostat's setting is on a personal index's own row, not here.  A personal
     /// index's band is pre-registration §20's 0.5%, whatever the old model's (founder, December 9: what is shown is what was
-    /// tested).</summary>
+    /// tested).  A Manual model has no band, as it never trades, so target weights chosen after one start at the usual band, not
+    /// at none, which would trade every drift (founder, December 24).</summary>
     private static ModelDto NewModel(ManagementContext context, ModelKind kind, Func<Guid> newKey) => new()
     {
         ModelId = newKey(),
@@ -256,7 +259,12 @@ public static class Management
         ModelKind = kind,
         CashRule = context.Governing?.CashRule ?? CashRule.None,
         CashAmount = context.Governing?.CashAmount,
-        Band = kind == ModelKind.Manual ? 0m : kind is ModelKind.ConstantWeightIndex or ModelKind.IndexWeightIndex ? NewPortfolios.Band : context.Governing?.Band ?? NewPortfolios.Band,
+        Band = (kind, context.Governing) switch
+        {
+            (ModelKind.Manual, _) => 0m,
+            (ModelKind.FixedWeights, { ModelKind: not ModelKind.Manual } governing) => governing.Band,
+            _ => NewPortfolios.Band,
+        },
     };
 
     private static LedgerScriptOperation PointAt(PortfolioDto portfolio, Guid? modelId) =>

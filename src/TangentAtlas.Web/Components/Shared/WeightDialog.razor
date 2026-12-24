@@ -1,0 +1,119 @@
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+@* A holding's target weight, set from its ⋯ menu or its own page (founder, December 24: not typed in the table's columns).
+   It can take what the other holdings' weights leave, as the weight dial can.  Nothing is saved until Commit Changes. *@
+<dialog class="ta-weight-dialog" aria-labelledby="weight-heading" @ref="dialog">
+    <form novalidate @onsubmit="SetAsync">
+        <h2 id="weight-heading" class="ta-card-title">@Symbol weight</h2>
+        <p class="ta-caption">Its share of the whole portfolio. The other holdings leave up to @Text(Most)%.</p>
+        <label class="ta-weight-entry">
+            <input class="ta-input" type="text" inputmode="decimal" autocomplete="off" autofocus aria-label="@($"{Symbol} target weight, percent")" aria-describedby="@(problem is null ? null : "weight-problem")" aria-invalid="@(problem is null ? null : "true")" @bind="text" @bind:event="oninput" />
+            <span aria-hidden="true">%</span>
+        </label>
+        @if (problem is not null)
+        {
+            <p id="weight-problem" class="ta-caption ta-problem" role="alert">@problem</p>
+        }
+        <div class="ta-form-actions">
+            <button type="submit" class="ta-btn ta-btn-primary">Set weight</button>
+            <button type="button" class="ta-btn ta-btn-outline" data-close @onclick="CancelAsync">Cancel</button>
+        </div>
+    </form>
+</dialog>
+
+@code {
+    private static readonly System.Globalization.CultureInfo English = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+
+    private ElementReference dialog;
+    private IJSObjectReference? module;
+    private string text = "";
+    private string? problem;
+
+    [Parameter, EditorRequired] public string Symbol { get; set; } = "";
+
+    /// <summary>Its weight now, in percent; null for none.</summary>
+    [Parameter] public decimal? Percent { get; set; }
+
+    /// <summary>The most it can be given, in percent.</summary>
+    [Parameter, EditorRequired] public decimal Most { get; set; }
+
+    /// <summary>The weight chosen, in percent.</summary>
+    [Parameter] public EventCallback<decimal> OnSet { get; set; }
+
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (module is not null)
+            {
+                await module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is gone, and the dialog with it.
+        }
+    }
+
+    protected override void OnInitialized() => text = Percent is { } percent ? Text(percent) : "";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", Assets["./Components/Shared/WeightDialog.razor.js"]);
+            await module.InvokeVoidAsync("open", dialog);
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page went before the dialog opened.
+        }
+    }
+
+    private static string Text(decimal percent) => percent.ToString("0.##", English);
+
+    private async Task SetAsync()
+    {
+        if (!decimal.TryParse(text.Trim().TrimEnd('%'), System.Globalization.NumberStyles.Number, English, out var percent) || percent < 0m)
+        {
+            problem = "Type a percentage, such as 25.";
+        }
+        else if (Math.Round(percent, 2) > Most)
+        {
+            problem = $"At most {Text(Most)}%: the other holdings have the rest.";
+        }
+        else
+        {
+            await CloseAsync();
+            await OnSet.InvokeAsync(percent);
+        }
+    }
+
+    private async Task CancelAsync()
+    {
+        await CloseAsync();
+        await OnCancel.InvokeAsync();
+    }
+
+    private async Task CloseAsync()
+    {
+        try
+        {
+            if (module is not null)
+            {
+                await module.InvokeVoidAsync("close", dialog);
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is gone, and the dialog with it.
+        }
+    }
+}

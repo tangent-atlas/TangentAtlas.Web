@@ -194,7 +194,7 @@ public static class HoldingEdits
         if (cash is not null && context.CashId is null)
         {
             // The household's first Play Money: its cash asset, for the ledger to find.
-            NewPortfolios.PlayMoneyCash(rows, new NewPortfolioContext(context.TenantId, Guid.Empty, [], new Dictionary<Guid, int>(), context.Tickers, new HashSet<string>(), null, null, null, 0, []), newKey);
+            NewPortfolios.PlayMoneyCash(rows, new NewPortfolioContext(context.TenantId, Guid.Empty, [], new Dictionary<Guid, int>(), context.Tickers, null, null, null, 0, []), newKey);
         }
 
         return new HoldingsEditWrite(new LedgerScript(rows), changes.Count == 0 && cash is null ? null : new HoldingsChangeRequest(newKey(), changes, cash));

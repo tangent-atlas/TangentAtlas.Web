@@ -16,7 +16,7 @@
    holdings in full), with its ⋯ (Settings, which opens MemberSettings; Delete); then one Holdings card (founder,
    December 2) with a view (icons, list, details), a grouping (asset class, flat, or a classification scheme) and a sort.
    A holding's ⋯ menu: Restrict or Unrestrict, one or the other; and Remove, in target weights, where its target weight
-   is typed in the details.
+   is set with the dial or the ⋯ menu's Set weight.
    Changes are held on the page and counted on Commit Changes, which saves them: a new mode as a model of the portfolio's
    own (implicit: no model names until there is a library to choose from), the holdings added and removed as its lines
    (model-lines-design.md): a security added is in the model with no weight, held as it is; a holding removed has a
@@ -84,7 +84,20 @@
                 }
                 else if (chosen == ManagedAs.TargetWeights)
                 {
-                    <p class="ta-caption">@TargetWeightsCaption(held)</p>
+                    @* One dial for whichever holding is selected (founder, December 24): off until one is; its arc past what the
+                       other holdings leave is shaded, so the weights can't pass 100%; a click on the figure types an exact one. *@
+                    var weighed = SelectedLine(held);
+                    var canWeigh = weighed is not null && CanWeigh(weighed);
+                    var fraction = canWeigh ? WeightOf(weighed!.Key) : null;
+                    <div class="ta-dials ta-weight-dial">
+                        <Dial Label="@(weighed is null ? "Weight" : $"{weighed.Symbol} weight")" Unit="@(canWeigh ? "of portfolio" : "")"
+                              Value="@((fraction ?? 0m) * 100m)" ValueChanged="SetSelectedWeight" IsUnset="@(fraction is null)" Cleared="ClearSelectedWeight"
+                              Scale="WeightScale" Marks="WeightMarks" EntryStep="0.1m" Limit="@(canWeigh ? FreeFor(held, weighed!.Key) * 100m : null)"
+                              Format="@(percent => !canWeigh ? "—" : fraction is null ? "None" : WeightLabel(percent))" MarkFormat="WeightLabel"
+                              Disabled="@(!canWeigh || saving || !RendererInfo.IsInteractive)" />
+                    </div>
+                    <p class="ta-caption ta-weight-left" role="status">@WeightLeft(held)</p>
+                    <p class="ta-caption">@WeightHint(weighed)</p>
                 }
                 @{ var cannot = CommitProblem(held, parent); }
                 <button type="button" class="ta-btn ta-btn-primary ta-commit" disabled="@(Changes == 0 || cannot is not null || saving || !RendererInfo.IsInteractive)"
@@ -161,7 +174,8 @@
             </PortfolioCard>
         </section>
 
-        var sections = Arranged(groups);
+        var ranks = indexStocks ? Ranks() : null;
+        var sections = Arranged(groups, ranks);
         var accepts = dragging is { Count: > 0 };
         @* One card for every holding (founder, December 2; replaces a card per asset class), arranged as File Explorer
            arranges a folder: grouped by asset class (the default) or by a classification scheme, or flat.  Choosing a sort
@@ -175,13 +189,13 @@
                    lists and an arrow.  Group is None or Asset class; groupings not supported yet aren't offered (founder, December 8). *@
                 <span class="ta-class-controls">
                     <ToolMenu Text="Sort" IconName="sort" Label="Sort holdings">
-                        @foreach (var (choice, word) in SortChoices)
+                        @foreach (var (choice, word) in SortChoices.Where(item => item.Sort != TileSort.Rank || indexStocks))
                         {
-                            <button type="button" role="menuitemradio" aria-checked="@(sort == choice ? "true" : "false")" @onclick="() => ChooseSort(choice)">@word</button>
+                            <button type="button" role="menuitemradio" aria-checked="@(ShownSort == choice ? "true" : "false")" @onclick="() => ChooseSort(choice)">@word</button>
                         }
                         <div role="separator"></div>
-                        <button type="button" role="menuitemradio" aria-checked="@(descending ? "true" : "false")" @onclick="() => ChooseOrder(true)">Descending</button>
-                        <button type="button" role="menuitemradio" aria-checked="@(descending ? "false" : "true")" @onclick="() => ChooseOrder(false)">Ascending</button>
+                        <button type="button" role="menuitemradio" aria-checked="@(ShownDescending ? "true" : "false")" @onclick="() => ChooseOrder(true)">Descending</button>
+                        <button type="button" role="menuitemradio" aria-checked="@(ShownDescending ? "false" : "true")" @onclick="() => ChooseOrder(false)">Ascending</button>
                         <div role="separator"></div>
                         @foreach (var (key, word) in GroupChoices)
                         {
@@ -237,7 +251,7 @@
                             <ul class="ta-class-list">
                                 @foreach (var line in section.Lines)
                                 {
-                                    <li @key="line.Key" class="@((line.IsAdded ? "ta-line-added " : "") + (line.IsRestricted ? "ta-line-restricted" : ""))">
+                                    <li @key="line.Key" class="@((line.IsAdded ? "ta-line-added " : "") + (line.IsRestricted ? "ta-line-restricted" : "") + (IsSelected(line) ? " ta-line-selected" : ""))">
                                         <Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" />
                                         <span class="ta-class-list-symbol">@if (ShownStatus(line) is { } listStatus)
                                         {
@@ -256,27 +270,37 @@
             else
             {
                 @* Details, as File Explorer's grouped details: one table, each group a heading row spanning it, its holdings beneath. *@
-                <table class="ta-paper-holdings ta-class-details">
+                <table class="ta-paper-holdings ta-class-details@(ranks is null ? "" : " ta-details-ranked")">
+                    @* The ranking and the weights first, then the shares, price and value behind them (founder, December 24). *@
                     @* Fixed widths (founder, December 11): a price or a value gaining or losing a digit never moves a column. *@
                     <colgroup>
                         <col class="ta-col-status" />
                         <col class="ta-col-name" />
+                        @if (ranks is not null)
+                        {
+                            <col class="ta-col-rank" />
+                        }
+                        <col class="ta-col-current" />
+                        <col class="ta-col-target" />
                         <col class="ta-col-shares" />
                         <col class="ta-col-price" />
                         <col class="ta-col-value" />
-                        <col class="ta-col-current" />
-                        <col class="ta-col-target" />
                         <col class="ta-col-actions" />
                     </colgroup>
                     <thead>
                         <tr>
                             <th scope="col" class="ta-details-status"><span class="ta-visually-hidden">Status</span></th>
                             <th scope="col" aria-sort="@AriaSort(TileSort.Ticker)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Ticker)">Name@(Mark(TileSort.Ticker))</button></th>
+                            @* A personal index's: each company's place in the ranking chosen, Size or Quality (founder, December 24). *@
+                            @if (ranks is not null)
+                            {
+                                <th scope="col" aria-sort="@AriaSort(TileSort.Rank)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Rank)">Rank@(Mark(TileSort.Rank))</button></th>
+                            }
+                            <th scope="col" aria-sort="@AriaSort(TileSort.Weight)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Weight)">Current@(Mark(TileSort.Weight))</button></th>
+                            <th scope="col"><span class="ta-sort-btn">Target</span></th>
                             <th scope="col" aria-sort="@AriaSort(TileSort.Shares)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Shares)">Shares@(Mark(TileSort.Shares))</button></th>
                             <th scope="col"><span class="ta-sort-btn">Price</span></th>
                             <th scope="col" aria-sort="@AriaSort(TileSort.Value)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Value)">Value@(Mark(TileSort.Value))</button></th>
-                            <th scope="col" aria-sort="@AriaSort(TileSort.Weight)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Weight)">Current@(Mark(TileSort.Weight))</button></th>
-                            <th scope="col"><span class="ta-sort-btn">Target</span></th>
                             <th scope="col"><span class="ta-visually-hidden">Actions</span></th>
                         </tr>
                     </thead>
@@ -286,14 +310,14 @@
                             @if (Grouped)
                             {
                                 <tr class="ta-group-row">
-                                    <th scope="rowgroup" colspan="8">@GroupHead(section, portfolio.Currency)</th>
+                                    <th scope="rowgroup" colspan="@(ranks is null ? 8 : 9)">@GroupHead(section, portfolio.Currency)</th>
                                 </tr>
                             }
                             @if (IsOpen(section))
                             {
                                 @foreach (var line in section.Lines)
                                 {
-                                    <tr @key="line.Key" class="@((line.IsAdded ? "ta-line-added " : "") + (line.IsRestricted ? "ta-line-restricted" : "") + (Grouped ? " ta-line-grouped" : ""))">
+                                    <tr @key="line.Key" class="@((line.IsAdded ? "ta-line-added " : "") + (line.IsRestricted ? "ta-line-restricted" : "") + (Grouped ? " ta-line-grouped" : "") + (IsSelected(line) ? " ta-line-selected" : ""))">
                                         @* The status in a column of its own, first (founder, December 11), not in the name. *@
                                         @* The whole row opens its holding, as a tile or a list line does (founder, December 18): the link is
                                            stretched over the row from its first cell, and only the ⋯ menu sits above it. *@
@@ -303,6 +327,12 @@
                                         }@OpenLink(line)</td>
                                         @* One line (founder, December 11): the name is cut at 32 characters, and its hover shows it whole. *@
                                         <th scope="row" title="@line.Name"><span class="ta-details-name"><Picture Kind="@(line.IsCash ? PictureKind.Currency : PictureKind.Ticker)" Code="@line.Symbol" /><span class="ta-details-name-text"><span class="ta-details-symbol">@line.Symbol</span> <span class="ta-muted">@Shortened(line.Name)</span></span></span></th>
+                                        @if (ranks is not null)
+                                        {
+                                            <td>@RankOf(line, ranks)</td>
+                                        }
+                                        <td>@((line.Weight ?? 0m).ToString("P1", English))</td>
+                                        <td>@TargetCell(line)</td>
                                         @* Cash is a holding like any other (founder, December 11): its shares are its amount, its price one
                                            unit's worth in the portfolio's currency (1.00 in its own). *@
                                         <td title="@line.Quantity.ToString("N0", English)">@Currencies.Compact(line.Quantity)</td>
@@ -322,8 +352,6 @@
                                         @* Whole dollars (founder, December 11): exact, so the column reconciles with the broker's statement and
                                            its rows compare; cents only on prices. *@
                                         <td title="@Figure(line.Value ?? 0m, portfolio.Currency, portfolio.Currency, 0)">@Currencies.Compact(line.Value ?? 0m)</td>
-                                        <td>@((line.Weight ?? 0m).ToString("P1", English))</td>
-                                        <td>@TargetCell(line)</td>
                                         <td class="ta-details-actions">@LineActions(line, "ta-item-menu-margin")</td>
                                     </tr>
                                 }
@@ -338,6 +366,11 @@
     }
     </div>
 </div>
+
+@if (weighing is { } dialogLine && Portfolio is { } dialogPortfolio)
+{
+    <WeightDialog @key="dialogLine.Key" Symbol="@dialogLine.Symbol" Percent="@(WeightOf(dialogLine.Key) * 100m)" Most="@(FreeFor(dialogPortfolio, dialogLine.Key) * 100m)" OnSet="SetFromDialog" OnCancel="() => weighing = null" />
+}
 
 @if (undo is { } last)
 {
@@ -360,9 +393,9 @@
     private readonly HashSet<string> removed = new(StringComparer.Ordinal);
     private readonly Dictionary<string, decimal> weights = new(StringComparer.Ordinal);
     private TileView view = TileView.Icons;
-    private string grouping = HoldingsArrangement.Flat;   // the default: by value, icons, no grouping (founder, December 8)
-    private TileSort sort = TileSort.Value;
-    private bool descending = true;
+    private string grouping = HoldingsArrangement.Flat;   // the default: icons, no grouping (founder, December 8)
+    private TileSort sort = TileSort.Rank;   // the default (founder, December 24), first place first; by value where there is no ranking (ShownSort)
+    private bool descending;
     private readonly HashSet<string> closed = new(StringComparer.Ordinal);
     private IReadOnlyList<SecurityChoice>? choices;
     private readonly Dictionary<string, string> names = new(StringComparer.OrdinalIgnoreCase);
@@ -376,7 +409,7 @@
 
     /// <summary>
     /// The changes held on the page: a new mode, a personal index's companies or risk, each security added, each holding
-    /// removed, each weight typed.
+    /// removed, each weight set.
     /// </summary>
     private int Changes => (ModeChanged ? 1 : 0) + (CompaniesChanged ? 1 : 0) + (RiskChanged ? 1 : 0) + (IndexChanged && !ModeChanged ? 1 : 0) + added.Count + removed.Count + weights.Count;
 
@@ -421,6 +454,8 @@
             }
 
             Discard();
+            selectedKey = null;
+            weighing = null;
             if (Drafts.Find(PortfolioId) is { } kept)
             {
                 chosenMode = kept.Mode;
@@ -642,23 +677,17 @@
     }
 
     /// <summary>
-    /// The model's weighted lines as the page has them: its weights with those typed over them, those added with a weight,
-    /// less what is removed; cash and lines with no weight left out.
+    /// The model's weighted lines as the page has them: its weights with those set on the page over them (a line added, or
+    /// held and not yet in the model, included), less what is removed; cash and lines with no weight left out.  Target weights
+    /// newly chosen start a model with no weights but those set on the page.
     /// </summary>
     private IReadOnlyList<(string Ticker, decimal Percent)> Mix(PortfolioView portfolio)
     {
-        var lines = (portfolio.Model?.Lines ?? []).Where(line => line.Class != AssetClass.Cash)
-            .Select(line => (Key: Workspace.KeyOf(line.Symbol, line.SecurityCurrency), line.Symbol, line.Fraction))
-            .Concat(added.Where(choice => choice.Class != AssetClass.Cash).Select(choice => (Key: Workspace.KeyOf(choice), choice.Symbol, Fraction: (decimal?)null)));
-        return
-        [
-            .. lines
-                .Where(line => !removed.Contains(line.Key))
-                .Select(line => (line.Symbol, Fraction: weights.TryGetValue(line.Key, out var typed) ? typed : line.Fraction))
-                .Where(line => line.Fraction is > 0m)
-                .Select(line => (NewPortfolios.Normalize(line.Symbol), line.Fraction!.Value)),
-        ];
+        return [.. Weighted(portfolio).Where(line => line.Fraction > 0m).Select(line => (NewPortfolios.Normalize(line.Key[(line.Key.IndexOf('|', StringComparison.Ordinal) + 1)..]), line.Fraction))];
     }
+
+    /// <summary>Every line with a weight as the page has it, by its key: the model's, then those set on the page alone.</summary>
+    private IEnumerable<(string Key, decimal Fraction)> Weighted(PortfolioView portfolio) => Draft().Weighted(portfolio.Model);
 
     /// <summary>The ledger's kept rankings (loaded once the page is interactive and a personal index is shown).</summary>
     private readonly Dictionary<string, MarketRankingsAnswer> rankingsByIndex = new(StringComparer.OrdinalIgnoreCase);
@@ -931,7 +960,7 @@
     /// <summary>Why Commit Changes can't save what is on the page; null when it can.</summary>
     private string? CommitProblem(PortfolioView portfolio, string? parent) =>
         ModeChanged || CompaniesChanged || RiskChanged || IndexChanged || NeedsManualModel
-            ? Management.Problem(Plan, parent)
+            ? Management.Problem(Plan, parent) ?? WeightProblem(portfolio)
             : added.Count + removed.Count + weights.Count > 0 ? ModelChanges.Problem(portfolio.Model) ?? WeightProblem(portfolio) : null;
 
     /// <summary>
@@ -951,12 +980,12 @@
             CompaniesChanged ? $"Companies {portfolio.Model?.Companies?.ToString("N0", English)} → {Companies.ToString("N0", English)}." : null,
             RiskChanged ? $"Volatility target {RiskText(CurrentRisk)} → {RiskText(RiskPercent)}." : null,
             WeightsText(portfolio),
-            added.Count + removed.Count > 0 ? "Added: in the model at the weight typed, or with none (held as it is). Removed: sold at the next rebalance." : null,
+            added.Count + removed.Count > 0 ? "Added: in the model at the weight set, or with none (held as it is). Removed: sold at the next rebalance." : null,
         }.Where(text => text is not null))
         : Chosen switch
         {
             ManagedAs.Manual => "Nothing is traded: you make every trade.",
-            ManagedAs.TargetWeights => "What it holds is kept as it is until you give it weights.",
+            ManagedAs.TargetWeights => weights.Count > 0 ? $"{WeightsText(portfolio)} What has no weight is kept as it is." : "What it holds is kept as it is until you give it weights.",
             ManagedAs.PersonalIndex => "A personal index doesn't trade yet: until it does, it holds what it holds.",
             _ => $"Managed as {parent} is.",
         };
@@ -993,8 +1022,13 @@
     /// </summary>
     private string TileText(WorkspaceLine line) =>
         line.IsRestricted ? WholePercent(line.Weight ?? 0m)
+        : NewWeightText(line) is { } set ? set
         : indexStocks && line.Class == AssetClass.Stocks && line.Target is { } target ? (line.IsAdded ? "Adds · " : "") + target.ToString("P1", English)
         : WeightText(line);
+
+    /// <summary>The weight set on the page for a tile's or list line's holding and not yet committed, so the dial shows there too; else null.</summary>
+    private string? NewWeightText(WorkspaceLine line) =>
+        TakesWeights && weights.TryGetValue(line.Key, out var set) ? $"Target {WeightLabel(set * 100m)}" : null;
 
     /// <summary>What the sign means, in words: "META is restricted", or by whom when a parent portfolio restricts it.</summary>
     private static string? RestrictedText(WorkspaceLine line) => line.Restriction is not { } restriction ? null
@@ -1012,6 +1046,7 @@
     /// </summary>
     private string ListText(WorkspaceLine line) =>
         line.IsRestricted ? "Restricted"
+        : NewWeightText(line) is { } set ? set
         : indexStocks && line.Class == AssetClass.Stocks && line.Target is { } target ? target.ToString("P1", English)
         : WeightText(line);
 
@@ -1349,7 +1384,7 @@
         {
             if (ModeChanged || CompaniesChanged || RiskChanged || IndexChanged || NeedsManualModel)
             {
-                await Lease.SetManagementAsync(portfolio.PortfolioId, Plan, [.. added], [.. removed], CancellationToken.None);
+                await Lease.SetManagementAsync(portfolio.PortfolioId, Plan, [.. added], [.. removed], CancellationToken.None, new Dictionary<string, decimal>(weights, StringComparer.Ordinal));
             }
 
             // Lines added or removed under target weights it already had go as its lines (a new mode took them above).
@@ -1422,6 +1457,10 @@
                     {
                         <a role="menuitem" class="ta-menu-with-icon" href="@HoldingHref(line)"><Icon Name="open" />Open</a>
                     }
+                    @if (TakesWeights && CanWeigh(line))
+                    {
+                        <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => OpenWeight(line)"><Icon Name="percent" />Set weight</button>
+                    }
                     @if (line.FailedTrades is { Count: > 0 } failedTrades)
                     {
                         <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => ClearFailedTradesAsync(failedTrades)"><Icon Name="remove" />Clear failed trade</button>
@@ -1457,9 +1496,13 @@
 
     /// <summary>
     /// The whole tile, list line or Details row opens its holding with one click, as a card does on the web (founder, December 11): a link
-    /// stretched over it, the ⋯ menu above.  An added line, not yet committed, has no page.
+    /// stretched over it, the ⋯ menu above.  An added line, not yet committed, has no page.  Under target weights a click
+    /// selects it instead, for the weight dial (founder, December 24), and a double click opens it, as in File Explorer.
     /// </summary>
-    private RenderFragment OpenLink(WorkspaceLine line) => line.IsAdded
+    private RenderFragment OpenLink(WorkspaceLine line) => TakesWeights
+        ? @<button type="button" class="ta-card-link ta-line-open ta-line-select" aria-pressed="@(IsSelected(line) ? "true" : "false")" aria-label="@($"Select {line.Symbol}")"
+                   title="@(line.IsAdded ? line.Name : $"{line.Name}: double-click to open")" @onclick="() => selectedKey = line.Key" @ondblclick="() => OpenSelected(line)"></button>
+        : line.IsAdded
         ? @<text></text>
         : @<a class="ta-card-link ta-line-open" href="@HoldingHref(line)" aria-label="@($"Open {line.Symbol}")" title="@(Shortened(line.Name) != line.Name ? line.Name : null)"></a>;
 
@@ -1473,7 +1516,7 @@
             : line.IsRestricted ? HoldingStatus.Restricted
             : line.Status;
 
-    private static string TileClass(WorkspaceLine line) => "ta-holding-tile" + (line.IsAdded ? " ta-line-added" : "") + (line.IsRestricted ? " ta-line-restricted" : "");
+    private string TileClass(WorkspaceLine line) => "ta-holding-tile" + (IsSelected(line) ? " ta-line-selected" : "") + (line.IsAdded ? " ta-line-added" : "") + (line.IsRestricted ? " ta-line-restricted" : "");
 
     /// <summary>Whether a search result is restricted here.</summary>
     private static bool IsRestricted(PortfolioView portfolio, SecurityChoice choice) =>
@@ -1499,6 +1542,7 @@
             var key = Workspace.KeyOf(symbol, portfolio.TradingCurrency);
             added.RemoveAll(choice => Workspace.KeyOf(choice) == key);
             removed.Remove(key);
+            weights.Remove(key);
             undo = null;
             await Lease.SetRestrictedAsync(PortfolioId, assetClass == AssetClass.Cash ? SymbolScheme.Currency : SymbolScheme.Ticker, symbol, true, CancellationToken.None);
         }
@@ -1578,9 +1622,12 @@
 
 
 
-    /// <summary>The Sort menu's orders, in File Explorer's words: one each.</summary>
+    /// <summary>
+    /// The Sort menu's orders, in File Explorer's words: one each, in the order of the Details view's columns (founder,
+    /// December 24; Weight is its Current).  Rank only for a personal index, whose stocks have one.
+    /// </summary>
     private static readonly (TileSort Sort, string Word)[] SortChoices =
-        [(TileSort.Value, "Value"), (TileSort.Weight, "Weight"), (TileSort.Ticker, "Ticker"), (TileSort.Name, "Name"), (TileSort.Shares, "Shares")];
+        [(TileSort.Ticker, "Ticker"), (TileSort.Name, "Name"), (TileSort.Rank, "Rank"), (TileSort.Weight, "Weight"), (TileSort.Shares, "Shares"), (TileSort.Value, "Value")];
 
     /// <summary>
     /// The Sort menu's groupings: none or by asset class.  By account is built (<see cref="HoldingsArrangement.ByAccount"/>)
@@ -1600,7 +1647,7 @@
     /// </summary>
     private void ChooseSort(TileSort chosen)
     {
-        descending = Same(sort, chosen) ? descending : Workspace.StartsDescending(chosen);
+        descending = Same(ShownSort, chosen) ? ShownDescending : Workspace.StartsDescending(chosen);
         sort = chosen;
         grouping = HoldingsArrangement.Flat;
         SaveArrangement();
@@ -1608,6 +1655,7 @@
 
     private void ChooseOrder(bool isDescending)
     {
+        sort = ShownSort;   // the order reversed is the one shown
         descending = isDescending;
         SaveArrangement();
     }
@@ -1712,7 +1760,7 @@
     /// <summary>A column heading, as in File Explorer: the first click sorts by it (flat, as the Sort menu does), the next reverses it.</summary>
     private void SortBy(TileSort column)
     {
-        descending = Same(sort, column) ? !descending : Workspace.StartsDescending(column);
+        descending = Same(ShownSort, column) ? !ShownDescending : Workspace.StartsDescending(column);
         sort = column;
         grouping = HoldingsArrangement.Flat;
         SaveArrangement();
@@ -1721,9 +1769,22 @@
     /// <summary>Value and weight are one order.</summary>
     private static bool Same(TileSort one, TileSort other) => one == other || (one is TileSort.Value or TileSort.Weight && other is TileSort.Value or TileSort.Weight);
 
-    private string Mark(TileSort column) => sort == column || (column == TileSort.Ticker && sort == TileSort.Name) ? (descending ? " ↓" : " ↑") : "";
+    private string Mark(TileSort column) => ShownSort == column || (column == TileSort.Ticker && ShownSort == TileSort.Name) ? (ShownDescending ? " ↓" : " ↑") : "";
 
-    private string AriaSort(TileSort column) => sort == column ? (descending ? "descending" : "ascending") : "none";
+    /// <summary>The order shown: by value in place of rank while there is no ranking (another method, or not loaded yet).</summary>
+    private TileSort ShownSort => sort == TileSort.Rank && !indexStocks ? TileSort.Value : sort;
+
+    private bool ShownDescending => ShownSort == sort ? descending : Workspace.StartsDescending(ShownSort);
+
+    /// <summary>Each company's place in the ranking in force, by ticker.</summary>
+    private Dictionary<string, int> Ranks() =>
+        (LatestRanking?.Companies ?? []).GroupBy(company => NewPortfolios.Normalize(company.Ticker), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Min(company => company.Rank), StringComparer.Ordinal);
+
+    /// <summary>A line's place in the ranking; null for cash, a fund or a company not in it.</summary>
+    private static int? RankOf(WorkspaceLine line, Dictionary<string, int> ranks) =>
+        line.Class == AssetClass.Stocks && ranks.TryGetValue(NewPortfolios.Normalize(line.Symbol), out var rank) ? rank : null;
+
+    private string AriaSort(TileSort column) => ShownSort == column ? (ShownDescending ? "descending" : "ascending") : "none";
 
     private bool Grouped => grouping != HoldingsArrangement.Flat;
 
@@ -1731,14 +1792,15 @@
     /// The Holdings card's groups.  A personal index's stocks show and sort by the weight the dial sets, and grouped by
     /// value or weight they stay in its ranking's order (a restricted company keeps its place).
     /// </summary>
-    private IReadOnlyList<HoldingsSection> Arranged(IReadOnlyList<WorkspaceGroup> groups) =>
+    private IReadOnlyList<HoldingsSection> Arranged(IReadOnlyList<WorkspaceGroup> groups, Dictionary<string, int>? ranks) =>
         HoldingsArrangement.Arrange(
             groups,
             grouping,
-            sort,
-            descending,
+            ShownSort,
+            ShownDescending,
             indexStocks ? line => line.Class == AssetClass.Stocks && line.Target is { } target ? target : line.Weight : null,
-            indexStocks ? AssetClass.Stocks : null);
+            indexStocks ? AssetClass.Stocks : null,
+            ranks is null ? null : line => RankOf(line, ranks));
 
     private bool IsOpen(HoldingsSection section) => !Grouped || !closed.Contains($"{grouping}|{section.Key}");
 
@@ -1760,39 +1822,124 @@
         : @<text></text>;
 
     /// <summary>
-    /// A line's target weight in the details: typed there under target weights (founder, December 2: target weights seek
-    /// the weights given in the model), once the portfolio has its own model of them; otherwise as <see cref="TargetText"/>.
+    /// A line's target weight in the details, only read there (founder, December 24): the one set on the page and not yet
+    /// committed, in green, else as <see cref="TargetText"/>.  It is set with the dial, the ⋯ menu's Set weight, or on the holding's own page.
     /// </summary>
-    private RenderFragment TargetCell(WorkspaceLine line) => TakesWeights && !line.IsCash && !line.IsRestricted && !line.IsLeaving
-        ? @<span class="ta-weight-cell">
-            <input class="ta-input ta-input-small ta-weight-input@(weights.ContainsKey(line.Key) ? " ta-weight-changed" : "")" type="number" inputmode="decimal" min="0" max="100" step="0.1"
-                   value="@WeightInput(line)" placeholder="None" aria-label="@($"{line.Symbol} target weight, percent")"
-                   @onchange="change => SetWeight(line, change)" disabled="@(saving || !RendererInfo.IsInteractive)" /><span aria-hidden="true">%</span>
-        </span>
+    private RenderFragment TargetCell(WorkspaceLine line) => TakesWeights && CanWeigh(line) && weights.TryGetValue(line.Key, out var set)
+        ? @<span class="ta-weight-changed" title="Not yet committed">@set.ToString("P1", English)</span>
         : @<text>@TargetText(line)</text>;
 
-    /// <summary>Whether weights can be typed: the portfolio's own model of target weights, kept as it is.</summary>
-    private bool TakesWeights => !ModeChanged && Portfolio?.Model is { TakesWeights: true };
+    /// <summary>The holding whose weight dialog is open.</summary>
+    private WorkspaceLine? weighing;
 
-    /// <summary>A line's weight in its box: as typed, else the model's, in percent; empty for none.</summary>
-    private string WeightInput(WorkspaceLine line) =>
-        (weights.TryGetValue(line.Key, out var typed) ? typed : ModelFraction(line.Key)) is { } fraction ? (fraction * 100m).ToString("0.##", English) : "";
+    private void OpenWeight(WorkspaceLine line)
+    {
+        selectedKey = line.Key;
+        weighing = line;
+    }
 
-    private decimal? ModelFraction(string key) =>
-        Portfolio?.Model?.Lines.FirstOrDefault(line => line.Class != AssetClass.Cash && Workspace.KeyOf(line.Symbol, line.SecurityCurrency) == key)?.Fraction;
+    private void SetFromDialog(decimal percent)
+    {
+        if (weighing is { } line)
+        {
+            SetWeight(line, percent);
+        }
 
-    /// <summary>A weight typed: held on the page until Commit Changes; typing the model's own weight back, or clearing the box, undoes it.</summary>
-    private void SetWeight(WorkspaceLine line, ChangeEventArgs change)
+        weighing = null;
+    }
+
+    /// <summary>
+    /// Whether weights can be set: under target weights, the portfolio's own model of them or one newly chosen, whose weights are
+    /// committed with it (founder, December 24).
+    /// </summary>
+    private bool TakesWeights => Chosen == ManagedAs.TargetWeights && (ModeChanged || Portfolio?.Model is { TakesWeights: true });
+
+    /// <summary>The weight dial: whole percents of the portfolio, as the Companies dial's scale.</summary>
+    private static readonly DialScale WeightScale = new(0m, 100m, 1m);
+
+    private static readonly IReadOnlyList<decimal> WeightMarks = [0m, 20m, 40m, 60m, 80m, 100m];
+
+    /// <summary>The key of the holding the weight dial sets; null until one is selected.</summary>
+    private string? selectedKey;
+
+    private bool IsSelected(WorkspaceLine line) => TakesWeights && line.Key == selectedKey;
+
+    /// <summary>The selected holding as the page has it; null when none is, or it is no longer there.</summary>
+    private WorkspaceLine? SelectedLine(PortfolioView portfolio) => selectedKey is null ? null
+        : Workspace.Groups(portfolio, added, removed, names, classes).SelectMany(group => group.Lines).FirstOrDefault(line => line.Key == selectedKey);
+
+    /// <summary>Whether a line can be given a weight: not cash (what the weights leave), nor a restricted one, nor one being sold.</summary>
+    private static bool CanWeigh(WorkspaceLine line) => !line.IsCash && !line.IsRestricted && !line.IsLeaving;
+
+    private void OpenSelected(WorkspaceLine line)
+    {
+        if (!line.IsAdded)
+        {
+            Navigation.NavigateTo(HoldingHref(line));
+        }
+    }
+
+    /// <summary>A line's weight as the page has it: as set there, else the model's; null for none.</summary>
+    private decimal? WeightOf(string key) => weights.TryGetValue(key, out var set) ? set : ModelFraction(key);
+
+    /// <summary>The most a holding can be given: what the other holdings' weights leave of the whole portfolio.</summary>
+    private decimal FreeFor(PortfolioView portfolio, string key) => Draft().FreeFor(portfolio.Model, key);
+
+    private static string WeightLabel(decimal percent) => percent.ToString("0.##", English) + "%";
+
+    /// <summary>
+    /// What the weights leave, said under the dial as it turns: the cash; or what is left to assign, while something held has no
+    /// weight and so keeps its own share.
+    /// </summary>
+    private string WeightLeft(PortfolioView portfolio)
+    {
+        var total = Weighted(portfolio).Sum(line => line.Fraction);
+        if (total > 1m)
+        {
+            return $"Over by {WeightLabel((total - 1m) * 100m)}";
+        }
+
+        var keepsItsOwn = portfolio.Holdings.Any(holding => !holding.IsCash && holding.Quantity != 0m && !removed.Contains(Workspace.KeyOf(holding)) && WeightOf(Workspace.KeyOf(holding)) is null);
+        return $"{(keepsItsOwn ? "Left to assign" : portfolio.Model?.Reserve is { IsCash: false } reserve ? $"Left for {reserve.Symbol}" : "Cash left")}: {WeightLabel((1m - total) * 100m)}";
+    }
+
+    /// <summary>What to do next with the dial, or why it is off for the holding selected.</summary>
+    private static string WeightHint(WorkspaceLine? line) => line switch
+    {
+        null => "Select a holding to set its weight: a share of the whole portfolio, the cash the rest.",
+        { IsCash: true } => "Cash is what the weights leave. Select another holding to set its weight.",
+        { IsRestricted: true } => $"{line.Symbol} is restricted, so it takes no weight.",
+        { IsLeaving: true } => $"{line.Symbol} is being sold, so it takes no weight.",
+        _ => "Turn the dial, or click the number to type an exact weight.",
+    };
+
+    private void SetSelectedWeight(decimal percent) => SetSelected(percent);
+
+    private void ClearSelectedWeight() => SetSelected(null);
+
+    private void SetSelected(decimal? percent)
+    {
+        if (Portfolio is { } portfolio && SelectedLine(portfolio) is { } line && CanWeigh(line))
+        {
+            SetWeight(line, percent);
+        }
+    }
+
+    /// <summary>The weight the portfolio's own target weights have for a line; none while they are newly chosen, whatever its old model had.</summary>
+    private decimal? ModelFraction(string key) => ModeChanged ? null
+        : Portfolio?.Model?.Lines.FirstOrDefault(line => line.Class != AssetClass.Cash && Workspace.KeyOf(line.Symbol, line.SecurityCurrency) == key)?.Fraction;
+
+    /// <summary>A weight set: held on the page until Commit Changes; the model's own weight, or none, undoes it.</summary>
+    private void SetWeight(WorkspaceLine line, decimal? percent)
     {
         commitProblem = null;
-        var text = (change.Value as string ?? "").Trim().TrimEnd('%');
-        if (text.Length == 0 || !decimal.TryParse(text, System.Globalization.NumberStyles.Number, English, out var percent))
+        if (percent is not { } given)
         {
             weights.Remove(line.Key);
             return;
         }
 
-        var fraction = Math.Round(Math.Clamp(percent, 0m, 100m), 2) / 100m;
+        var fraction = PortfolioDraft.FractionOf(given);
         if (fraction == ModelFraction(line.Key) && !line.IsAdded)
         {
             weights.Remove(line.Key);
@@ -1804,21 +1951,21 @@
     }
 
     /// <summary>
-    /// What is wrong with the weights typed: with no volatility target they are shares of the whole portfolio, the cash the
-    /// rest, so together they can't pass 100%.  With a target they are relative (the thermostat sets the cash).
+    /// What is wrong with the weights set: they are shares of the whole portfolio, the cash the rest, so together they can't
+    /// pass 100%.  The dial and the dialog stop there; a change of the model elsewhere can pass it.
     /// </summary>
     private string? WeightProblem(PortfolioView portfolio)
     {
-        if (weights.Count == 0 || portfolio.Model is not { } model || model.HasThermostat)
+        if (weights.Count == 0 || !TakesWeights)
         {
             return null;
         }
 
-        var total = Mix(portfolio).Sum(item => item.Percent);
+        var total = Weighted(portfolio).Sum(line => line.Fraction);
         return total > 1m ? $"The weights add up to {total.ToString("P1", English)}: more than the whole portfolio." : null;
     }
 
-    /// <summary>The weights typed, in a sentence: "NVDA 20% → 15%."  Three at most, then how many more.</summary>
+    /// <summary>The weights set, in a sentence: "NVDA 20% → 15%."  Three at most, then how many more.</summary>
     private string? WeightsText(PortfolioView portfolio)
     {
         if (weights.Count == 0)
@@ -1833,11 +1980,4 @@
             .ToList();
         return (each.Count > 3 ? $"{string.Join(", ", each.Take(3))} and {each.Count - 3} more" : string.Join(", ", each)) + ".";
     }
-
-    /// <summary>
-    /// Under target weights, what the weights mean: of the whole portfolio, the cash the rest; or, for a model made with
-    /// a volatility target before December 2, of the share the thermostat invests.
-    /// </summary>
-    private static string TargetWeightsCaption(PortfolioView portfolio) =>
-        "Each holding is kept at its weight: a share of the whole portfolio, the cash the rest. Type the weights in the details.";
 }

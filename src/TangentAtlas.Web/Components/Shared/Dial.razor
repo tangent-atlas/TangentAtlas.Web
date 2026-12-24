@@ -11,13 +11,17 @@
    follows as it turns. *@
 <div class="ta-dial@(Disabled ? " ta-dial-disabled" : "")">
     <svg @ref="svg" class="ta-dial-face" viewBox="0 0 220 236" role="slider" tabindex="@(Disabled ? -1 : 0)"
-         aria-label="@Label" aria-valuemin="@Invariant(Scale.Minimum)" aria-valuemax="@Invariant(Scale.Maximum)" aria-valuenow="@Invariant(Value)"
+         aria-label="@Label" aria-valuemin="@Invariant(Scale.Minimum)" aria-valuemax="@Invariant(Reach)" aria-valuenow="@Invariant(Value)"
          aria-valuetext="@Format(Value)" aria-disabled="@(Disabled ? "true" : null)">
         <defs>
             <radialGradient id="@($"{id}-knob")" cx="40%" cy="32%" r="75%"><stop offset="0" stop-color="#ffffff" /><stop offset="1" stop-color="#e7e5df" /></radialGradient>
             <filter id="@($"{id}-shadow")" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#000" flood-opacity=".18" /></filter>
         </defs>
         <path class="ta-dial-track" d="@Arc(Radius, DialScale.StartAngle, DialScale.StartAngle + DialScale.Sweep)" />
+        @if (Reach < Scale.Maximum)
+        {
+            <path class="ta-dial-taken" d="@Arc(Radius, Scale.AngleOf(Reach), DialScale.StartAngle + DialScale.Sweep)" />
+        }
         @if (Scale.FractionOf(Value) > 0)
         {
             <path class="ta-dial-level" d="@Arc(Radius, DialScale.StartAngle, Scale.AngleOf(Value))" />
@@ -56,8 +60,8 @@
     </svg>
     @if (editing)
     {
-        <input @ref="entry" class="ta-input ta-dial-entry" type="number" inputmode="numeric" aria-label="@($"{Label}: type a number")"
-               min="@Invariant(Scale.Minimum)" max="@Invariant(Scale.Maximum)" step="@Invariant(Scale.Step)" value="@Invariant(Value)"
+        <input @ref="entry" class="ta-input ta-dial-entry" type="number" inputmode="@(EntryStep is null ? "numeric" : "decimal")" aria-label="@($"{Label}: type a number")"
+               min="@Invariant(Scale.Minimum)" max="@Invariant(Reach)" step="@Invariant(EntryStep ?? Scale.Step)" value="@(IsUnset ? "" : Invariant(Value))"
                @onchange="TypedAsync" @onkeydown="EntryKeyAsync" @onblur="() => editing = false" />
     }
 </div>
@@ -98,6 +102,21 @@
 
     /// <summary>Gets or sets a value indicating whether the dial can't be turned.</summary>
     [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>Gets or sets how far it can be turned, when short of the scale's end: the arc past it is shaded as taken.</summary>
+    [Parameter] public decimal? Limit { get; set; }
+
+    /// <summary>Gets or sets the step a typed number is kept to, when finer than the scale's (12.5 on a scale of whole percents).</summary>
+    [Parameter] public decimal? EntryStep { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether there is no setting yet, which is not a setting of zero: turning it to zero is a change.</summary>
+    [Parameter] public bool IsUnset { get; set; }
+
+    /// <summary>Gets or sets what is told when the number typed is cleared: no setting at all.</summary>
+    [Parameter] public EventCallback Cleared { get; set; }
+
+    /// <summary>Gets the most it can be set to.</summary>
+    private decimal Reach => this.Limit is { } limit ? Math.Clamp(limit, this.Scale.Minimum, this.Scale.Maximum) : this.Scale.Maximum;
 
     /// <summary>A turn to a fraction of the arc (a drag).</summary>
     /// <param name="fraction">The fraction, 0 to 1.</param>
@@ -191,7 +210,8 @@
 
     private async Task SetAsync(decimal value)
     {
-        if (this.Disabled || value == this.Value)
+        value = Math.Min(value, this.Reach);
+        if (this.Disabled || (value == this.Value && !this.IsUnset))
         {
             return;
         }
@@ -204,7 +224,11 @@
     {
         if (decimal.TryParse(change.Value as string, NumberStyles.Number, CultureInfo.InvariantCulture, out var typed))
         {
-            await this.SetAsync(this.Scale.Snap(typed));
+            await this.SetAsync((this.EntryStep is { } step ? this.Scale with { Step = step } : this.Scale).Snap(typed));
+        }
+        else if (string.IsNullOrWhiteSpace(change.Value as string) && !this.Disabled)
+        {
+            await this.Cleared.InvokeAsync();
         }
 
         this.editing = false;
