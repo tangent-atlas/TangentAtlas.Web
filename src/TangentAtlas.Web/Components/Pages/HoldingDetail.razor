@@ -64,7 +64,7 @@
                     @if (TakesHoldings(unheldIn))
                     {
                         <button type="button" class="ta-btn ta-btn-primary" disabled="@(place is not null || !RendererInfo.IsInteractive)" title="@place" @onclick="() => AddToHoldings(unheldIn, security)"><Icon Name="add" />Add to Holdings</button>
-                        <span class="ta-caption">@(place ?? (ModeOf(unheldIn) == ManagedAs.Manual ? $"Not held in {unheldIn.Name}. Added as 0 shares, and saved with Commit Changes." : $"Not held in {unheldIn.Name}. Added with no weight until you type one, and saved with Commit Changes."))</span>
+                        <span class="ta-caption">@(place ?? (ModeOf(unheldIn) == ManagedAs.Manual ? $"Not held in {unheldIn.Name}. Added as 0 shares, and saved with Commit Changes." : $"Not held in {unheldIn.Name}. Added with no weight until you set one, and saved with Commit Changes."))</span>
                     }
                     else
                     {
@@ -185,10 +185,25 @@
                         <dt>Shares</dt><dd>@Shares(line.Quantity)</dd>
                         <dt>Value</dt><dd title="@(line.Value is { } exact ? Currencies.Format(exact, portfolio.Currency, 2) : null)">@Currencies.Abbreviate(line.Value, portfolio.Currency)</dd>
                         <dt>Current</dt><dd>@((line.Weight ?? 0m).ToString("P1", English))</dd>
-                        <dt>Target</dt><dd>@(line.IsRestricted ? 0m.ToString("P1", English) : line.Target is { } aim ? aim.ToString("P1", English) : "—")</dd>
+                        <dt>Target</dt><dd>@(line.IsRestricted ? 0m.ToString("P1", English) : line.Target is { } aim ? aim.ToString("P1", English) : "—")@if (Draft.Weights.TryGetValue(line.Key, out var draftWeight))
+                            {
+                                <span class="ta-weight-changed" title="Not yet committed"> → @draftWeight.ToString("P1", English)</span>
+                            }</dd>
                         <dt>Status</dt><dd>@StatusText(line)</dd>
                     </dl>
                 </div>
+                @* Its target weight is a setting of the holding (founder, December 24). *@
+                @if (CanWeigh(portfolio, line))
+                {
+                    <div class="ta-holding-add">
+                        <button type="button" class="ta-btn ta-btn-small ta-btn-outline" disabled="@(saving || !RendererInfo.IsInteractive)" @onclick="() => weighing = true"><Icon Name="percent" />Set weight</button>
+                        <span class="ta-caption">Saved with Commit Changes on the portfolio's page.</span>
+                    </div>
+                    @if (weighing)
+                    {
+                        <WeightDialog Symbol="@line.Symbol" Percent="@(Draft.WeightOf(portfolio.Model, line.Key) * 100m)" Most="@(Draft.FreeFor(portfolio.Model, line.Key) * 100m)" OnSet="percent => SetWeight(portfolio, line, percent)" OnCancel="() => weighing = false" />
+                    }
+                }
             </section>
 
             <section class="ta-card ta-holding-position" aria-labelledby="holding-position-heading">
@@ -269,6 +284,7 @@
 @code {
 
     private bool saving;
+    private bool weighing;
     private string? saveProblem;
     private string? historyFor;
     private string? historyProblem;
@@ -298,7 +314,7 @@
 
     /// <summary>Its line, as the portfolio's own page shows it: the same figures and target.</summary>
     private WorkspaceLine? Line => Portfolio is { } portfolio
-        ? Workspace.Groups(portfolio, [], new HashSet<string>(StringComparer.Ordinal))
+        ? Workspace.Groups(portfolio, [], new HashSet<string>(StringComparer.Ordinal), priceOf: (ticker, currency) => Lease?.LatestPriceOf(PortfolioId, ticker, currency)?.Price)
             .SelectMany(group => group.Lines)
             .Where(line => string.Equals(line.Symbol, Symbol, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(line => Currency is null || string.Equals(line.Currency, Currency, StringComparison.OrdinalIgnoreCase))
@@ -405,6 +421,21 @@
     /// <summary>The portfolio's method, as its page has it (a change not yet committed included).</summary>
     private ManagedAs ModeOf(PortfolioView portfolio) => Drafts.Find(PortfolioId)?.Mode ?? Management.Of(portfolio.Model);
 
+    /// <summary>The portfolio's changes not yet committed; an empty one when there are none.</summary>
+    private PortfolioDraft Draft => Drafts.Find(PortfolioId) ?? new PortfolioDraft(null, null, null, [], [], new Dictionary<string, decimal>(StringComparer.Ordinal));
+
+    /// <summary>Whether its weight can be set: under target weights, and it is neither cash, restricted nor being removed.</summary>
+    private bool CanWeigh(PortfolioView portfolio, WorkspaceLine line) =>
+        Draft.TakesWeights(portfolio.Model) && !line.IsCash && !line.IsRestricted && !Draft.Removed.Contains(line.Key);
+
+    /// <summary>Keeps its weight with the portfolio's changes and goes back to the portfolio, where Commit Changes saves them, as Add to Holdings does.</summary>
+    private void SetWeight(PortfolioView portfolio, WorkspaceLine line, decimal percent)
+    {
+        weighing = false;
+        Drafts.Keep(PortfolioId, Draft.WithWeight(portfolio.Model, line.Key, percent));
+        Navigation.NavigateTo($"portfolios/{PortfolioId}");
+    }
+
     /// <summary>Whether its method takes holdings by hand (target weights).</summary>
     private bool TakesHoldings(PortfolioView portfolio) => Management.TakesLines(ModeOf(portfolio));
 
@@ -429,8 +460,7 @@
             return;
         }
 
-        var draft = Drafts.Find(PortfolioId) ?? new PortfolioDraft(null, null, null, [], [], new Dictionary<string, decimal>(StringComparer.Ordinal));
-        Drafts.Keep(PortfolioId, draft with { Added = [.. draft.Added, security with { Size = 0m }] });
+        Drafts.Keep(PortfolioId, Draft with { Added = [.. Draft.Added, security with { Size = 0m }] });
         Navigation.NavigateTo($"portfolios/{PortfolioId}");
     }
 

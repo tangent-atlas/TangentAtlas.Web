@@ -120,7 +120,7 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         Assert.Matches(@"<option value=""Manual"">Manual</option>\s*<option value=""TargetWeights"" selected(="")?>Target weights</option>\s*<option value=""PersonalIndex"">Personal index</option>", html);
         Assert.DoesNotContain("value=\"AsParent\"", html);   // nothing above it has a mode
         Assert.DoesNotContain("aria-label=\"Volatility target\"", html);   // no dial under target weights (December 2)
-        Assert.Contains("Each holding is kept at its weight: a share of the whole portfolio, the cash the rest.", html);
+        Assert.Contains("Select a holding to set its weight: a share of the whole portfolio, the cash the rest.", html);
         Assert.DoesNotContain("<dt>Model</dt>", html);
         Assert.DoesNotContain("Restricted list", html);
         Assert.DoesNotContain("Base currency", html);
@@ -153,7 +153,7 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         var words = System.Text.RegularExpressions.Regex.Matches(sortMenu, @"role=""menuitemradio"" aria-checked=""(true|false)""[^>]*>([^<]+)</button>")
             .Select(match => (match.Groups[2].Value, match.Groups[1].Value == "true")).ToArray();
         Assert.Equal(
-            [("Value", true), ("Weight", false), ("Ticker", false), ("Name", false), ("Shares", false), ("Descending", true), ("Ascending", false), ("None", true), ("Asset class", false)],
+            [("Ticker", false), ("Name", false), ("Weight", false), ("Shares", false), ("Value", true), ("Descending", true), ("Ascending", false), ("None", true), ("Asset class", false)],
             words);
         Assert.Matches(@"aria-label=""Holdings view""[\s\S]*?aria-checked=""true""[^>]*><svg[\s\S]*?</svg>Icons</button>", html);
         Assert.DoesNotContain("<select class=\"ta-input ta-input-small\" aria-label=\"Group holdings by\"", html, StringComparison.Ordinal);
@@ -166,7 +166,7 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         // Every holding has a menu, Open first (founder, December 11), and a double-click opens it too: its own page in this
         // portfolio.  Cash opens, and is never removed or restricted.
         Assert.Matches(@"Actions for MSFT[\s\S]*?href=""portfolios/4a6f6531-3020-7061-7065-7200000000a2/holdings/MSFT\?currency=USD""><svg[\s\S]*?</svg>Open</a>\s*<button", html);
-        Assert.Matches(@"ta-holding-symbol"">MSFT</div>\s*<div class=""ta-holding-shares"">\d+%</div>\s*<a class=""ta-card-link ta-line-open"" href=""portfolios/4a6f6531-3020-7061-7065-7200000000a2/holdings/MSFT\?currency=USD"" aria-label=""Open MSFT""></a>", html);   // one click on the tile
+        Assert.Matches(@"ta-holding-symbol"">MSFT</div>\s*<div class=""ta-holding-shares"">\d+%</div>\s*<button type=""button"" class=""ta-card-link ta-line-open ta-line-select"" aria-pressed=""false"" aria-label=""Select MSFT""[^>]*double-click to open""[^>]*></button>", html);   // under target weights a click selects it for the weight dial (founder, December 24)
         Assert.DoesNotContain("ondblclick", html);
         var cashMenu = System.Text.RegularExpressions.Regex.Match(html, @"Actions for USD[\s\S]*?</details>").Value;
         Assert.Contains("</svg>Open</a>", cashMenu);

@@ -59,6 +59,7 @@ public static class HoldingsArrangement
     /// <param name="descending">Largest or Z first.</param>
     /// <param name="weightOf">A line's weight for sorting by weight; its weight now when not given.</param>
     /// <param name="keepOrder">An asset class whose lines keep the order given when sorted by value or weight, grouped (a personal index's stocks, in its ranking's order).</param>
+    /// <param name="rankOf">A line's place in the ranking the personal index draws from; null for a line not in it.</param>
     /// <param name="classifications">A scheme's classification of each symbol, when grouped by one.</param>
     /// <returns>The groups: one, unheaded, when flat.</returns>
     public static IReadOnlyList<HoldingsSection> Arrange(
@@ -68,6 +69,7 @@ public static class HoldingsArrangement
         bool descending,
         Func<WorkspaceLine, decimal?>? weightOf = null,
         AssetClass? keepOrder = null,
+        Func<WorkspaceLine, int?>? rankOf = null,
         IReadOnlyDictionary<string, string>? classifications = null)
     {
         ArgumentNullException.ThrowIfNull(groups);
@@ -77,8 +79,8 @@ public static class HoldingsArrangement
         if (grouping == ByAssetClass)
         {
             IReadOnlyList<WorkspaceLine> LinesOf(WorkspaceGroup group) => keepOrder == group.Class && sort is TileSort.Value or TileSort.Weight
-                ? (descending ? group.Lines : [.. group.Lines.Reverse()])
-                : Order(group.Lines, sort, descending, weightOf);
+                ? (rankOf is not null ? ByRank(group.Lines, !descending, rankOf) : descending ? group.Lines : [.. group.Lines.Reverse()])
+                : Order(group.Lines, sort, descending, weightOf, rankOf);
             return [.. groups.Select(group => new HoldingsSection(group.Class.ToString(), AssetClasses.Label(group.Class), group.Class, group.Value, group.Share, LinesOf(group)))];
         }
 
@@ -101,7 +103,7 @@ public static class HoldingsArrangement
             return
             [
                 .. parts.GroupBy(part => (part.Id, part.Account))
-                    .Select(members => Section(members.Key.Id, members.Key.Account, [.. members.Select(part => part.Line)], gross, sort, descending, weightOf))
+                    .Select(members => Section(members.Key.Id, members.Key.Account, [.. members.Select(part => part.Line)], gross, sort, descending, weightOf, rankOf))
                     .OrderBy(section => section.Key == NotHeldYet ? 1 : 0)
                     .ThenByDescending(section => section.Value ?? decimal.MinValue)
                     .ThenBy(section => section.Label, StringComparer.CurrentCulture),
@@ -113,29 +115,46 @@ public static class HoldingsArrangement
             return
             [
                 .. all.GroupBy(line => line.IsCash ? AssetClasses.Label(AssetClass.Cash) : classifications.GetValueOrDefault(line.Symbol) ?? Unclassified, StringComparer.Ordinal)
-                    .Select(members => Section(members.Key, members.Key, members.ToArray(), gross, sort, descending, weightOf))
+                    .Select(members => Section(members.Key, members.Key, members.ToArray(), gross, sort, descending, weightOf, rankOf))
                     .OrderBy(section => section.Label == AssetClasses.Label(AssetClass.Cash) ? 0 : section.Label == Unclassified ? 2 : 1)
                     .ThenByDescending(section => section.Value ?? decimal.MinValue)
                     .ThenBy(section => section.Label, StringComparer.CurrentCulture),
             ];
         }
 
-        return all.Length == 0 ? [] : [Section(Flat, "All holdings", all, gross, sort, descending, weightOf)];
+        return all.Length == 0 ? [] : [Section(Flat, "All holdings", all, gross, sort, descending, weightOf, rankOf)];
     }
 
     /// <summary>
-    /// The holdings in an order: by value, weight, ticker, name or shares.  A restricted (dead) line keeps its place among
-    /// the others in its own group's order; flat, it sorts by what it shows.
+    /// The holdings in an order: by value, weight, ticker, name, shares or rank.  A restricted (dead) line keeps its place among
+    /// the others in its own group's order, and by rank; flat by value, weight or shares, it sorts by what it shows.
     /// </summary>
-    private static IReadOnlyList<WorkspaceLine> Order(IReadOnlyList<WorkspaceLine> lines, TileSort sort, bool descending, Func<WorkspaceLine, decimal?>? weightOf) =>
-        sort == TileSort.Weight && weightOf is not null
-            ? [.. (descending ? lines.OrderByDescending(line => weightOf(line) ?? decimal.MinValue) : lines.OrderBy(line => weightOf(line) ?? decimal.MinValue)).ThenBy(line => line.Symbol, StringComparer.Ordinal)]
-            : Workspace.Sort(lines, sort, descending);
+    private static IReadOnlyList<WorkspaceLine> Order(IReadOnlyList<WorkspaceLine> lines, TileSort sort, bool descending, Func<WorkspaceLine, decimal?>? weightOf, Func<WorkspaceLine, int?>? rankOf) =>
+        sort switch
+        {
+            TileSort.Rank when rankOf is not null => ByRank(lines, descending, rankOf),
+            TileSort.Weight when weightOf is not null => [.. (descending ? lines.OrderByDescending(line => weightOf(line) ?? decimal.MinValue) : lines.OrderBy(line => weightOf(line) ?? decimal.MinValue)).ThenBy(line => line.Symbol, StringComparer.Ordinal)],
+            _ => Workspace.Sort(lines, sort, descending),
+        };
 
-    private static HoldingsSection Section(string key, string label, IReadOnlyList<WorkspaceLine> lines, decimal? gross, TileSort sort, bool descending, Func<WorkspaceLine, decimal?>? weightOf)
+    /// <summary>
+    /// The lines in the ranking's order (founder, December 23: a company restricted or sold stays where it is): cash first and
+    /// what isn't ranked last, whichever way the ranked ones run.
+    /// </summary>
+    private static IReadOnlyList<WorkspaceLine> ByRank(IReadOnlyList<WorkspaceLine> lines, bool descending, Func<WorkspaceLine, int?> rankOf)
+    {
+        var ranked = lines
+            .Select(line => (Line: line, Rank: line.IsCash ? null : rankOf(line)))
+            .OrderBy(item => item.Line.IsCash ? 0 : item.Rank is null ? 2 : 1)
+            .ThenBy(item => item.Rank is { } rank ? (descending ? -rank : rank) : 0)
+            .ThenBy(item => item.Line.Symbol, StringComparer.Ordinal);
+        return [.. ranked.Select(item => item.Line)];
+    }
+
+    private static HoldingsSection Section(string key, string label, IReadOnlyList<WorkspaceLine> lines, decimal? gross, TileSort sort, bool descending, Func<WorkspaceLine, decimal?>? weightOf, Func<WorkspaceLine, int?>? rankOf)
     {
         decimal? value = lines.Any(line => line.Value is null) ? null : lines.Sum(line => line.Value!.Value);
         decimal? share = value is not null && gross is > 0m ? lines.Sum(line => Math.Abs(line.Value!.Value)) / gross.Value : null;
-        return new HoldingsSection(key, label, null, value, share, Order(lines, sort, descending, weightOf));
+        return new HoldingsSection(key, label, null, value, share, Order(lines, sort, descending, weightOf, rankOf));
     }
 }

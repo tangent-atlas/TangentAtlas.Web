@@ -25,6 +25,9 @@ public enum TileSort
     Ticker,
     Name,
     Shares,
+
+    /// <summary>A company's place in the ranking a personal index draws from: selling or restricting it doesn't move it.</summary>
+    Rank,
 }
 
 /// <summary>
@@ -221,7 +224,8 @@ public static class Workspace
             }
         }
 
-        // A restricted security not held is a dead tile too, in its class (from the household's or the list's, else stocks).
+        // A restricted security not held is a dead tile too, in its class (from the household's or the list's, else stocks),
+        // with its price: it can be followed without being held (founder, December 24).
         var restrictedHeld = held.Where(line => line.IsRestricted).Select(line => line.Symbol.ToUpperInvariant()).ToHashSet(StringComparer.Ordinal);
         foreach (var restriction in restrictions.Values.Where(restriction => restriction.Scheme == AtlasLedger.Model.SymbolScheme.Ticker && !restrictedHeld.Contains(restriction.Code.ToUpperInvariant())))
         {
@@ -230,7 +234,7 @@ public static class Workspace
 
             // Not GetValueOrDefault: its default is Cash (0), which put an unknown company among the currencies.
             var assetClass = classes is not null && classes.TryGetValue(restriction.Code, out var known) ? known : AssetClass.Stocks;
-            held.Add(new WorkspaceLine(key, restriction.Code, names?.GetValueOrDefault(restriction.Code) ?? restriction.Code, assetClass, portfolio.TradingCurrency, 0m, null, 0m, 0m, null, false, false, restriction));
+            held.Add(new WorkspaceLine(key, restriction.Code, names?.GetValueOrDefault(restriction.Code) ?? restriction.Code, assetClass, portfolio.TradingCurrency, 0m, priceOf?.Invoke(restriction.Code, portfolio.TradingCurrency), 0m, 0m, null, false, false, restriction));
         }
 
         // Before the day's run, a line off its target shows Out of balance when the next run would trade it (state-machine

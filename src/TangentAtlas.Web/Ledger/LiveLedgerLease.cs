@@ -118,8 +118,8 @@ public sealed class LiveLedgerLease : IDisposable
     public Task SetReserveAssetAsync(Guid portfolioId, Guid? assetId, CancellationToken cancellationToken) => this.ledger.SetReserveAssetAsync(portfolioId, assetId, cancellationToken);
 
     /// <inheritdoc cref="LiveLedgers.LiveLedger.SetManagementAsync"/>
-    public Task SetManagementAsync(Guid portfolioId, ManagementPlan plan, IReadOnlyList<SecurityChoice> added, IReadOnlyCollection<string> removed, CancellationToken cancellationToken) =>
-        this.ledger.SetManagementAsync(portfolioId, plan, added, removed, cancellationToken);
+    public Task SetManagementAsync(Guid portfolioId, ManagementPlan plan, IReadOnlyList<SecurityChoice> added, IReadOnlyCollection<string> removed, CancellationToken cancellationToken, IReadOnlyDictionary<string, decimal>? weights = null) =>
+        this.ledger.SetManagementAsync(portfolioId, plan, added, removed, cancellationToken, weights);
 
     /// <inheritdoc cref="LiveLedgers.LiveLedger.SetGeneralAsync"/>
     public Task SetGeneralAsync(Guid nodeId, string name, string? description, string? currency, CancellationToken cancellationToken) =>
