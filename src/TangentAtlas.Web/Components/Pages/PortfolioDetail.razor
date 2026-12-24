@@ -16,7 +16,7 @@
    holdings in full), with its ⋯ (Settings, which opens MemberSettings; Delete); then one Holdings card (founder,
    December 2) with a view (icons, list, details), a grouping (asset class, flat, or a classification scheme) and a sort.
    A holding's ⋯ menu: Restrict or Unrestrict, one or the other; and Remove, in target weights, where its target weight
-   is typed in the details.
+   is set with the dial or the ⋯ menu's Set weight.
    Changes are held on the page and counted on Commit Changes, which saves them: a new mode as a model of the portfolio's
    own (implicit: no model names until there is a library to choose from), the holdings added and removed as its lines
    (model-lines-design.md): a security added is in the model with no weight, held as it is; a holding removed has a
@@ -367,6 +367,11 @@
     </div>
 </div>
 
+@if (weighing is { } dialogLine && Portfolio is { } dialogPortfolio)
+{
+    <WeightDialog @key="dialogLine.Key" Symbol="@dialogLine.Symbol" Percent="@(WeightOf(dialogLine.Key) * 100m)" Most="@(FreeFor(dialogPortfolio, dialogLine.Key) * 100m)" OnSet="SetFromDialog" OnCancel="() => weighing = null" />
+}
+
 @if (undo is { } last)
 {
     <div class="ta-toast" role="status">
@@ -404,7 +409,7 @@
 
     /// <summary>
     /// The changes held on the page: a new mode, a personal index's companies or risk, each security added, each holding
-    /// removed, each weight typed.
+    /// removed, each weight set.
     /// </summary>
     private int Changes => (ModeChanged ? 1 : 0) + (CompaniesChanged ? 1 : 0) + (RiskChanged ? 1 : 0) + (IndexChanged && !ModeChanged ? 1 : 0) + added.Count + removed.Count + weights.Count;
 
@@ -450,6 +455,7 @@
 
             Discard();
             selectedKey = null;
+            weighing = null;
             if (Drafts.Find(PortfolioId) is { } kept)
             {
                 chosenMode = kept.Mode;
@@ -681,15 +687,7 @@
     }
 
     /// <summary>Every line with a weight as the page has it, by its key: the model's, then those set on the page alone.</summary>
-    private IEnumerable<(string Key, decimal Fraction)> Weighted(PortfolioView portfolio)
-    {
-        var model = (ModeChanged ? [] : portfolio.Model?.Lines ?? []).Where(line => line.Class != AssetClass.Cash).Select(Workspace.KeyOf).ToArray();
-        return model.Concat(weights.Keys.Except(model, StringComparer.Ordinal).Order(StringComparer.Ordinal))
-            .Where(key => !removed.Contains(key))
-            .Select(key => (Key: key, Fraction: WeightOf(key)))
-            .Where(line => line.Fraction is not null)
-            .Select(line => (line.Key, line.Fraction!.Value));
-    }
+    private IEnumerable<(string Key, decimal Fraction)> Weighted(PortfolioView portfolio) => Draft().Weighted(portfolio.Model);
 
     /// <summary>The ledger's kept rankings (loaded once the page is interactive and a personal index is shown).</summary>
     private readonly Dictionary<string, MarketRankingsAnswer> rankingsByIndex = new(StringComparer.OrdinalIgnoreCase);
@@ -982,7 +980,7 @@
             CompaniesChanged ? $"Companies {portfolio.Model?.Companies?.ToString("N0", English)} → {Companies.ToString("N0", English)}." : null,
             RiskChanged ? $"Volatility target {RiskText(CurrentRisk)} → {RiskText(RiskPercent)}." : null,
             WeightsText(portfolio),
-            added.Count + removed.Count > 0 ? "Added: in the model at the weight typed, or with none (held as it is). Removed: sold at the next rebalance." : null,
+            added.Count + removed.Count > 0 ? "Added: in the model at the weight set, or with none (held as it is). Removed: sold at the next rebalance." : null,
         }.Where(text => text is not null))
         : Chosen switch
         {
@@ -1459,6 +1457,10 @@
                     {
                         <a role="menuitem" class="ta-menu-with-icon" href="@HoldingHref(line)"><Icon Name="open" />Open</a>
                     }
+                    @if (TakesWeights && CanWeigh(line))
+                    {
+                        <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => OpenWeight(line)"><Icon Name="percent" />Set weight</button>
+                    }
                     @if (line.FailedTrades is { Count: > 0 } failedTrades)
                     {
                         <button type="button" role="menuitem" class="ta-menu-with-icon" disabled="@saving" @onclick="() => ClearFailedTradesAsync(failedTrades)"><Icon Name="remove" />Clear failed trade</button>
@@ -1820,16 +1822,31 @@
         : @<text></text>;
 
     /// <summary>
-    /// A line's target weight in the details: typed there under target weights (founder, December 2: target weights seek
-    /// the weights given in the model), as set by the dial; otherwise as <see cref="TargetText"/>.
+    /// A line's target weight in the details, only read there (founder, December 24): the one set on the page and not yet
+    /// committed, in green, else as <see cref="TargetText"/>.  It is set with the dial, the ⋯ menu's Set weight, or on the holding's own page.
     /// </summary>
-    private RenderFragment TargetCell(WorkspaceLine line) => TakesWeights && CanWeigh(line)
-        ? @<span class="ta-weight-cell">
-            <input class="ta-input ta-input-small ta-weight-input@(weights.ContainsKey(line.Key) ? " ta-weight-changed" : "")" type="number" inputmode="decimal" min="0" max="100" step="0.1"
-                   value="@WeightInput(line)" placeholder="None" aria-label="@($"{line.Symbol} target weight, percent")"
-                   @onfocus="() => selectedKey = line.Key" @onchange="change => SetWeight(line, change)" disabled="@(saving || !RendererInfo.IsInteractive)" /><span aria-hidden="true">%</span>
-        </span>
+    private RenderFragment TargetCell(WorkspaceLine line) => TakesWeights && CanWeigh(line) && weights.TryGetValue(line.Key, out var set)
+        ? @<span class="ta-weight-changed" title="Not yet committed">@set.ToString("P1", English)</span>
         : @<text>@TargetText(line)</text>;
+
+    /// <summary>The holding whose weight dialog is open.</summary>
+    private WorkspaceLine? weighing;
+
+    private void OpenWeight(WorkspaceLine line)
+    {
+        selectedKey = line.Key;
+        weighing = line;
+    }
+
+    private void SetFromDialog(decimal percent)
+    {
+        if (weighing is { } line)
+        {
+            SetWeight(line, percent);
+        }
+
+        weighing = null;
+    }
 
     /// <summary>
     /// Whether weights can be set: under target weights, the portfolio's own model of them or one newly chosen, whose weights are
@@ -1866,8 +1883,7 @@
     private decimal? WeightOf(string key) => weights.TryGetValue(key, out var set) ? set : ModelFraction(key);
 
     /// <summary>The most a holding can be given: what the other holdings' weights leave of the whole portfolio.</summary>
-    private decimal FreeFor(PortfolioView portfolio, string key) =>
-        Math.Max(0m, 1m - Weighted(portfolio).Where(line => line.Key != key).Sum(line => line.Fraction));
+    private decimal FreeFor(PortfolioView portfolio, string key) => Draft().FreeFor(portfolio.Model, key);
 
     private static string WeightLabel(decimal percent) => percent.ToString("0.##", English) + "%";
 
@@ -1909,21 +1925,11 @@
         }
     }
 
-    /// <summary>A line's weight in its box: as typed, else the model's, in percent; empty for none.</summary>
-    private string WeightInput(WorkspaceLine line) =>
-        WeightOf(line.Key) is { } fraction ? (fraction * 100m).ToString("0.##", English) : "";
-
     /// <summary>The weight the portfolio's own target weights have for a line; none while they are newly chosen, whatever its old model had.</summary>
     private decimal? ModelFraction(string key) => ModeChanged ? null
         : Portfolio?.Model?.Lines.FirstOrDefault(line => line.Class != AssetClass.Cash && Workspace.KeyOf(line.Symbol, line.SecurityCurrency) == key)?.Fraction;
 
-    /// <summary>A weight typed: held on the page until Commit Changes; typing the model's own weight back, or clearing the box, undoes it.</summary>
-    private void SetWeight(WorkspaceLine line, ChangeEventArgs change)
-    {
-        var text = (change.Value as string ?? "").Trim().TrimEnd('%');
-        SetWeight(line, decimal.TryParse(text, System.Globalization.NumberStyles.Number, English, out var percent) ? percent : null);
-    }
-
+    /// <summary>A weight set: held on the page until Commit Changes; the model's own weight, or none, undoes it.</summary>
     private void SetWeight(WorkspaceLine line, decimal? percent)
     {
         commitProblem = null;
@@ -1933,7 +1939,7 @@
             return;
         }
 
-        var fraction = Math.Round(Math.Clamp(given, 0m, 100m), 2) / 100m;
+        var fraction = PortfolioDraft.FractionOf(given);
         if (fraction == ModelFraction(line.Key) && !line.IsAdded)
         {
             weights.Remove(line.Key);
@@ -1946,7 +1952,7 @@
 
     /// <summary>
     /// What is wrong with the weights set: they are shares of the whole portfolio, the cash the rest, so together they can't
-    /// pass 100%.  The dial stops there; a weight typed in the details can pass it.
+    /// pass 100%.  The dial and the dialog stop there; a change of the model elsewhere can pass it.
     /// </summary>
     private string? WeightProblem(PortfolioView portfolio)
     {
@@ -1959,7 +1965,7 @@
         return total > 1m ? $"The weights add up to {total.ToString("P1", English)}: more than the whole portfolio." : null;
     }
 
-    /// <summary>The weights typed, in a sentence: "NVDA 20% → 15%."  Three at most, then how many more.</summary>
+    /// <summary>The weights set, in a sentence: "NVDA 20% → 15%."  Three at most, then how many more.</summary>
     private string? WeightsText(PortfolioView portfolio)
     {
         if (weights.Count == 0)
