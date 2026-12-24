@@ -280,7 +280,7 @@
                             @* A personal index's: each company's place in the ranking chosen, Size or Quality (founder, December 24). *@
                             @if (ranks is not null)
                             {
-                                <th scope="col" aria-sort="@AriaSort(TileSort.Rank)"><button type="button" class="ta-sort-btn" title="Rank" aria-label="Rank" @onclick="() => SortBy(TileSort.Rank)">#@(Mark(TileSort.Rank))</button></th>
+                                <th scope="col" aria-sort="@AriaSort(TileSort.Rank)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Rank)">Rank@(Mark(TileSort.Rank))</button></th>
                             }
                             <th scope="col" aria-sort="@AriaSort(TileSort.Shares)"><button type="button" class="ta-sort-btn" @onclick="() => SortBy(TileSort.Shares)">Shares@(Mark(TileSort.Shares))</button></th>
                             <th scope="col"><span class="ta-sort-btn">Price</span></th>

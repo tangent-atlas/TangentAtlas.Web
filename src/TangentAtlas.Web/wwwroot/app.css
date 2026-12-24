@@ -3610,7 +3610,7 @@ tr.ta-line-restricted td {
 .ta-class-details { table-layout: fixed; min-width: 860px; }
 .ta-class-details.ta-details-ranked { min-width: 908px; }
 .ta-class-details .ta-col-status { width: 32px; }
-.ta-class-details .ta-col-rank { width: 48px; }   /* room for a place in the hundreds, or the sort's arrow */
+.ta-class-details .ta-col-rank { width: 76px; }   /* room for the heading with the sort's arrow; the name gives it up */
 .ta-class-details .ta-col-shares { width: 72px; }
 .ta-class-details .ta-col-price { width: 88px; }
 .ta-class-details .ta-col-value { width: 116px; }
