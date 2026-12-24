@@ -154,7 +154,7 @@
         var groups = WithIndex(portfolio, Workspace.Groups(portfolio, added, removed, names, classes, (ticker, currency) => Lease?.LatestPriceOf(PortfolioId, ticker, currency)?.Price));
 
         <section class="ta-card ta-portfolio-card" aria-label="@($"{portfolio.Name}: its figures")">
-            <PortfolioCard Portfolio="portfolio" Title="Summary" DescribeHref="@($"portfolios/{portfolio.PortfolioId}/settings")" Compact="true" ShowTemperature="true" ShowStatus="false" HistoryStocks="HistoryInvested(portfolio)" ShowBar="false" Places="2" History="History(portfolio)" HistoryPeriod="@historyPeriod" HistoryChanged="@(RiskChanged || CompaniesChanged || IndexChanged || ModeChanged || weights.Count > 0 || added.Count + removed.Count > 0)">
+            <PortfolioCard Portfolio="portfolio" Title="Summary" Compact="true" ShowTemperature="true" ShowStatus="false" HistoryStocks="HistoryInvested(portfolio)" ShowBar="false" Places="2" History="History(portfolio)" HistoryPeriod="@historyPeriod" HistoryChanged="@(RiskChanged || CompaniesChanged || IndexChanged || ModeChanged || weights.Count > 0 || added.Count + removed.Count > 0)">
                 <Tools>
                     @{ var inside = portfolio.Portfolios.Count + portfolio.Accounts.Count + (portfolio.Charts?.Count ?? 0); }
                     @if (IsPublic)

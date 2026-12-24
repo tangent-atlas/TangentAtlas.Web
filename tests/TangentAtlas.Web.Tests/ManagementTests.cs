@@ -421,8 +421,8 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
         Assert.Contains("Select a holding to set its weight: a share of the whole portfolio, the cash the rest.", html, StringComparison.Ordinal);
         Assert.Contains("aria-label=\"Select AAPL\"", html, StringComparison.Ordinal);   // a click selects; its menu still opens it
 
-        // With no description, its place offers one (founder, December 24: the description is on the Summary).
-        Assert.Contains($"href=\"portfolios/{Joe10}/settings\">Add a description</a>", html, StringComparison.Ordinal);
+        // With no description there is no line for one (founder, December 24).
+        Assert.DoesNotContain("ta-portfolio-reminder", html, StringComparison.Ordinal);
         var actual = html.IndexOf("<span class=\"ta-stat-title\">Actual</span>", StringComparison.Ordinal);
         var history = System.Text.RegularExpressions.Regex.Match(html, @"<span class=""ta-stat-title""( title=""[^""]*"")?>Five Year History</span>");
         Assert.True(actual > 0 && history.Success && history.Index > actual);

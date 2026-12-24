@@ -3903,7 +3903,7 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 
     .ta-perf tbody th { padding-right: 24px; }
     .ta-perf .ta-perf-bar td { padding: 10px 0 28px; }   /* air round the bars, and more between Actual and Five Year History (founder, December 18 and 24) */
-    .ta-perf .ta-perf-bar:last-child td { padding-bottom: 0; }
+    .ta-perf .ta-perf-bar:last-child td { padding-bottom: 12px; }   /* and under the last one, before the card's edge (founder, December 24) */
 
     .ta-perf .ta-stat-title { margin: 0; font-size: 14px; line-height: 1.3; }
     .ta-perf .ta-temperature { height: 6px; margin: 0; }
