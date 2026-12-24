@@ -700,6 +700,9 @@
     private PreviewData? indexData;
     private readonly HashSet<string> indexTickers = new(StringComparer.Ordinal);
     private bool loadingIndex;
+
+    /// <summary>How many of the companies being loaded from the ledger have come, and of how many; null when none are loading.</summary>
+    private (int Done, int Total)? indexLoading;
     private (string Key, IReadOnlyList<CardFigure> Figures, decimal? Invested, string? Period, decimal? LastInvested)? indexMemo;
 
     /// <summary>Whether the stocks are a personal index's, drawn from the ranking by the dial.</summary>
@@ -810,22 +813,28 @@
     /// </summary>
     private string? HistoryNote(PortfolioView portfolio)
     {
+        if (Chosen == ManagedAs.PersonalIndex && indexLoading is { Total: > 0 } loading)
+        {
+            // Said rather than left as dashes: a few hundred companies' five years can take a while when none are kept yet.
+            return $"Five Year History: loading the market history of {loading.Total} companies ({loading.Done} so far)…";
+        }
+
         if (Chosen == ManagedAs.PersonalIndex && indexLoadProblem is { } failed)
         {
             return $"Five Year History: its market history couldn't be loaded ({failed.TrimEnd('.')}).";
         }
 
-        if (Chosen != ManagedAs.PersonalIndex || indexData is null || ReserveTicker(portfolio) is not { } reserve)
+        if (Chosen != ManagedAs.PersonalIndex || indexData is null)
         {
             return null;
         }
 
-        if (indexData.Missing.TryGetValue(reserve, out var missing))
+        if (ReserveTicker(portfolio) is { } reserve && indexData.Missing.TryGetValue(reserve, out var missing))
         {
             return $"Five Year History: {reserve}'s history couldn't be had ({missing.TrimEnd('.')}).";
         }
 
-        History(portfolio);   // worked out once per setting (memoized)
+        History(portfolio);   // worked out once per setting (memoized); its problem said with or without a reserve asset
         return indexProblem is { } problem ? $"Five Year History: {problem}" : null;
     }
 
@@ -915,16 +924,23 @@
             try
             {
                 indexTickers.UnionWith(needed);
-                indexData = await Returns.GetAsync((names, token) => lease.GetMarketHistoryAsync(tenants[0], names, token), [.. indexTickers], CancellationToken.None);
+                indexData = await Returns.GetAsync((names, token) => lease.GetMarketHistoryAsync(tenants[0], names, token), [.. indexTickers], CancellationToken.None, ShowIndexLoading);
                 indexMemo = null;
                 indexLoadProblem = null;
+                indexLoading = null;
                 StateHasChanged();
             }
-            catch (Exception exception) when (exception is LedgerUnavailableException or HttpRequestException or TaskCanceledException)
+            catch (Exception exception) when (LoadProblem(exception) is { } problem)
             {
-                // Said under the reserve asset rather than left as unexplained dashes (asked again on the next change).
-                indexTickers.ExceptWith(needed);
-                indexLoadProblem = exception.Message;
+                // Said under the reserve asset rather than left as unexplained dashes (asked again on the next change; not
+                // when the sign-in is gone, which only a reload brings back).
+                if (!IsSignInGone(exception))
+                {
+                    indexTickers.ExceptWith(needed);
+                }
+
+                indexLoadProblem = problem;
+                indexLoading = null;
                 StateHasChanged();
                 return;
             }
@@ -937,6 +953,11 @@
 
     private async Task LoadHistoryAsync(PortfolioView portfolio)
     {
+        if (Chosen != ManagedAs.TargetWeights)
+        {
+            return;   // only target weights' history is worked out from the model's lines; a personal index's from its rankings
+        }
+
         var tickers = Mix(portfolio).Select(item => item.Ticker).ToArray();
         var wanted = string.Join(',', tickers);
         if (Lease is null || tickers.Length == 0 || historyFor == wanted || Ledger?.TenantIds is not { Count: > 0 } tenants)
@@ -951,11 +972,36 @@
             historyMemo = null;
             StateHasChanged();
         }
-        catch (Exception exception) when (exception is LedgerUnavailableException or HttpRequestException or TaskCanceledException)
+        catch (Exception exception) when (LoadProblem(exception) is not null)
         {
             historyFor = null;   // dashes until it can be had
         }
     }
+
+    /// <summary>
+    /// Why a load of market history failed, in words for the page; null for what isn't a load's failure.  A sign-in the site
+    /// no longer holds and a reply cut short are among them, so the page says so rather than stopping where it is.
+    /// </summary>
+    private static string? LoadProblem(Exception exception) => exception switch
+    {
+        _ when IsSignInGone(exception) => "your sign-in has expired: reload the page",
+        TaskCanceledException => "the ledger took too long to answer; it is asked again",
+        LedgerUnavailableException or HttpRequestException or System.IO.IOException or System.Text.Json.JsonException => exception.Message,
+        _ => null,
+    };
+
+    private static bool IsSignInGone(Exception exception) =>
+        exception is Microsoft.Identity.Web.MicrosoftIdentityWebChallengeUserException or Microsoft.Identity.Client.MsalUiRequiredException;
+
+    /// <summary>Shows how far the personal index's market history has come (told from the loading's own threads).</summary>
+    private void ShowIndexLoading(int done, int total) => _ = InvokeAsync(() =>
+    {
+        if (loadingIndex)
+        {
+            indexLoading = (done, total);
+            StateHasChanged();
+        }
+    });
 
     /// <summary>Why Commit Changes can't save what is on the page; null when it can.</summary>
     private string? CommitProblem(PortfolioView portfolio, string? parent) =>
