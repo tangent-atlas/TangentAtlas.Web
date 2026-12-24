@@ -57,7 +57,7 @@ public class LedgerSignInTests(LedgerSiteFactory factory) : IClassFixture<Ledger
     [Fact]
     public async Task SignUpStillOpensTheUserFlowOnItsSignUpPage()
     {
-        var response = await this.client.GetAsync("/account/signup?understood=yes", TestContext.Current.CancellationToken);
+        var response = await this.client.GetAsync("/account/signup", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Contains("prompt=create", response.Headers.Location!.ToString());

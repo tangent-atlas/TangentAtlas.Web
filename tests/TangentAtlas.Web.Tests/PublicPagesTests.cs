@@ -191,29 +191,20 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
     }
 
     [Fact]
-    public async Task TheSignUpPageRequiresTheBetaNoticeToBeAcknowledged()
+    public async Task TheSignUpPageLeadsStraightToAnAccount()
     {
         var html = await this.client.GetStringAsync("/signup", TestContext.Current.CancellationToken);
 
-        Assert.Contains("It's a beta.", html);
-        Assert.Contains("name=\"understood\" value=\"yes\" required", html);
-        Assert.Contains("action=\"/account/signup\"", html);
-    }
-
-    [Fact]
-    public async Task SignUpWithoutTheAcknowledgementGoesBackToTheNotice()
-    {
-        var response = await this.client.GetAsync("/account/signup", TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Equal("/signup", response.Headers.Location?.OriginalString);
+        Assert.Contains("href=\"/account/signup\"", html);
+        Assert.Contains("in beta", html);
+        Assert.DoesNotContain("<input", html);
     }
 
     [Theory]
     [InlineData("/dashboard")]
     [InlineData("/pictures/ticker/AAPL.png")]
     [InlineData("/account/signin")]
-    [InlineData("/account/signup?understood=yes")]
+    [InlineData("/account/signup")]
     public async Task WithoutAnIdentityProviderNobodyGetsIn(string path)
     {
         var response = await this.client.GetAsync(path, TestContext.Current.CancellationToken);
