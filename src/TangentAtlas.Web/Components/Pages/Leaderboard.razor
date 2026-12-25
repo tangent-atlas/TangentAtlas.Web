@@ -114,7 +114,8 @@
     private RenderFragment Row(BoardRowAnswer row) => __builder =>
     {
         var isYours = row.ProfileId == board?.Yours?.ProfileId;
-        <tr @key="row.ProfileId" class="@(isYours ? "ta-board-yours" : null)">
+        @* Shaded, with no "You" beside the name (founder, December 24): people know their own display name. *@
+        <tr @key="row.ProfileId" class="@(isYours ? "ta-board-yours" : null)" aria-current="@(isYours ? "true" : null)">
             <td>
                 <span class="ta-board-rank">@BoardFigures.Rank(row.Rank)</span>
                 @if (row.Moved is { } moved and not 0)
@@ -126,7 +127,7 @@
             <th scope="row">
                 <span class="ta-board-who">
                     <Avatar ProfileId="row.ProfileId" Name="@row.DisplayName" AvatarId="row.AvatarId" />
-                    <span class="ta-board-name">@row.DisplayName@if (isYours) {<span class="ta-board-you">You</span>}</span>
+                    <span class="ta-board-name">@row.DisplayName</span>
                 </span>
             </th>
             <td class="ta-board-score">@BoardFigures.Score(row.SharpeRatio)</td>

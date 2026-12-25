@@ -35,7 +35,8 @@ public sealed class LeaderboardTests(SignedInLedgerSiteFactory factory) : IClass
         }
 
         Assert.Contains(">--</td>", page, StringComparison.Ordinal);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "ta-board-you\""));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "class=\"ta-board-yours\""));
+        Assert.DoesNotContain(">You<", page, StringComparison.Ordinal);
         Assert.DoesNotContain("<tfoot", page, StringComparison.Ordinal);
         Assert.DoesNotContain("Next</a>", page, StringComparison.Ordinal);
     }

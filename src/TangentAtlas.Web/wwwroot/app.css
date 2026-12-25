@@ -4334,9 +4334,8 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 .ta-board-up, .ta-board-down { font-size: 13px; color: var(--ta-green-dark); }
 .ta-board-down { color: #8a4b08; }
 .ta-board-who { display: flex; align-items: center; gap: 12px; }
-.ta-board-name { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.ta-board-name { font-weight: 500; }
 .ta-board-score, .ta-board td.ta-board-score { font: 600 17px var(--ta-figures); font-variant-numeric: tabular-nums; }
-.ta-board-you { margin: -4px 0; font-size: 12px; font-weight: 500; line-height: 16px; padding: 4px 8px; border-radius: 100px; color: #fff; background: var(--ta-green-dark); }
 .ta-board-pages { display: flex; align-items: center; justify-content: center; gap: 16px; font-size: 14px; }
 
 /* On a phone the rank, the person and the score are in view; the rest is a swipe away. */
@@ -4346,8 +4345,6 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
     .ta-board th:nth-child(1), .ta-board td:nth-child(1) { width: 56px; padding-left: 16px; }
     .ta-board th:nth-child(2) { width: 168px; white-space: normal; }
     .ta-board-who { gap: 8px; }
-    .ta-board-name { flex-wrap: wrap; column-gap: 8px; row-gap: 4px; }
-    .ta-board-you { margin: 0; }
 }
 
 /* The mark on a published portfolio's own page. */
