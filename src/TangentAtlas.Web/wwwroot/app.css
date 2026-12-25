@@ -3673,8 +3673,8 @@ tr.ta-line-restricted td {
 .ta-class-details .ta-col-current { width: 84px; }   /* room for 100.0% */
 .ta-class-details .ta-col-target { width: 80px; }
 .ta-class-details .ta-col-shares { width: 72px; }
-.ta-class-details .ta-col-price { width: 88px; }
-.ta-class-details .ta-col-value { width: 116px; }
+.ta-class-details .ta-col-price { width: 84px; }   /* room for 1,234.56 */
+.ta-class-details .ta-col-value { width: 76px; }   /* room for -9.99M: a value is written short, with K, M or B (founder, December 24) */
 .ta-class-details .ta-col-actions { width: 40px; }
 .ta-class-details td { overflow: hidden; text-overflow: ellipsis; font-family: var(--ta-figures); font-variant-numeric: tabular-nums; }
 .ta-class-details td.ta-details-actions { overflow: visible; }   /* the row's menu opens out of its cell */
@@ -3682,6 +3682,7 @@ tr.ta-line-restricted td {
 .ta-class-details .ta-details-status { padding-right: 0; text-align: center; }
 .ta-class-details .ta-details-status .ta-holding-status { vertical-align: middle; }
 .ta-class-details thead th:nth-child(2) { text-align: left; }
+.ta-class-details thead th:nth-child(n + 3) { padding-left: 0; }   /* room for a heading with the sort's arrow */
 .ta-class-details th[scope="row"] { white-space: nowrap; overflow: hidden; }
 .ta-class-details .ta-details-name { min-width: 0; }
 .ta-class-details .ta-details-name > .ta-picture { flex: none; }
