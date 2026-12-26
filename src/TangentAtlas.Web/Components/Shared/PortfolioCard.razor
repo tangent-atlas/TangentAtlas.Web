@@ -1,6 +1,5 @@
 @using AtlasLedger.Model
-@* A portfolio in Ken's layout from Your plan: its name and worth, the person's description, then its status (PortfolioStatus: its
-   setting, and what is restricted; founder, November 28 and 29), the bar of its asset classes (stocks, funds, cash, each in
+@* A portfolio in Ken's layout from Your plan: its name and worth, the person's description, the bar of its asset classes (stocks, funds, cash, each in
    whole percent: the summary; its page shows each holding), and the row of figures (no "since" line: the founder, November
    27).  On the dashboard the whole card opens the portfolio's page (its name is the link, stretched over the card).  Its figures are in its currency (its base currency
    unless the page chose another).  The card doesn't name it: dollars and Play Money are both written with "$", and the
@@ -30,16 +29,12 @@
             <span class="ta-portfolio-card-end"><span class="ta-portfolio-card-worth" title="@Currencies.Format(Portfolio.MarketValue, Portfolio.Currency, Places)">@Currencies.Abbreviate(Portfolio.MarketValue, Portfolio.Currency)</span>@Tools</span>
         }
     </div>
-    @* Two lines under the name (founder, November 29): first the person's own description, the reminder only they can
-       write (on the dashboard one line, cut short with "…" and whole on hover; on its own page whole); then Tangent Atlas's
-       line, smaller and grey, the thermostat's setting (PortfolioStatus), so our words are never taken for theirs. *@
+    @* Under the name (founder, November 29), the person's own description, the reminder only they can write (on the
+       dashboard one line, cut short with "…" and whole on hover; on its own page whole).  No line of ours about how it is
+       managed (founder, December 26): the portfolio's page has its Strategy card. *@
     @if (!string.IsNullOrWhiteSpace(Portfolio.Description))
     {
         <p class="ta-portfolio-reminder@(Link ? " ta-portfolio-reminder-short" : "")" title="@(Link ? Portfolio.Description : null)">@Portfolio.Description</p>
-    }
-    @if (ShowStatus && PortfolioStatus.Of(Portfolio) is { } status)
-    {
-        <p class="ta-portfolio-status">@status</p>
     }
     @if (ShowBar && bar.Count > 0)
     {
@@ -100,12 +95,6 @@
 
     /// <summary>Whether the name opens the portfolio's page.</summary>
     [Parameter] public bool Link { get; set; }
-
-    /// <summary>
-    /// Whether it shows Tangent Atlas's status line under the description (the dashboard); the portfolio's page leaves it
-    /// out, since its Strategy card shows the same settings (founder, December 8).
-    /// </summary>
-    [Parameter] public bool ShowStatus { get; set; } = true;
 
     /// <summary>
     /// Whether it uses the compact layout (founder, December 18): the description close under the name, and its figures as

@@ -4,7 +4,8 @@
    star, which puts the member on the dashboard as a card (founder, November 28: any member, at any depth, a chart too).
    At the row's right: its star, then its ⋯ menu (Open, Settings, Delete; a chart has no Settings), as the Azure portal does.  Delete asks
    in the row first; a portfolio only when it is empty (founder, November 27), and asking about one that isn't says what
-   is in it and opens it.  "+ New" asks which; New account then asks where the account is. *@
+   is in it and opens it.  The dashboard's rows have no market value (founder, December 26): the members' cards show it, and
+   a chart has none.  "+ New" asks which; New account then asks where the account is. *@
 <section class="ta-card ta-members" aria-labelledby="members-heading">
     <div class="ta-pane-head">
         <h2 id="members-heading" class="ta-card-title">Members</h2>
@@ -37,7 +38,10 @@
                         <a class="ta-member-link" href="@($"portfolios/{portfolio.PortfolioId}")">
                             <span class="ta-member-kind"><NodeIcon Kind="Portfolio" /></span>
                             <span class="ta-member-name" title="@portfolio.Name">@portfolio.Name</span>
-                            <span class="ta-member-value" title="@Currencies.Format(shown.MarketValue, shown.Currency, Places)">@Currencies.Abbreviate(shown.MarketValue, shown.Currency)</span>
+                            @if (ShowValues)
+                            {
+                                <span class="ta-member-value" title="@Currencies.Format(shown.MarketValue, shown.Currency, Places)">@Currencies.Abbreviate(shown.MarketValue, shown.Currency)</span>
+                            }
                         </a>
                     }
                     <span class="ta-member-tools">
@@ -70,7 +74,10 @@
                         <a class="ta-member-link" href="@($"accounts/{account.AccountId}")" title="@account.Institution">
                             <span class="ta-member-kind"><NodeIcon Kind="Account" /></span>
                             <span class="ta-member-name">@named</span>
-                            <span class="ta-member-value" title="@Currencies.Format(shown.MarketValue, shown.Currency, Places)">@Currencies.Abbreviate(shown.MarketValue, shown.Currency)</span>
+                            @if (ShowValues)
+                            {
+                                <span class="ta-member-value" title="@Currencies.Format(shown.MarketValue, shown.Currency, Places)">@Currencies.Abbreviate(shown.MarketValue, shown.Currency)</span>
+                            }
                         </a>
                     }
                     <span class="ta-member-tools">
@@ -135,7 +142,10 @@
     /// <summary>The currency the values are in (a portfolio page's); null shows each member in its own.</summary>
     [Parameter] public string? Currency { get; set; }
 
-    /// <summary>Decimal places for the values: to the penny on the dashboard, whole dollars on a portfolio's page.</summary>
+    /// <summary>Whether each portfolio's and account's row has its market value (a portfolio's page, not the dashboard).</summary>
+    [Parameter] public bool ShowValues { get; set; } = true;
+
+    /// <summary>Decimal places for the values: whole dollars on a portfolio's page.</summary>
     [Parameter] public int Places { get; set; } = 2;
 
     /// <summary>Whether each row has its star (the dashboard).</summary>

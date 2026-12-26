@@ -19,10 +19,12 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
         factory.Ledger.IsMember = true;
         var html = WebUtility.HtmlDecode(await this.client.GetStringAsync("/dashboard", TestContext.Current.CancellationToken));
 
-        // Members: the household's top level (the household itself is never shown), each row its kind, name and value, and
-        // its star; the name opens its page.
+        // Members: the household's top level (the household itself is never shown), each row its kind, name and star;
+        // the name opens its page.  No market value (founder, December 26): the card has it.
         Assert.Matches(@"ta-members[\s\S]*?<h2 id=""members-heading"" class=""ta-card-title"">Members</h2>", html);
-        Assert.Matches(@"href=""portfolios/4a6f6531-3020-7061-7065-7200000000a2"">\s*<span class=""ta-member-kind""><svg class=""ta-icon ta-node-icon""[^>]*aria-label=""Portfolio""[\s\S]*?</svg></span>\s*<span class=""ta-member-name"" title=""Joe 10"">Joe 10</span>\s*<span class=""ta-member-value"" title=""\$1,048,545\.32"">\$1\.05M</span>", html);   // compact, exact on hover (December 11)
+        Assert.Matches(@"href=""portfolios/4a6f6531-3020-7061-7065-7200000000a2"">\s*<span class=""ta-member-kind""><svg class=""ta-icon ta-node-icon""[^>]*aria-label=""Portfolio""[\s\S]*?</svg></span>\s*<span class=""ta-member-name"" title=""Joe 10"">Joe 10</span>\s*</a>", html);
+        Assert.DoesNotContain("ta-member-value", html);
+        Assert.Matches(@"<span class=""ta-portfolio-card-worth"" title=""\$1,048,545"">\$1\.05M</span>", html);   // compact, whole dollars on hover
         Assert.Matches(@"class=""ta-member-star"" aria-pressed=""true""\s+aria-label=""Unstar Joe 10""", html);
         Assert.DoesNotContain(">Household<", html);
 
@@ -201,7 +203,7 @@ public class LedgerAccountsTests(SignedInLedgerSiteFactory factory) : IClassFixt
             // The other tenant's account is in no portfolio: a member at the top level.
             Assert.Matches(@"<span class=""ta-member-kind""><svg class=""ta-icon ta-node-icon""[^>]*aria-label=""Account""[\s\S]*?</svg></span>\s*<span class=""ta-member-name"">Smith Trust</span>", html);
             Assert.Contains($"href=\"portfolios/4a6f6531-3020-7061-7065-7200000000a2\"", html);   // the Joe 10, in the second tenant
-            Assert.Contains("$1,048,545.32", html);
+            Assert.Contains("$1,048,545", html);
         }
         finally
         {

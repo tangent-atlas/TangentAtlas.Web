@@ -60,7 +60,7 @@ public static class Management
     /// </summary>
     public static IReadOnlyList<(string Code, string Label)> Rankings { get; } = [(IndexCode, "Size"), (QualityIndexCode, "Quality")];
 
-    /// <summary>A mode's name, as the drop-down and the status line say it.</summary>
+    /// <summary>A mode's name, as the drop-down says it.</summary>
     public static string Label(ManagedAs mode, string? parent = null) => mode switch
     {
         ManagedAs.Manual => "Manual",
