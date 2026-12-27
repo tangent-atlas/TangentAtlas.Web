@@ -3744,13 +3744,9 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 /* Dragging a dashboard card to move it among the others (founder, November 28). */
 
 /* Under a portfolio's name (founder, November 29): the person's description first, in their words and in plain text (on the
-   dashboard one line, cut short with "…", whole on hover); then Tangent Atlas's line, the thermostat's setting, smaller and
-   grey, so it never reads as a second description. */
-.ta-portfolio-reminder { margin: 8px 0 0; font-size: 15px; line-height: 1.5; color: #000; max-width: 62ch; overflow-wrap: anywhere; }
+   dashboard one line, cut short with "…", whole on hover). */
+.ta-portfolio-reminder { margin: 8px 0 16px; font-size: 15px; line-height: 1.5; color: #000; max-width: 62ch; overflow-wrap: anywhere; }
 .ta-portfolio-reminder-short { max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
-.ta-portfolio-status { margin: 8px 0 16px; font-size: 13px; line-height: 1.5; color: var(--ta-text-muted); max-width: 62ch; }
-.ta-portfolio-reminder + .ta-portfolio-status { margin-top: 4px; }
-.ta-portfolio-reminder:not(:has(+ .ta-portfolio-status)) { margin-bottom: 16px; }
 
 /* The dashboard's cards, dragged into order by their grips (founder, November 28; Atlassian's and Chrome's guidance): the
    grip is the card's whole left margin, top to bottom (founder, November 29: it is the whole card that moves), its dots in
@@ -3928,7 +3924,6 @@ a.ta-compliance-subject:hover { text-decoration: underline; }
 .ta-compact.ta-holdings { gap: 0; }
 .ta-compact .ta-portfolio-card-head { margin-bottom: 0; }
 .ta-compact .ta-portfolio-reminder { margin: 2px 0 0; }
-.ta-compact .ta-portfolio-status { margin: 2px 0 0; }
 .ta-compact .ta-perf { margin-top: 16px; }
 
 .ta-perf {

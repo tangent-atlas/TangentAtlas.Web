@@ -323,7 +323,7 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
     }
 
     [Fact]
-    public async Task APortfoliosCardShowsItsOwnersDescriptionThenTangentAtlassLine()
+    public async Task APortfoliosCardShowsItsOwnersDescriptionAndNoLineOfOurs()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         factory.Ledger.IsMember = true;
@@ -334,16 +334,13 @@ public class ManagementTests(SignedInLedgerSiteFactory factory) : IClassFixture<
         {
             using var client = factory.CreateClient();
             var html = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync("/dashboard", cancellationToken));
-            var reminder = html.IndexOf(">The kids' college fund</p>", StringComparison.Ordinal);
-            var status = html.IndexOf("<p class=\"ta-portfolio-status\">", StringComparison.Ordinal);
-            Assert.True(reminder > 0);
-            Assert.True(status > reminder);   // the person's words first, then Tangent Atlas's
+            Assert.Contains(">The kids' college fund</p>", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("volatility target", html, StringComparison.OrdinalIgnoreCase);   // how it is managed is on its page (founder, December 26)
+            Assert.DoesNotContain("Personal index of", html, StringComparison.Ordinal);
 
-            // Its own page: the description, but no status line, since the Strategy card shows the same settings (founder,
-            // December 8).
+            // Its own page: the description, and the Strategy card with its settings.
             var page = System.Net.WebUtility.HtmlDecode(await client.GetStringAsync($"/portfolios/{Joe10}", cancellationToken));
             Assert.Contains(">The kids' college fund</p>", page, StringComparison.Ordinal);
-            Assert.DoesNotContain("ta-portfolio-status", page, StringComparison.Ordinal);
             Assert.Contains(">Strategy</h2>", page, StringComparison.Ordinal);
         }
         finally
