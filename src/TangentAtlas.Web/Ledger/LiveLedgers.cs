@@ -41,6 +41,8 @@ public sealed partial class LiveLedgers(
     /// <summary>The ledger's JSON: web names, enums as their names.</summary>
     internal static readonly JsonSerializerOptions Json = CreateJson();
 
+    private const string ListUnread = "The broker's list of tickers can't be read right now, so none can be added. Try again in a minute.";
+
     private readonly Lock gate = new();
     private readonly Dictionary<string, LiveLedger> ledgers = [];
 
@@ -411,9 +413,11 @@ public sealed partial class LiveLedgers(
                 throw new LedgerWriteException(string.Join(" ", problems));
             }
 
-            if (await this.UnofferedAsync(plan, context, cancellationToken) is { Count: > 0 } unoffered)
+            // Each new ticker as the broker lists it (BRK.B is its BRK-B, a fund is a fund), so the plan is checked again.
+            plan = await this.ListedAsync(plan, context, cancellationToken);
+            if (HoldingEdits.Problems(plan, context) is { Count: > 0 } repeated)
             {
-                throw new LedgerWriteException($"{string.Join(", ", unoffered)} {(unoffered.Count == 1 ? "isn't" : "aren't")} offered by this account's broker.");
+                throw new LedgerWriteException(string.Join(" ", repeated));
             }
 
             var write = HoldingEdits.Build(plan, context, () => Guid.CreateVersion7());
@@ -424,7 +428,7 @@ public sealed partial class LiveLedgers(
 
             if (write.Changes is { } changes)
             {
-                await this.PostAsync($"v1/tenants/{plan.TenantId}/accounts/{plan.AccountId}/holdings", changes, Json, "The ledger didn't take the changes", cancellationToken);
+                await this.PostAsync($"v1/tenants/{plan.TenantId}/accounts/{plan.AccountId}/holdings", changes, Json, "The ledger didn't take the changes", cancellationToken, tellsWhy: true);
                 var before = context.Holdings.Select(holding => (holding.AssetId, holding.Quantity)).Append((Guid.Empty, context.Cash)).ToArray();
                 await this.WaitUntilAsync(
                     () => this.HoldingsEditContextOf(plan.AccountId) is { } now && !now.Holdings.Select(holding => (holding.AssetId, holding.Quantity)).Append((Guid.Empty, now.Cash)).SequenceEqual(before),
@@ -1413,6 +1417,19 @@ public sealed partial class LiveLedgers(
             return await response.Content.ReadFromJsonAsync<SecurityFundamentalsAnswer>(Json, cancellationToken);
         }
 
+        /// <summary>The ledger's reasons for refusing an entry, in its words; null when it gave none.</summary>
+        private static string? ReasonsOf(string body)
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<TransactionResult>(body, Json)?.Problems is { Count: > 0 } reasons ? string.Join(" ", reasons) : null;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
         /// <summary>Whether a node is a portfolio or sits beneath it.</summary>
         private static bool IsWithin(Node node, Guid portfolioId)
         {
@@ -1757,11 +1774,12 @@ public sealed partial class LiveLedgers(
         }
 
         /// <summary>
-        /// The tickers a plan adds that the account's broker doesn't offer (founder, December 15), asked before any row is
-        /// written so a ticker refused leaves nothing behind.  None when the ledger's list isn't loaded or can't be read: the
-        /// ledger checks again as it takes the holdings.
+        /// A plan with each ticker it adds as the account's broker lists it.  One that isn't on the broker's list is Not Found
+        /// (founder, December 27), asked before any row is written so a ticker refused leaves nothing behind.  Nothing new is
+        /// added while the list can't be read.
         /// </summary>
-        private async Task<IReadOnlyList<string>> UnofferedAsync(HoldingsEditPlan plan, HoldingsEditContext context, CancellationToken cancellationToken)
+        /// <exception cref="LedgerWriteException">A ticker isn't on the list, or the list can't be read.</exception>
+        private async Task<HoldingsEditPlan> ListedAsync(HoldingsEditPlan plan, HoldingsEditContext context, CancellationToken cancellationToken)
         {
             var held = context.Holdings.Select(holding => NewPortfolios.Normalize(holding.Symbol)).ToHashSet(StringComparer.Ordinal);
             HashSet<string> listings = [];
@@ -1776,8 +1794,8 @@ public sealed partial class LiveLedgers(
                 }
             }
 
-            var unoffered = new List<string>();
-            var asked = plan.Holdings.Where(holding => holding.Quantity > 0m).Select(holding => NewPortfolios.Normalize(holding.Ticker)).Where(ticker => !held.Contains(ticker) && !listings.Contains(ticker));
+            var found = new Dictionary<string, ListedSecurityAnswer>(StringComparer.OrdinalIgnoreCase);
+            var asked = plan.Holdings.Where(holding => holding.Quantity > 0m).Select(holding => NewPortfolios.Normalize(holding.Ticker)).Where(ticker => !held.Contains(ticker) && !listings.Contains(ticker)).ToArray();
             foreach (var tickers in asked.Chunk(50))
             {
                 // A share class is BRK-B on the list, and BRK.B to many people.
@@ -1785,20 +1803,47 @@ public sealed partial class LiveLedgers(
                 using var request = new HttpRequestMessage(HttpMethod.Get, $"v1/tenants/{plan.TenantId}/securities?codes={Uri.EscapeDataString(codes)}");
                 AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
                 await this.AuthorizeAsync(request, cancellationToken);
-                using var response = await this.http.SendAsync(request, cancellationToken);
-                if (!response.IsSuccessStatusCode || !response.Headers.TryGetValues("Securities-Listed", out var counts) || counts.FirstOrDefault() is null or "0")
+                HttpResponseMessage response;
+                try
                 {
-                    return [];
+                    response = await this.http.SendAsync(request, cancellationToken);
+                }
+                catch (HttpRequestException exception)
+                {
+                    throw new LedgerWriteException(ListUnread, exception);
                 }
 
-                var offered = (await response.Content.ReadFromJsonAsync<ListedSecurityAnswer[]>(Json, cancellationToken) ?? []).Select(security => security.Code.Replace('.', '-')).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                unoffered.AddRange(tickers.Where(ticker => !offered.Contains(ticker.Replace('.', '-'))));
+                using (response)
+                {
+                    if (!response.IsSuccessStatusCode || !response.Headers.TryGetValues("Securities-Listed", out var counts) || counts.FirstOrDefault() is null or "0")
+                    {
+                        throw new LedgerWriteException(ListUnread);
+                    }
+
+                    foreach (var security in await response.Content.ReadFromJsonAsync<ListedSecurityAnswer[]>(Json, cancellationToken) ?? [])
+                    {
+                        found.TryAdd(security.Code.Replace('.', '-'), security);
+                    }
+                }
             }
 
-            return unoffered;
+            if (asked.Where(ticker => !found.ContainsKey(ticker.Replace('.', '-'))).ToArray() is { Length: > 0 } missing)
+            {
+                throw new LedgerWriteException($"{string.Join(", ", missing)}: Not Found.");
+            }
+
+            return plan with
+            {
+                Holdings =
+                [
+                    .. plan.Holdings.Select(holding => NewPortfolios.Normalize(holding.Ticker) is var ticker && asked.Contains(ticker) && found[ticker.Replace('.', '-')] is var listed
+                        ? holding with { Ticker = listed.Code, Kind = listed.AssetType == nameof(AssetType.Fund) ? AssetType.Fund : AssetType.Equity }
+                        : holding),
+                ],
+            };
         }
 
-        private async Task PostAsync<T>(string path, T body, JsonSerializerOptions json, string failure, CancellationToken cancellationToken)
+        private async Task PostAsync<T>(string path, T body, JsonSerializerOptions json, string failure, CancellationToken cancellationToken, bool tellsWhy = false)
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body, options: json) };
             AtlasLedger.Model.Ledger.AddContractHeaders(request.Headers);
@@ -1824,6 +1869,7 @@ public sealed partial class LiveLedgers(
                         System.Net.HttpStatusCode.Forbidden => $"{failure}: your sign-in doesn't allow changes. Sign out and in again.",
                         System.Net.HttpStatusCode.NotFound => $"{failure}: that household isn't one of yours.",
                         System.Net.HttpStatusCode.ServiceUnavailable => $"{failure}: the broker isn't answering. Try again in a minute.",
+                        System.Net.HttpStatusCode.UnprocessableEntity when tellsWhy && ReasonsOf(detail) is { } reasons => $"{failure}: {reasons}",
                         _ => $"{failure}.",   // the status and the ledger's reason are in the log
                     });
                 }

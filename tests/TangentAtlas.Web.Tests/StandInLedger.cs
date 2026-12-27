@@ -62,6 +62,12 @@ public sealed class StandInLedger : HttpMessageHandler
     /// <summary>Gets what the website wrote, in order: each POST's path and body.</summary>
     public List<(string Path, string Body)> Writes { get; } = [];
 
+    /// <summary>Gets or sets why the next holdings are refused, as the ledger answers it; null to take them.</summary>
+    public string? HoldingsRefusal { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the US list hasn't loaded.</summary>
+    public bool IsListUnread { get; set; }
+
     /// <summary>Gets or sets a value indicating whether whether the person has starred the Joe 10 portfolio.</summary>
     public bool IsStarred { get; set; } = true;
 
@@ -179,7 +185,7 @@ public sealed class StandInLedger : HttpMessageHandler
                 ? listed.Where(security => codes.Contains(security.code, StringComparer.OrdinalIgnoreCase))
                 : listed.Where(security => q.Length > 0 && (security.code.StartsWith(q, StringComparison.OrdinalIgnoreCase) || security.name.Contains(q, StringComparison.OrdinalIgnoreCase)));
             var answer = Ok(JsonSerializer.Serialize(found.ToArray(), Json));
-            answer.Headers.Add("Securities-Listed", listed.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            answer.Headers.Add("Securities-Listed", (this.IsListUnread ? 0 : listed.Length).ToString(System.Globalization.CultureInfo.InvariantCulture));
             return answer;
         }
 
@@ -355,6 +361,12 @@ public sealed class StandInLedger : HttpMessageHandler
         {
             // The Play Money Brokerage opens the account, empty, and answers its number.
             return Ok(JsonSerializer.Serialize(new { accountNumber = "PAPER-000001", name = "Opened" }, Json));
+        }
+
+        if (match.Groups[4].Value == "holdings" && this.HoldingsRefusal is { } reason)
+        {
+            this.HoldingsRefusal = null;
+            return new HttpResponseMessage(HttpStatusCode.UnprocessableEntity) { Content = new StringContent(JsonSerializer.Serialize(new TransactionResult(Guid.NewGuid(), TransactionStatus.Refused, null, [reason]), Json), Encoding.UTF8, "application/json") };
         }
 
         if (match.Groups[3].Success)
