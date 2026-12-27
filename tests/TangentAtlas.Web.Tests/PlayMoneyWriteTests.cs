@@ -170,10 +170,70 @@ public class PlayMoneyWriteTests(SignedInLedgerSiteFactory factory) : IClassFixt
         var held = context.Holdings.Select(holding => new HoldingTarget(holding.Symbol, holding.Quantity, holding.Kind));
         var refused = await Assert.ThrowsAsync<LedgerWriteException>(() => lease.EditHoldingsAsync(new HoldingsEditPlan(context.TenantId, account, [.. held, new HoldingTarget("ZZZZ", 1m)], context.Cash), cancellationToken));
 
-        Assert.Equal("ZZZZ isn't offered by this account's broker.", refused.Message);
+        Assert.Equal("ZZZZ: Not Found.", refused.Message);
         lock (factory.Ledger.Writes)
         {
             Assert.Equal(before, factory.Ledger.Writes.Count);   // no listing left behind for it
+        }
+    }
+
+    [Fact]
+    public async Task NoTickerIsAddedWhileTheBrokersListCantBeRead()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
+        var account = Guid.Parse(StandInLedger.Account);
+        var context = lease!.HoldingsEditContextOf(account)!;
+        var held = context.Holdings.Select(holding => new HoldingTarget(holding.Symbol, holding.Quantity, holding.Kind));
+        factory.Ledger.IsListUnread = true;
+        try
+        {
+            var refused = await Assert.ThrowsAsync<LedgerWriteException>(() => lease.EditHoldingsAsync(new HoldingsEditPlan(context.TenantId, account, [.. held, new HoldingTarget("SPY", 1m)], context.Cash), cancellationToken));
+            Assert.Equal("The broker's list of tickers can't be read right now, so none can be added. Try again in a minute.", refused.Message);
+        }
+        finally
+        {
+            factory.Ledger.IsListUnread = false;
+        }
+    }
+
+    [Fact]
+    public async Task ARefusedHoldingsSaveSaysWhy()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
+        var account = Guid.Parse(StandInLedger.Account);
+        var context = lease!.HoldingsEditContextOf(account)!;
+        factory.Ledger.HoldingsRefusal = "MSFT: shares move in whole numbers, not zero.";
+
+        var refused = await Assert.ThrowsAsync<LedgerWriteException>(() => lease.EditHoldingsAsync(new HoldingsEditPlan(context.TenantId, account, [new HoldingTarget("AAPL", 1_000m), new HoldingTarget("MSFT", 200.5m)], context.Cash), cancellationToken));
+
+        Assert.Equal("The ledger didn't take the changes: MSFT: shares move in whole numbers, not zero.", refused.Message);
+    }
+
+    [Fact]
+    public async Task ATickerIsAddedAsTheBrokerListsIt()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
+        var account = Guid.Parse(StandInLedger.Account);
+        var context = lease!.HoldingsEditContextOf(account)!;
+        int before;
+        lock (factory.Ledger.Writes)
+        {
+            before = factory.Ledger.Writes.Count;
+        }
+
+        // Typed in as a fund; the list says it is a company.
+        var held = context.Holdings.Select(holding => new HoldingTarget(holding.Symbol, holding.Quantity, holding.Kind));
+        await lease.EditHoldingsAsync(new HoldingsEditPlan(context.TenantId, account, [.. held, new HoldingTarget("abnb", 1m, AssetType.Fund)], context.Cash), cancellationToken);
+
+        lock (factory.Ledger.Writes)
+        {
+            var rows = factory.Ledger.Writes.Skip(before).First(write => write.Path.EndsWith("/batch", StringComparison.Ordinal)).Body;
+            Assert.Contains("\"ABNB\"", rows, StringComparison.Ordinal);
+            Assert.Contains("\"Equity\"", rows, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"Fund\"", rows, StringComparison.Ordinal);
         }
     }
 
