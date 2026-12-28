@@ -243,6 +243,8 @@ public class PlayMoneyWriteTests(SignedInLedgerSiteFactory factory) : IClassFixt
         var cancellationToken = TestContext.Current.CancellationToken;
         using var lease = await factory.Services.GetRequiredService<LiveLedgers>().AcquireAsync(Person, cancellationToken);
         var trade = Guid.NewGuid();
+        IReadOnlyList<HoldingView> Holdings() => LedgerProjection.FindPortfolio(lease!.View, Joe10)!.Accounts.Single(account => account.AccountId == Guid.Parse(StandInLedger.Account)).Holdings;
+        var before = Holdings();
         factory.Ledger.Publish(Guid.Parse(StandInLedger.Tenant), new LedgerSyncChanges
         {
             TradeAllocation = new()
@@ -268,7 +270,7 @@ public class PlayMoneyWriteTests(SignedInLedgerSiteFactory factory) : IClassFixt
             },
         });
 
-        HoldingView Apple() => LedgerProjection.FindPortfolio(lease!.View, Joe10)!.Accounts.Single(account => account.AccountId == Guid.Parse(StandInLedger.Account)).Holdings.Single(holding => holding.Symbol == "AAPL");
+        HoldingView Apple() => Holdings().Single(holding => holding.Symbol == "AAPL");
         for (var tries = 0; tries < 100 && Apple().Status is null; tries++)
         {
             await Task.Delay(50, cancellationToken);
@@ -276,6 +278,10 @@ public class PlayMoneyWriteTests(SignedInLedgerSiteFactory factory) : IClassFixt
 
         Assert.Equal(HoldingStatus.Error, Apple().Status);
         Assert.Equal([trade], Apple().FailedTrades);
+
+        // What didn't fill isn't held, and its price wasn't paid.
+        Assert.Equal((before.SingleOrDefault(holding => holding.Symbol == "AAPL")?.Quantity ?? 0m, 0m), (Apple().Quantity, Apple().Pending));
+        Assert.Equal(before.Single(holding => holding.IsCash).Quantity, Holdings().Single(holding => holding.IsCash).Quantity);
 
         await lease!.ClearFailedTradesAsync(Joe10, [trade], cancellationToken);
 
