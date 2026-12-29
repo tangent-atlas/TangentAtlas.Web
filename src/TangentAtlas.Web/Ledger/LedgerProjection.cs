@@ -441,13 +441,14 @@ public static class LedgerProjection
         // sell (state-machine design §15), one stored row per pair, its asset leg signed by its side, its settlement leg that
         // quantity at the price it was decided at, the other way; and for an asset the run hasn't decided yet, the
         // allocation the rules hold now, its settlement leg at the asset's price now.  Each leg carries its status to its line.
+        // A trade that failed buys and sells nothing more: its line stays, for its symbol and its menu, with only what is held.
         var pending = new Dictionary<Guid, decimal>();
         var trades = new Dictionary<Guid, List<TradeView>>();
         var statuses = new Dictionary<Guid, HoldingStatus>();
         var failed = new Dictionary<Guid, List<Guid>>();
         foreach (var stored in partition.TradeAllocations.Where(stored => stored.AccountId == account.AccountId))
         {
-            var remaining = (stored.Side == OrderSide.Buy ? 1m : -1m) * Math.Max(0m, stored.Quantity - stored.Filled);
+            var remaining = (stored.Side == OrderSide.Buy ? 1m : -1m) * (stored.Status == TradeAllocationStatus.Failed ? 0m : Math.Max(0m, stored.Quantity - stored.Filled));
             pending[stored.AssetId] = pending.GetValueOrDefault(stored.AssetId) + remaining;
             pending[stored.SettlementAssetId] = pending.GetValueOrDefault(stored.SettlementAssetId) - (remaining * stored.Price);
             (trades.TryGetValue(stored.AssetId, out var stockTrades) ? stockTrades : trades[stored.AssetId] = []).Add(new TradeView(account.AccountId, stored.Side, stored.Quantity, stored.Filled, stored.Price, stored.TradingDay, stored.Status, stored.TradeAllocationId));
