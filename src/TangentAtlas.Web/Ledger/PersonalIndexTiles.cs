@@ -28,7 +28,7 @@ public static class PersonalIndexTiles
     /// <param name="committedPrice">
     /// When the dial's companies are the committed model's, a ticker's last price (the ledger's, else last night's close);
     /// null while they aren't.  Committed, a company not held yet is the model's target, not an add (addendum-10, December 9:
-    /// uncommitted changes show as Adds, committed ones as Target until bought), and a line the next run would trade shows
+    /// uncommitted changes are adds, committed ones targets until bought), and a line the next run would trade shows
     /// Out of balance.
     /// </param>
     /// <param name="now">Now, for whether a rebalance is due; the clock's when null.</param>
@@ -74,7 +74,7 @@ public static class PersonalIndexTiles
         // What the next run trades, as Workspace.Groups marks a fixed model's lines: each target, already a share of the whole
         // portfolio, of the currency's pool.  The same rule as the dial turns, before Commit Changes (founder, December 12: the
         // weight goes to zero and the sync sign comes on, where the rule says it would); a company being added has no shares
-        // to be out of sync with, and keeps its "Adds".  The band is the ledger's: none for a change not yet committed (committing
+        // to be out of sync with.  The band is the ledger's: none for a change not yet committed (committing
         // it makes the next close a rebalance, where every holding trades to its weight), and none until that rebalance runs.
         var pool = groups.SelectMany(group => group.Lines).Where(line => line.Currency == currency && line.Value is not null).Sum(line => line.Value!.Value);
         var band = committedPrice is null ? 0m : Workspace.BandOf(portfolio.Model, now ?? DateTimeOffset.UtcNow);
