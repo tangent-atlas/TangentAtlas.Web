@@ -1,6 +1,7 @@
 @using TangentAtlas.Web.Community
 @inject PublicSelf Self
-@* The name others see on the leaderboard (founder, December 23).  The ledger says whether it is free and allowed. *@
+@* The name others see on the leaderboard (founder, December 23): the one they signed up with, until they change it here.
+   The ledger says whether it is free and allowed. *@
 <form class="ta-form" @onsubmit="SaveAsync" @onsubmit:preventDefault>
     <fieldset class="ta-form-fields" disabled="@(saving || !RendererInfo.IsInteractive)">
         <TextField Label="Display name" @bind-Value="name" Autocomplete="nickname" />
@@ -27,7 +28,14 @@
 
     [Inject] private IServiceProvider Provider { get; set; } = default!;
 
-    protected override void OnInitialized() => name = Self.DisplayName;
+    protected override async Task OnInitializedAsync()
+    {
+        (name, problem) = (Self.DisplayName, Self.DisplayNameProblem);
+        if (name is null && SignIn is not null)
+        {
+            name = SignedInPerson.ChosenNameOf((await SignIn).User);
+        }
+    }
 
     private async Task SaveAsync()
     {

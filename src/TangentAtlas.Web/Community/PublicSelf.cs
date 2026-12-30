@@ -5,11 +5,13 @@
 namespace TangentAtlas.Web.Community;
 
 using System.Security.Claims;
+using TangentAtlas.Web.Identity;
 using TangentAtlas.Web.Ledger;
 
 /// <summary>
 /// The signed-in person, shared by the parts of one connection that show them: their picture and display name in the top
-/// bar, their settings, and the portfolio they have published.  Read once, then kept as the pages change it.
+/// bar, their settings, and the portfolio they have published.  Read once, then kept as the pages change it.  There is one
+/// display name (founder, December 30): the first time, the ledger is given the one they signed up with.
 /// </summary>
 /// <param name="services">Where the ledger's client is found, when the site has a ledger.</param>
 public sealed class PublicSelf(IServiceProvider services)
@@ -27,6 +29,9 @@ public sealed class PublicSelf(IServiceProvider services)
 
     /// <summary>Gets the name others see; null until they choose one, when the site calls them what they signed in with.</summary>
     public string? DisplayName => this.Profile?.DisplayName;
+
+    /// <summary>Gets why the ledger didn't take the display name they signed up with, in words for them; null if it did.</summary>
+    public string? DisplayNameProblem { get; private set; }
 
     /// <summary>Gets a value indicating whether they have been read, so nothing there means there is nothing.</summary>
     public bool IsLoaded => this.loading is { IsCompletedSuccessfully: true };
@@ -46,7 +51,7 @@ public sealed class PublicSelf(IServiceProvider services)
     /// <summary>Takes a profile the person has just changed.</summary>
     public void Set(ProfileAnswer? profile)
     {
-        this.Profile = profile;
+        (this.Profile, this.DisplayNameProblem) = (profile, null);
         this.Changed?.Invoke();
     }
 
@@ -78,6 +83,19 @@ public sealed class PublicSelf(IServiceProvider services)
         var entry = client.GetEntryAsync(user, CancellationToken.None);
         await Task.WhenAll(profile, entry);
         (this.Profile, this.Entry) = (await profile, await entry);
+        if (this.DisplayName is null && SignedInPerson.ChosenNameOf(user) is { } name)
+        {
+            try
+            {
+                this.Profile = await client.SetDisplayNameAsync(user, name, CancellationToken.None);
+            }
+            catch (LedgerWriteException exception)
+            {
+                // Taken, or not allowed: Entra can't tell.  Their settings say why and ask for another.
+                this.DisplayNameProblem = exception.Message;
+            }
+        }
+
         this.Changed?.Invoke();
     }
 }
