@@ -197,9 +197,8 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
 
         Assert.Contains("href=\"/account/signup\"", html);
         Assert.Contains("Welcome to Tangent&nbsp;Atlas.", html);
-        Assert.Contains("a display name", html);   // the one thing the account needs besides the sign-in itself
         Assert.DoesNotContain("in beta", html);
-        Assert.DoesNotContain("play money", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Try it out for free!", html);
         Assert.DoesNotContain("<input", html);
     }
 

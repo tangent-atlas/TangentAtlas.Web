@@ -472,7 +472,9 @@ h1:focus {
     gap: 24px;
 }
 
-    .ta-signup-copy .ta-hero-lead { font-size: 20px; }
+    .ta-signup-copy .ta-hero-lead { font-size: 20px; text-wrap: pretty; }
+
+    .ta-signup-copy strong { font-weight: 500; color: var(--ta-green-dark); }
 
 .ta-signup-actions {
     display: flex;
