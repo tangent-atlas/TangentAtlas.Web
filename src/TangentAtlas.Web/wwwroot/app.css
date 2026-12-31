@@ -474,6 +474,8 @@ h1:focus {
 
     .ta-signup-copy .ta-hero-lead { font-size: 20px; }
 
+    .ta-signup-copy strong { font-weight: 500; color: var(--ta-green-dark); }
+
 .ta-signup-actions {
     display: flex;
     flex-wrap: wrap;
