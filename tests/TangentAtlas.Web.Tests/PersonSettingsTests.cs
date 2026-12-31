@@ -4,7 +4,12 @@
 // <author>Donald Airey</author>
 namespace TangentAtlas.Web.Tests;
 
+using System.Net;
+using System.Security.Claims;
+using System.Text;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using TangentAtlas.Web.Community;
 
 /// <summary>The person's own settings: their picture, and the details an identity check asks for.</summary>
 public sealed class PersonSettingsTests(SignedInLedgerSiteFactory factory) : IClassFixture<SignedInLedgerSiteFactory>
@@ -76,6 +81,58 @@ public sealed class PersonSettingsTests(SignedInLedgerSiteFactory factory) : ICl
         var page = await this.PageAsync("/dashboard");
         Assert.Contains("ta-app-person-name\">Paddy", page, StringComparison.Ordinal);
         Assert.DoesNotContain("home page", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheNameTheySignedUpWithBecomesTheirDisplayName()
+    {
+        factory.Ledger.Community.Remove("me/profile");
+        var changes = new List<string>();
+        factory.Ledger.OnCommunityChange = request =>
+        {
+            changes.Add($"{request.Method} {request.RequestUri!.AbsolutePath}");
+            return Answer(HttpStatusCode.OK, """{"profileId":"30000000-0000-0000-0000-000000000003","displayName":"Pat Lee","avatarId":null}""");
+        };
+        var self = await this.SelfAsync("Pat Lee");
+        Assert.Equal("Pat Lee", self.DisplayName);
+        Assert.Null(self.DisplayNameProblem);
+        Assert.Equal(["PUT /v1/me/profile"], changes);
+    }
+
+    [Theory]
+    [InlineData("unknown", null)]
+    [InlineData("Pat Lee", "Paddy")]
+    public async Task NoNameOrOneAlreadyChosenLeavesTheLedgerAlone(string signedUpWith, string? chosen)
+    {
+        factory.Ledger.Community.Remove("me/profile");
+        if (chosen is not null)
+        {
+            factory.Ledger.Community["me/profile"] = $$"""{"profileId":"30000000-0000-0000-0000-000000000003","displayName":"{{chosen}}","avatarId":null}""";
+        }
+
+        factory.Ledger.OnCommunityChange = _ => throw new InvalidOperationException("Nothing should change.");
+        Assert.Equal(chosen, (await this.SelfAsync(signedUpWith)).DisplayName);
+    }
+
+    [Fact]
+    public async Task ANameSomeoneElseHasIsExplained()
+    {
+        factory.Ledger.Community.Remove("me/profile");
+        factory.Ledger.OnCommunityChange = _ => Answer(HttpStatusCode.Conflict, """{"detail":"Someone has that name."}""");
+        var self = await this.SelfAsync("Pat Lee");
+        Assert.Null(self.DisplayName);
+        Assert.Equal("Someone has that name.", self.DisplayNameProblem);
+    }
+
+    private static HttpResponseMessage Answer(HttpStatusCode status, string json) =>
+        new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+    private async Task<PublicSelf> SelfAsync(string name)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var self = scope.ServiceProvider.GetRequiredService<PublicSelf>();
+        await self.LoadAsync(new ClaimsPrincipal(new ClaimsIdentity([new Claim("oid", "x"), new Claim("name", name), new Claim("email", "pat@example.com")], "test")));
+        return self;
     }
 
     private async Task<string> PageAsync(string path)

@@ -196,7 +196,10 @@ public class PublicPagesTests(UnconfiguredSiteFactory factory) : IClassFixture<U
         var html = await this.client.GetStringAsync("/signup", TestContext.Current.CancellationToken);
 
         Assert.Contains("href=\"/account/signup\"", html);
-        Assert.Contains("in beta", html);
+        Assert.Contains("Welcome to Tangent&nbsp;Atlas.", html);
+        Assert.Contains("a display name", html);   // the one thing the account needs besides the sign-in itself
+        Assert.DoesNotContain("in beta", html);
+        Assert.DoesNotContain("play money", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("<input", html);
     }
 

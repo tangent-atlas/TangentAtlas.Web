@@ -18,14 +18,14 @@ public sealed record SignedInPerson(string ObjectId, string? Email, string Displ
         }
 
         var email = user.FindFirst("email")?.Value ?? user.FindFirst("preferred_username")?.Value;
-        var name = user.FindFirst("name")?.Value;
+        return new SignedInPerson(objectId, email, ChosenNameOf(user) ?? email ?? "there");
+    }
 
+    /// <summary>The display name the person signed up with; null if they were never asked for one.</summary>
+    public static string? ChosenNameOf(ClaimsPrincipal user)
+    {
         // An email sign-up that collects no name leaves Entra's placeholder, "unknown".
-        if (string.IsNullOrWhiteSpace(name) || string.Equals(name, "unknown", StringComparison.OrdinalIgnoreCase))
-        {
-            name = email ?? "there";
-        }
-
-        return new SignedInPerson(objectId, email, name);
+        var name = user.FindFirst("name")?.Value;
+        return string.IsNullOrWhiteSpace(name) || string.Equals(name, "unknown", StringComparison.OrdinalIgnoreCase) ? null : name;
     }
 }
