@@ -1069,13 +1069,13 @@
 
     /// <summary>
     /// A tile's line: its weight, restricted or not (the sign says it is restricted); in a personal index, the weight the
-    /// dial sets ("Adds · 4.1%" for one not held yet; 0.0% for one it leaves out, founder, December 12: a weight like any
-    /// other, and out of sync by the same rule as any other).
+    /// dial sets, held yet or not (founder, December 30: just the weight), and 0.0% for one it leaves out (founder,
+    /// December 12: a weight like any other, and out of sync by the same rule as any other).
     /// </summary>
     private string TileText(WorkspaceLine line) =>
         line.IsRestricted ? WholePercent(line.Weight ?? 0m)
         : NewWeightText(line) is { } set ? set
-        : indexStocks && line.Class == AssetClass.Stocks && line.Target is { } target ? (line.IsAdded ? "Adds · " : "") + target.ToString("P1", English)
+        : indexStocks && line.Class == AssetClass.Stocks && line.Target is { } target ? target.ToString("P1", English)
         : WeightText(line);
 
     /// <summary>The weight set on the page for a tile's or list line's holding and not yet committed, so the dial shows there too; else null.</summary>
@@ -1093,7 +1093,7 @@
         : WholePercent(line.Weight);
 
     /// <summary>
-    /// A list entry's weight: the same as its tile (founder, December 2), without the tile's "Adds" (the entry is short):
+    /// A list entry's weight: the same as its tile (founder, December 2):
     /// in a personal index, the weight the dial sets; otherwise its weight now.
     /// </summary>
     private string ListText(WorkspaceLine line) =>

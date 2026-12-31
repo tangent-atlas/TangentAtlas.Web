@@ -2945,14 +2945,9 @@ a.ta-icon-btn {
     cursor: grab;
 }
 
-/* Added and not yet committed: a light wash; a tile also has its border dashed (the list and details have no border of
-   their own to dash; founder, December 2: no dashed lines there). */
+/* Added and not yet committed: a light wash.  A tile keeps its solid border (founder, December 30: no dashed lines). */
 .ta-line-added {
     background: var(--ta-bg-secondary);
-}
-
-.ta-holding-tile.ta-line-added {
-    border-style: dashed;
 }
 
 /* A class's holdings scroll within the card past about 25 details lines (founder, December 2), and never past most of the
